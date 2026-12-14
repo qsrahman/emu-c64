@@ -1,0 +1,194 @@
+import Foundation
+
+/// A copy of the machine's state for the UI.
+struct MachineStatus: Equatable, Sendable {
+    var powered = false
+    var paused = false
+    /// The CPU ran a JAM opcode; only reset recovers.
+    var jammed = false
+    var cycles: UInt64 = 0
+    var pc: UInt16 = 0
+    /// Emulated time as a percentage of real time, over the last interval.
+    var speed = 0
+    /// Times the worker fell so far behind that it dropped time.
+    var catchUps = 0
+}
+
+enum MachineCommand: Sendable {
+    case powerOn(MachineModel, [FirmwareImage])
+    case powerOff
+    case reset
+    case setPaused(Bool)
+}
+
+/// The thread that owns the machine. Everything that touches it happens there; other threads only
+/// queue commands and receive status copies.
+///
+/// `@unchecked Sendable`: `queue` and `stopping` are guarded by `condition`, and every other
+/// mutable property belongs to the worker thread alone.
+final class EmulatorWorker: @unchecked Sendable {
+    private struct Request {
+        let command: MachineCommand
+        let completion: CheckedContinuation<Void, Error>
+    }
+
+    private static let tick: TimeInterval = 0.004
+    private static let statusInterval = Duration.milliseconds(100)
+
+    private let condition = NSCondition()
+    private let finished = DispatchSemaphore(value: 0)
+    private let onStatus: @Sendable (MachineStatus) -> Void
+    private var queue: [Request] = []
+    private var stopping = false
+
+    // Worker thread only.
+    private var machine: Machine?
+    private var paused = false
+    private var pacing = PacingAccumulator()
+    private var lastTick = ContinuousClock.now
+    private var lastStatus = ContinuousClock.now
+    private var cyclesAtLastStatus: UInt64 = 0
+    private var catchUps = 0
+
+    init(onStatus: @escaping @Sendable (MachineStatus) -> Void) {
+        self.onStatus = onStatus
+        let thread = Thread { [self] in run() }
+        thread.name = "emulator"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+    }
+
+    /// Queues a command and returns once the worker has applied it. The status has been published
+    /// by then.
+    func send(_ command: MachineCommand) async throws {
+        try await withCheckedThrowingContinuation {
+            (completion: CheckedContinuation<Void, Error>) in
+            enqueue(Request(command: command, completion: completion))
+        }
+    }
+
+    private func enqueue(_ request: Request) {
+        condition.lock()
+        defer { condition.unlock() }
+        guard !stopping else {
+            request.completion.resume(throwing: CancellationError())
+            return
+        }
+        queue.append(request)
+        condition.signal()
+    }
+
+    /// Stops the thread and destroys the machine. Blocks until done; safe to call twice.
+    func shutdown() {
+        condition.lock()
+        stopping = true
+        condition.signal()
+        condition.unlock()
+        finished.wait()
+        finished.signal()
+    }
+
+    private func run() {
+        while true {
+            condition.lock()
+            if queue.isEmpty && !stopping {
+                if machine != nil && !paused {
+                    condition.wait(until: Date(timeIntervalSinceNow: Self.tick))
+                } else {
+                    condition.wait()
+                }
+            }
+            let requests = queue
+            queue = []
+            let stop = stopping
+            condition.unlock()
+
+            for request in requests {
+                do {
+                    try apply(request.command)
+                    publish()
+                    request.completion.resume()
+                } catch {
+                    publish()
+                    request.completion.resume(throwing: error)
+                }
+            }
+            if stop { break }
+            advance()
+        }
+        machine = nil
+        finished.signal()
+    }
+
+    private func apply(_ command: MachineCommand) throws {
+        switch command {
+        case .powerOn(let model, let images):
+            let new = try Machine(model: model)
+            for image in images {
+                try new.load(image)
+            }
+            try new.powerOn()
+            machine = new
+            paused = false
+            catchUps = 0
+            cyclesAtLastStatus = 0
+            restartClock()
+        case .powerOff:
+            machine = nil
+            paused = false
+            cyclesAtLastStatus = 0
+        case .reset:
+            machine?.reset()
+        case .setPaused(let value):
+            paused = value && machine != nil
+            restartClock()
+        }
+    }
+
+    private func restartClock() {
+        pacing = PacingAccumulator()
+        lastTick = .now
+        lastStatus = .now
+    }
+
+    private func advance() {
+        guard let machine, !paused else { return }
+        let now = ContinuousClock.now
+        let (cycles, capped) = pacing.cycles(
+            for: now - lastTick, clockHz: machine.snapshot.clock_hz)
+        lastTick = now
+        if capped {
+            catchUps += 1
+        }
+        if cycles > 0 {
+            // Cannot fail: the machine is powered for as long as it exists.
+            try? machine.run(cycles: cycles)
+        }
+        if now - lastStatus >= Self.statusInterval {
+            publish()
+        }
+    }
+
+    private func publish() {
+        var status = MachineStatus()
+        if let machine {
+            let snapshot = machine.snapshot
+            let now = ContinuousClock.now
+            let interval = (now - lastStatus) / .seconds(1)
+            if !paused && interval > 0.01 {
+                let emulated =
+                    Double(snapshot.cycles - cyclesAtLastStatus) / Double(snapshot.clock_hz)
+                status.speed = Int((emulated / interval * 100).rounded())
+            }
+            lastStatus = now
+            cyclesAtLastStatus = snapshot.cycles
+            status.powered = true
+            status.paused = paused
+            status.jammed = snapshot.jammed
+            status.cycles = snapshot.cycles
+            status.pc = snapshot.pc
+            status.catchUps = catchUps
+        }
+        onStatus(status)
+    }
+}

@@ -9,17 +9,32 @@ Header: [`C64Core.h`](../Packages/C64Core/Sources/C64Core/include/C64Core.h). Sw
 | `c64_core_version_string` | Static string owned by the library |
 | `c64_core_c_standard` | `__STDC_VERSION__` of the build |
 
-All are safe from any thread and allocate nothing.
+These three are safe from any thread and allocate nothing.
+
+## Machine
+
+| Function | Notes |
+|---|---|
+| `c64_machine_create` / `_destroy` | Powered off, no firmware. `*out` is NULL on failure |
+| `c64_machine_load_firmware` | Copies the bytes and SHA-256. Exact size; refused while on |
+| `c64_machine_power_on` | Needs BASIC, KERNAL and character ROMs. Clears RAM and color RAM |
+| `c64_machine_power_off` / `_reset` | Reset keeps memory |
+| `c64_machine_run_cycles` | Exactly that many CPU cycles; no allocation |
+| `c64_machine_get_snapshot` | Copies status into caller storage |
+
+A machine is not thread-safe: one owner makes every call. In the app that is the emulator thread.
+Failures return a `C64Result` and fill the caller's `C64Error`, if given.
 
 [`c64_types.h`](../Packages/C64Core/Sources/C64Core/include/c64_types.h) defines `C64Byte`,
 `C64Word`, `C64Cycle`, `C64Result`, `C64Error` (caller-owned), `C64VideoStandard`, `C64SidModel`
-and `C64MachineModel`. No public function takes the last three yet.
+and `C64MachineModel`.
 
 ## Internal components
 
-The CPU, processor port and RAM headers are private to the core and its tests. Their rules:
+The CPU, processor port, RAM, PLA, raster and `machine/machine.h` headers are private to the core and
+its tests. Their rules:
 
 - Each `create` returns an object the caller frees with the matching `destroy`; NULL is allowed.
 - The CPU and port copy the `C64Bus` they are given and borrow its context, which must outlive them.
-- None is thread-safe. The machine will give them a single owner.
+- None is thread-safe. The machine gives them a single owner.
 - Ticking and memory access cannot fail and never allocate.

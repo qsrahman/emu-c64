@@ -1,0 +1,216 @@
+/* The machine with synthetic firmware: each ROM is filled with its own marker byte. */
+#include <string.h>
+
+#include "machine/machine.h"
+#include "suites.h"
+#include "unity.h"
+
+#define BASIC_MARK 0xB0u
+#define KERNAL_MARK 0xEAu /* NOP */
+#define CHARGEN_MARK 0xC0u
+
+static const uint8_t fingerprint[C64_SHA256_SIZE] = { 1 };
+static C64Byte basic[C64_BASIC_SIZE];
+static C64Byte kernal[C64_KERNAL_SIZE];
+static C64Byte chargen[C64_CHARGEN_SIZE];
+static C64Machine* machine;
+static C64Error error;
+
+static void load(C64FirmwareRole role, const void* bytes, size_t length) {
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK, c64_machine_load_firmware(machine, role, bytes, length, fingerprint, &error),
+        error.message);
+}
+
+/* A new machine with firmware whose reset vector points at a jump-to-self at $E000. */
+static void start(C64VideoStandard standard) {
+    const C64MachineModel model = { standard, C64_SID_6581 };
+
+    c64_machine_destroy(machine);
+    memset(basic, BASIC_MARK, sizeof basic);
+    memset(kernal, KERNAL_MARK, sizeof kernal);
+    memset(chargen, CHARGEN_MARK, sizeof chargen);
+    memcpy(kernal, (const C64Byte[]){ 0x4C, 0x00, 0xE0 }, 3); /* JMP $E000 */
+    kernal[0x1FFC] = 0x00;
+    kernal[0x1FFD] = 0xE0;
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_create(&model, &machine, &error));
+    load(C64_FIRMWARE_BASIC, basic, sizeof basic);
+    load(C64_FIRMWARE_KERNAL, kernal, sizeof kernal);
+    load(C64_FIRMWARE_CHARGEN, chargen, sizeof chargen);
+}
+
+static void power_on(void) {
+    TEST_ASSERT_EQUAL_INT_MESSAGE(C64_RESULT_OK, c64_machine_power_on(machine, &error),
+                                  error.message);
+}
+
+static void run(uint64_t cycles) {
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_run_cycles(machine, cycles, &error));
+}
+
+static C64MachineSnapshot snapshot(void) {
+    C64MachineSnapshot result;
+    c64_machine_get_snapshot(machine, &result);
+    return result;
+}
+
+static void stop(void) {
+    c64_machine_destroy(machine);
+    machine = NULL;
+}
+
+static void test_create_rejects_bad_arguments(void) {
+    const C64MachineModel bad = { (C64VideoStandard)7, C64_SID_6581 };
+    C64Machine* none = (C64Machine*)&error; /* must be overwritten */
+
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT, c64_machine_create(&bad, &none, &error));
+    TEST_ASSERT_NULL(none);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT, c64_machine_create(NULL, &none, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT, c64_machine_create(&bad, NULL, &error));
+    c64_machine_destroy(NULL);
+}
+
+static void test_power_on_needs_all_firmware(void) {
+    const C64MachineModel model = { C64_VIDEO_PAL, C64_SID_6581 };
+    static const C64Byte image[C64_BASIC_SIZE];
+
+    stop();
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_create(&model, &machine, &error));
+    load(C64_FIRMWARE_BASIC, image, sizeof image);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_MISSING_FIRMWARE, c64_machine_power_on(machine, &error));
+    TEST_ASSERT_FALSE(snapshot().powered);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE, c64_machine_run_cycles(machine, 1, &error));
+}
+
+static void test_firmware_loads_are_validated(void) {
+    start(C64_VIDEO_PAL);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
+                          c64_machine_load_firmware(machine, C64_FIRMWARE_CHARGEN, basic,
+                                                    sizeof basic, fingerprint, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT,
+                          c64_machine_load_firmware(machine, C64_FIRMWARE_BASIC, NULL, sizeof basic,
+                                                    fingerprint, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT,
+                          c64_machine_load_firmware(machine, (C64FirmwareRole)3, basic,
+                                                    sizeof basic, fingerprint, &error));
+    power_on();
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE,
+                          c64_machine_load_firmware(machine, C64_FIRMWARE_BASIC, basic,
+                                                    sizeof basic, fingerprint, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE, c64_machine_power_on(machine, &error));
+}
+
+static void test_firmware_is_copied(void) {
+    start(C64_VIDEO_PAL);
+    memset(basic, 0x11, sizeof basic); /* the caller's buffer changes afterwards */
+    power_on();
+    TEST_ASSERT_EQUAL_HEX8(BASIC_MARK, c64_machine_peek(machine, 0xA000));
+}
+
+static void test_reset_vector_comes_from_the_kernal(void) {
+    start(C64_VIDEO_PAL);
+    power_on();
+    run(7 + 30);
+    TEST_ASSERT_EQUAL_HEX16(0xE000, snapshot().pc);
+    TEST_ASSERT_EQUAL_UINT64(37, snapshot().cycles);
+}
+
+static void test_the_processor_port_banks_memory(void) {
+    start(C64_VIDEO_PAL);
+    power_on(); /* every pin is an input: all three lines are pulled high */
+    c64_machine_poke(machine, 0xA000, 0x5A); /* lands in RAM under BASIC */
+    TEST_ASSERT_EQUAL_HEX8(BASIC_MARK, c64_machine_peek(machine, 0xA000));
+    TEST_ASSERT_EQUAL_HEX8(KERNAL_MARK, c64_machine_peek(machine, 0xFFF0));
+
+    c64_machine_poke(machine, 0x0000, 0x2F); /* what the KERNAL writes */
+    c64_machine_poke(machine, 0x0001, 0x37);
+    TEST_ASSERT_EQUAL_HEX8(0x37, c64_machine_peek(machine, 0x0001));
+
+    c64_machine_poke(machine, 0x0001, 0x34); /* all RAM */
+    TEST_ASSERT_EQUAL_HEX8(0x5A, c64_machine_peek(machine, 0xA000));
+    TEST_ASSERT_EQUAL_HEX8(0x00, c64_machine_peek(machine, 0xE003));
+    c64_machine_poke(machine, 0xD000, 0x66);
+    TEST_ASSERT_EQUAL_HEX8(0x66, c64_machine_peek(machine, 0xD000));
+
+    c64_machine_poke(machine, 0x0001, 0x33); /* character ROM */
+    TEST_ASSERT_EQUAL_HEX8(CHARGEN_MARK, c64_machine_peek(machine, 0xD000));
+}
+
+static void test_a_program_switches_banks(void) {
+    /* LDA #$2F : STA $00 : LDA #$34 : STA $01 : LDA $A000 : STA $0400 : JMP self */
+    static const C64Byte program[] = { 0xA9, 0x2F, 0x85, 0x00, 0xA9, 0x34, 0x85, 0x01, 0xAD,
+                                       0x00, 0xA0, 0x8D, 0x00, 0x04, 0x4C, 0x0E, 0xC0 };
+
+    start(C64_VIDEO_PAL);
+    kernal[0] = 0x4C; /* JMP $C000 */
+    kernal[1] = 0x00;
+    kernal[2] = 0xC0;
+    load(C64_FIRMWARE_KERNAL, kernal, sizeof kernal);
+    power_on();
+    for (unsigned i = 0; i < sizeof program; i++) {
+        c64_machine_poke(machine, (C64Word)(0xC000 + i), program[i]);
+    }
+    c64_machine_poke(machine, 0xA000, 0x5A);
+    run(100);
+    TEST_ASSERT_EQUAL_HEX8(0x5A, c64_machine_peek(machine, 0x0400));
+}
+
+static void test_io_area(void) {
+    start(C64_VIDEO_PAL);
+    power_on();
+    c64_machine_poke(machine, 0xD800, 0xAB);
+    TEST_ASSERT_EQUAL_HEX8(0x0B, c64_machine_peek(machine, 0xD800) & 0x0F);
+    c64_machine_poke(machine, 0xD020, 0x0E);
+    TEST_ASSERT_EQUAL_HEX8(0x0E, c64_machine_peek(machine, 0xD060)); /* mirrored */
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xD02F)); /* unused */
+    /* CIA 1 ports read high with no key pressed; the registers mirror every 16 bytes. */
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xDC01));
+    c64_machine_poke(machine, 0xDC02, 0xFF);
+    c64_machine_poke(machine, 0xDC00, 0x7F);
+    TEST_ASSERT_EQUAL_HEX8(0x7F, c64_machine_peek(machine, 0xDC10));
+}
+
+static void test_reset_keeps_memory_and_power_off_clears_it(void) {
+    start(C64_VIDEO_PAL);
+    power_on();
+    c64_machine_poke(machine, 0x1234, 0x99);
+    run(100);
+    c64_machine_reset(machine);
+    TEST_ASSERT_EQUAL_HEX8(0x99, c64_machine_peek(machine, 0x1234));
+    c64_machine_power_off(machine);
+    c64_machine_reset(machine); /* nothing when off */
+    power_on();
+    TEST_ASSERT_EQUAL_HEX8(0x00, c64_machine_peek(machine, 0x1234));
+    TEST_ASSERT_EQUAL_UINT64(0, snapshot().cycles);
+}
+
+/* The KERNAL tells PAL from NTSC by whether raster line 311 is ever reached. */
+static void test_raster_compare_line_311_exists_only_on_pal(void) {
+    for (int standard = C64_VIDEO_PAL; standard <= C64_VIDEO_NTSC; standard++) {
+        const int pal = standard == C64_VIDEO_PAL;
+
+        start((C64VideoStandard)standard);
+        power_on();
+        c64_machine_poke(machine, 0xD012, 0x37);
+        c64_machine_poke(machine, 0xD011, 0x9B);
+        run(pal ? 312 * 63 : 263 * 65); /* one frame */
+        TEST_ASSERT_EQUAL(pal, c64_machine_peek(machine, 0xD019) & 0x01);
+        TEST_ASSERT_EQUAL_UINT(0, snapshot().raster_line);
+        TEST_ASSERT_EQUAL_UINT32(pal ? 985248u : 1022727u, snapshot().clock_hz);
+    }
+}
+
+void run_machine_tests(void) {
+    UnitySetTestFile(__FILE__);
+    RUN_TEST(test_create_rejects_bad_arguments);
+    RUN_TEST(test_power_on_needs_all_firmware);
+    RUN_TEST(test_firmware_loads_are_validated);
+    RUN_TEST(test_firmware_is_copied);
+    RUN_TEST(test_reset_vector_comes_from_the_kernal);
+    RUN_TEST(test_the_processor_port_banks_memory);
+    RUN_TEST(test_a_program_switches_banks);
+    RUN_TEST(test_io_area);
+    RUN_TEST(test_reset_keeps_memory_and_power_off_clears_it);
+    RUN_TEST(test_raster_compare_line_311_exists_only_on_pal);
+    stop();
+}

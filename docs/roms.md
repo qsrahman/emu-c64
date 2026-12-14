@@ -49,6 +49,26 @@ In `config.json`:
 - A file that cannot be read or parsed, or has another `schema_version`, is reported and left as
   it is. That includes a symlink whose target is missing.
 
-## Not implemented yet
+## Firmware Manager
 
-Loading, size checks, fingerprints and the Firmware Manager arrive in Phase 2.
+**Machine > Firmware** (⇧⌘F) shows each role's path, expected and actual size, SHA-256 and status,
+and lets you choose a ROM folder or individual files. Choices are written to `paths` in
+`config.json`; other keys are kept, and a file that cannot be read is never overwritten.
+
+| Status | Meaning |
+|---|---|
+| Missing | No file at the path |
+| Invalid | Not a regular file, or the wrong size. Power on is refused |
+| Unrecognized | Right size; used |
+| Valid | Matches a known fingerprint. None are listed yet, so nothing shows this |
+
+Fingerprint names are added only when they can be verified against a trustworthy source.
+
+Images are read when you power on, so a change takes effect at the next power on. BASIC, KERNAL and
+the character ROM are required. The 1541 ROM is inspected but not used before Phase 9.
+
+## Troubleshooting
+
+- *"Cannot power on … missing"*: the message gives the exact path expected.
+- *"must be 8192 bytes"*: some dumps carry a two-byte load address, or pack BASIC and KERNAL into one
+  16 KiB file. Supply each image on its own.

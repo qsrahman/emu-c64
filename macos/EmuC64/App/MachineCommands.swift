@@ -1,0 +1,28 @@
+import SwiftUI
+
+struct MachineCommands: View {
+    let model: AppModel
+
+    var body: some View {
+        let status = model.emulator.status
+        Button(status.powered ? "Power Off" : "Power On") {
+            Task { status.powered ? await model.powerOff() : await model.powerOn() }
+        }
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        Button("Reset") {
+            Task { await model.reset() }
+        }
+        .keyboardShortcut("r", modifiers: [.command, .shift])
+        .disabled(!status.powered)
+        Button(status.paused ? "Resume" : "Pause") {
+            Task { await model.togglePause() }
+        }
+        .keyboardShortcut(".", modifiers: [.command, .shift])
+        .disabled(!status.powered)
+        Divider()
+        Button("Firmware…") {
+            model.showingFirmware = true
+        }
+        .keyboardShortcut("f", modifiers: [.command, .shift])
+    }
+}

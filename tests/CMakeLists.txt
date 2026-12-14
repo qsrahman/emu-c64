@@ -9,7 +9,9 @@ add_executable(c64_core_tests
     unit/test_cpu_opcodes.c
     unit/test_cpu_behavior.c
     unit/test_cpu_undocumented.c
-    unit/test_cpu_decimal.c)
+    unit/test_cpu_decimal.c
+    unit/test_pla.c
+    unit/test_machine.c)
 target_link_libraries(c64_core_tests PRIVATE c64_core c64_unity)
 # The tests reach past the public API into the component headers.
 target_include_directories(c64_core_tests PRIVATE ${C64_CORE_DIR})
@@ -51,4 +53,14 @@ c64_target_defaults(c64_singlestep)
 set(C64_SINGLESTEP_DIR "" CACHE PATH "Vectors fetched by tests/external/fetch_singlestep.cmake")
 if(C64_SINGLESTEP_DIR)
     add_test(NAME singlestep COMMAND c64_singlestep ${C64_SINGLESTEP_DIR})
+endif()
+
+# Boots the user's own firmware to BASIC. Never downloaded or committed.
+add_executable(c64_boot external/boot.c)
+target_link_libraries(c64_boot PRIVATE c64_core)
+target_include_directories(c64_boot PRIVATE ${C64_CORE_DIR})
+c64_target_defaults(c64_boot)
+set(C64_ROM_DIR "" CACHE PATH "A ROM directory holding c64/basic.rom, kernal.rom and chargen.rom")
+if(C64_ROM_DIR)
+    add_test(NAME boot_basic COMMAND c64_boot ${C64_ROM_DIR})
 endif()

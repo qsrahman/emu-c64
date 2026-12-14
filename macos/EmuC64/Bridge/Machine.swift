@@ -1,0 +1,94 @@
+import C64Core
+import Foundation
+
+struct CoreError: LocalizedError, Equatable {
+    let code: UInt32
+    let errorDescription: String?
+
+    fileprivate init(_ error: C64Error) {
+        code = error.code.rawValue
+        errorDescription = withUnsafeBytes(of: error.message) { bytes in
+            String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+    }
+}
+
+struct MachineModel: Equatable, Sendable {
+    var isNTSC = false
+    var is8580 = false
+
+    init(isNTSC: Bool = false, is8580: Bool = false) {
+        self.isNTSC = isNTSC
+        self.is8580 = is8580
+    }
+
+    /// Unknown or missing values mean PAL and 6581.
+    init(_ configuration: Configuration.Machine?) {
+        isNTSC = configuration?.videoStandard == "NTSC"
+        is8580 = configuration?.sidModel == "8580"
+    }
+}
+
+/// Owns one C machine. Not Sendable: the emulator worker is its only user.
+final class Machine {
+    private let handle: OpaquePointer
+
+    init(model: MachineModel) throws {
+        var configuration = C64MachineModel(
+            video_standard: model.isNTSC ? C64_VIDEO_NTSC : C64_VIDEO_PAL,
+            sid_model: model.is8580 ? C64_SID_8580 : C64_SID_6581)
+        var created: OpaquePointer?
+        var error = C64Error()
+        guard c64_machine_create(&configuration, &created, &error) == C64_RESULT_OK,
+            let created
+        else { throw CoreError(error) }
+        handle = created
+    }
+
+    deinit {
+        c64_machine_destroy(handle)
+    }
+
+    /// The core copies the bytes before returning. Drive firmware is not loaded before Phase 9.
+    func load(_ image: FirmwareImage) throws {
+        let role: C64FirmwareRole
+        switch image.role {
+        case .basic: role = C64_FIRMWARE_BASIC
+        case .kernal: role = C64_FIRMWARE_KERNAL
+        case .chargen: role = C64_FIRMWARE_CHARGEN
+        case .drive1541: return
+        }
+        precondition(image.sha256.count == Int(C64_SHA256_SIZE))
+        var error = C64Error()
+        let result = image.bytes.withUnsafeBytes { bytes in
+            image.sha256.withUnsafeBytes { digest in
+                c64_machine_load_firmware(
+                    handle, role, bytes.baseAddress, bytes.count,
+                    digest.bindMemory(to: UInt8.self).baseAddress, &error)
+            }
+        }
+        guard result == C64_RESULT_OK else { throw CoreError(error) }
+    }
+
+    func powerOn() throws {
+        var error = C64Error()
+        guard c64_machine_power_on(handle, &error) == C64_RESULT_OK else { throw CoreError(error) }
+    }
+
+    func reset() {
+        c64_machine_reset(handle)
+    }
+
+    func run(cycles: UInt64) throws {
+        var error = C64Error()
+        guard c64_machine_run_cycles(handle, cycles, &error) == C64_RESULT_OK else {
+            throw CoreError(error)
+        }
+    }
+
+    var snapshot: C64MachineSnapshot {
+        var snapshot = C64MachineSnapshot()
+        c64_machine_get_snapshot(handle, &snapshot)
+        return snapshot
+    }
+}

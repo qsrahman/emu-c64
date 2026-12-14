@@ -7,16 +7,16 @@ struct EmuC64App: App {
     var body: some Scene {
         Window("Emu C64", id: "main") {
             MainWindowView(model: model)
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: NSApplication.willTerminateNotification)
+                ) { _ in
+                    model.emulator.shutdown()
+                }
         }
         .commands {
             CommandMenu("Machine") {
-                // Disabled until there is a machine to control (Phase 2).
-                Group {
-                    Button("Power On") {}
-                    Button("Reset") {}
-                    Button("Pause") {}
-                }
-                .disabled(true)
+                MachineCommands(model: model)
             }
         }
     }

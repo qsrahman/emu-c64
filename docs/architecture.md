@@ -1,31 +1,28 @@
 # Architecture
 
-[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 1.
+[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 2.
 
 ```text
-EmuC64App ─ AppModel ─ EmulatorController ─ CoreInfo ──▶ C64Core (C17)
-    │           └─ DataDirectory, ConfigurationStore, FirmwarePaths
+EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePaths, FirmwareInspector
+    │                 └─ EmulatorController ─ EmulatorWorker (thread) ─ Machine ──▶ C64Core (C17)
     └─ MainWindowView ─ EmulatorDisplayContainer ─ MetalDisplayView ─ DisplayRenderer
+                     └─ FirmwareManagerView
 ```
 
-- `AppModel` prepares the data directory and configuration once, on the main actor. Problems are
-  shown in the window and logged; the app still opens.
-- `EmulatorController` is a placeholder. It owns no machine and no worker thread.
-- `DisplayRenderer` clears the view. It draws only when the view is invalidated.
-
-## Wiring the machine (Phase 2)
-
-- The machine lives in its own `machine/` directory, the one place components are combined; list it
-  in `may_combine` in `tests/check_core_boundary.cmake`. `core/` stays what every component may
-  include, so it cannot also include the components.
-- The PLA does not know about the processor port. It takes the banking lines (LORAM, HIRAM,
-  CHAREN, later GAME and EXROM) as inputs, and the machine copies `c64_port_pins` into them after
-  every CPU tick. A tick is one bus access, so the next access already sees the new mapping.
+- `AppModel` runs on the main actor. It reads firmware and configuration; the core never touches
+  files.
+- `EmulatorWorker` is the only owner of the machine. The UI queues typed commands and receives
+  `MachineStatus` copies about ten times a second.
+- The worker paces by the monotonic clock: every 4 ms it runs the cycles that have elapsed, carrying
+  fractions forward. After a stall it makes up at most 100 ms and counts the rest as dropped.
+- A machine exists only while powered. Each power on creates one from the firmware just read.
+- `DisplayRenderer` clears the view. There are no frames until Phase 3.
 
 ## Core
 
 ```text
-CPU ──C64Bus──▶ 6510 port ──C64Bus──▶ RAM   (Phase 2: PLA ▶ RAM, ROM, I/O)
+CPU ──▶ 6510 port ──▶ PLA decode ──▶ RAM, BASIC, KERNAL, character ROM, or I/O
+                                      I/O: raster placeholder, color RAM, CIA placeholders
 ```
 
 | Directory | Contents |
@@ -34,8 +31,20 @@ CPU ──C64Bus──▶ 6510 port ──C64Bus──▶ RAM   (Phase 2: PLA �
 | `core/` | Bus interface, error helper, version |
 | `cpu/` | 6502 CPU, 6510 processor port, opcode table and disassembler |
 | `memory/` | RAM |
+| `hardware/` | PLA address decoding |
+| `video/` | Raster placeholder |
+| `machine/` | The machine: wiring, firmware, profiles |
 
-A component includes only the public headers, `core/` and itself, and talks to the rest of the
-machine through `C64Bus` and its own signal functions; the `core_boundary` test enforces this.
-Wiring them together is the machine's job (Phase 2). The app does not reach the CPU yet: the public
-API is described in [c-api.md](c-api.md).
+A component includes only the public headers, `core/` and itself; the `core_boundary` test enforces
+this. `machine/` is the one place they are combined. The PLA does not know about the processor port:
+the machine copies the port's pins into the PLA's lines after every CPU tick.
+
+## Memory map
+
+`hardware/pla.c` decodes LORAM, HIRAM, CHAREN, GAME and EXROM for all 32 combinations. Writes under
+ROM reach the RAM beneath, except in Ultimax mode. The VIC-II's view (character ROM at `$1000` in
+banks 0 and 2) is implemented and tested but has no user until Phase 3. With no cartridge support,
+GAME and EXROM stay high.
+
+**Open bus:** an address nothing drives returns the last byte the CPU put on the data bus. Real
+hardware often returns the VIC-II's last fetch instead. Color RAM's upper nibble reads the same way.

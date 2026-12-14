@@ -1,6 +1,41 @@
-/// Will own the machine and its worker thread. There is no machine yet, so it only reports
-/// which core is linked.
+import Foundation
+import Observation
+
+/// The UI's handle on the emulator: typed commands go to the worker, status copies come back.
 @MainActor
+@Observable
 final class EmulatorController {
     let core = CoreInfo.current()
+    private(set) var status = MachineStatus()
+
+    @ObservationIgnored private var worker: EmulatorWorker!
+
+    init() {
+        worker = EmulatorWorker { [weak self] status in
+            // The main queue keeps the order the worker published in.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.status = status }
+            }
+        }
+    }
+
+    func powerOn(model: MachineModel, images: [FirmwareImage]) async throws {
+        try await worker.send(.powerOn(model, images))
+    }
+
+    func powerOff() async throws {
+        try await worker.send(.powerOff)
+    }
+
+    func reset() async throws {
+        try await worker.send(.reset)
+    }
+
+    func setPaused(_ paused: Bool) async throws {
+        try await worker.send(.setPaused(paused))
+    }
+
+    func shutdown() {
+        worker.shutdown()
+    }
 }

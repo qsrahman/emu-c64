@@ -14,7 +14,9 @@ typedef enum C64Result {
     C64_RESULT_INVALID_ARGUMENT,
     C64_RESULT_OUT_OF_MEMORY,
     C64_RESULT_IO_ERROR,
-    C64_RESULT_UNSUPPORTED_FORMAT
+    C64_RESULT_UNSUPPORTED_FORMAT,
+    C64_RESULT_MISSING_FIRMWARE,
+    C64_RESULT_INVALID_STATE /* e.g. running a machine that is off */
 } C64Result;
 
 /* Caller-owned storage for the detail of a failure. */
@@ -26,7 +28,7 @@ typedef struct C64Error {
 typedef enum C64VideoStandard { C64_VIDEO_PAL, C64_VIDEO_NTSC } C64VideoStandard;
 typedef enum C64SidModel { C64_SID_6581, C64_SID_8580 } C64SidModel;
 
-/* Which machine to emulate. Nothing consumes it until the machine arrives in Phase 2. */
+/* Which machine to emulate. The SID model is recorded but unused until Phase 5. */
 typedef struct C64MachineModel {
     C64VideoStandard video_standard;
     C64SidModel sid_model;

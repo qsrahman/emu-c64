@@ -48,6 +48,16 @@ module that combines components must be listed in `may_combine` in `tests/check_
 The scheme's test action sets `EMU_C64_HOME` to a folder in the build products, because the app
 under test prepares a data directory on launch.
 
+## Booting real firmware
+
+The `boot_basic` test boots your own ROMs to BASIC, types `PRINT 6*7` into the keyboard buffer and
+checks the screen, for PAL and NTSC. It is skipped unless you point it at a ROM directory, and CI
+cannot run it:
+
+```bash
+cmake --preset macos-debug -DC64_ROM_DIR="$HOME/Library/Application Support/emu-c64/roms"
+```
+
 ## External CPU suites
 
 See [cpu-6510.md](cpu-6510.md). Configure never downloads; the fetch scripts do.

@@ -34,7 +34,7 @@ endif()
 # Hardware components stay independent: each includes only the public headers, core/ and itself.
 # Every directory is checked unless listed here as one that combines components. The machine,
 # state and debugger modules belong in this list when they arrive.
-set(may_combine include)
+set(may_combine include machine)
 file(GLOB directories RELATIVE ${core} ${core}/*)
 foreach(component IN LISTS directories)
     if(NOT IS_DIRECTORY ${core}/${component} OR component IN_LIST may_combine)

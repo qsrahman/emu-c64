@@ -3,8 +3,9 @@
 A Commodore 64 emulator for macOS: an ISO C17 core and a SwiftUI frontend. See [SPECS.md](SPECS.md)
 and [PLAN.md](PLAN.md).
 
-**Status: Phase 1 (CPU core).** The core has a tested 6510 CPU and 64 KiB of RAM. There is no machine yet:
-the app opens a window with a cleared Metal view and nothing boots, runs or plays.
+**Status: Phase 2 (BASIC boot).** With your own ROMs the machine boots to BASIC `READY.` for PAL and
+NTSC. The app loads firmware and runs the machine, but there is **no picture or keyboard yet**
+(Phases 3 and 4), so you cannot see or type at BASIC in the app.
 
 ## Requirements
 
@@ -52,10 +53,10 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 
 ## Known limitations
 
-- No machine: no PLA, ROM mapping, video, audio, input or media, and the app does not use the CPU.
+- No video output, keyboard, joystick, sound or media.
+- The VIC-II and CIA are placeholders; see [docs/timing.md](docs/timing.md).
 - CPU limitations and validation are listed in [docs/cpu-6510.md](docs/cpu-6510.md).
-- ROM files are not read or validated, and there is no Firmware Manager (Phase 2).
-- Only `schema_version` and `paths` are read from `config.json`.
+- No ROM revision is recognized yet: every correctly sized image is used and labelled unrecognized.
 - Built and tested on Apple silicon. `x86_64` has been compiled but never run.
 
 ## License

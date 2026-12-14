@@ -55,4 +55,49 @@ final class ConfigurationTests: TemporaryDirectoryTestCase {
             XCTAssertEqual(loaded.diagnostic?.contains(key), true, key)
         }
     }
+
+    func testSavingPathsKeepsOtherKeys() throws {
+        try Data(
+            #"{"schema_version": 1, "video": {"crt": true}, "paths": {"x": 1, "basic_rom": "a"}}"#
+                .utf8
+        ).write(to: file)
+        try ConfigurationStore.save(paths: .init(kernalROM: "/k"), to: temporary)
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertNotNil(object["video"])
+        let paths = try XCTUnwrap(object["paths"] as? [String: Any])
+        XCTAssertEqual(paths["kernal_rom"] as? String, "/k")
+        XCTAssertNil(paths["basic_rom"], "a cleared override is removed")
+        XCTAssertEqual(paths["x"] as? Int, 1)
+    }
+
+    func testSavingNeverOverwritesAnUnusableFile() throws {
+        for text in ["not json", #"{"schema_version": 2}"#] {
+            try Data(text.utf8).write(to: file)
+            XCTAssertThrowsError(try ConfigurationStore.save(paths: .init(), to: temporary))
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text)
+        }
+    }
+
+    func testSavingWritesThroughASymlink() throws {
+        let target = temporary.appending(path: "real.json")
+        try Data(#"{"schema_version": 1}"#.utf8).write(to: target)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
+        try ConfigurationStore.save(paths: .init(romDirectory: "/r"), to: temporary)
+        XCTAssertNoThrow(
+            try FileManager.default.destinationOfSymbolicLink(atPath: file.path))
+        XCTAssertTrue(try String(contentsOf: target, encoding: .utf8).contains("/r"))
+    }
+
+    func testMachineModelComesFromTheFileAndBadValuesAreReported() throws {
+        let ntsc = try load(
+            #"{"schema_version": 1, "machine": {"video_standard": "NTSC", "sid_model": "8580"}}"#)
+        XCTAssertNil(ntsc.diagnostic)
+        XCTAssertEqual(
+            MachineModel(ntsc.configuration.machine), MachineModel(isNTSC: true, is8580: true))
+
+        let bad = try load(#"{"schema_version": 1, "machine": {"video_standard": "SECAM"}}"#)
+        XCTAssertEqual(bad.diagnostic?.contains("SECAM"), true)
+        XCTAssertEqual(MachineModel(bad.configuration.machine), MachineModel())
+    }
 }

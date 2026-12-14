@@ -36,13 +36,60 @@ enum ConfigurationStore {
             let configuration = try decoder.decode(Configuration.self, from: data)
             return Loaded(
                 configuration: configuration,
-                diagnostic: tildeDiagnostic(configuration.paths))
+                diagnostic: tildeDiagnostic(configuration.paths)
+                    ?? machineDiagnostic(configuration.machine))
         } catch {
             return Loaded(
                 configuration: .default,
                 diagnostic: "config.json could not be used (\(error.localizedDescription)); "
                     + "using defaults")
         }
+    }
+
+    struct SaveError: LocalizedError {
+        let errorDescription: String?
+    }
+
+    /// Replaces the "paths" object of `config.json`, keeping every other key. Refuses to write over
+    /// a file it cannot use, so that nothing the user wrote is lost.
+    static func save(
+        paths: Configuration.Paths, to dataDirectory: URL, fileManager: FileManager = .default
+    ) throws {
+        var url = dataDirectory.appending(path: "config.json")
+        var object: [String: Any] = ["schema_version": Configuration.currentSchemaVersion]
+        if (try? fileManager.attributesOfItem(atPath: url.path)) != nil {
+            // Write through a symlink rather than replacing it.
+            url = url.resolvingSymlinksInPath()
+            guard let data = try? Data(contentsOf: url),
+                let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                existing["schema_version"] as? Int == Configuration.currentSchemaVersion
+            else {
+                throw SaveError(
+                    errorDescription: "config.json cannot be read, so it was not changed. "
+                        + "Fix or remove it first.")
+            }
+            object = existing
+        }
+        let encoded = try JSONEncoder().encode(paths)
+        var merged = object["paths"] as? [String: Any] ?? [:]
+        for key in Configuration.Paths.CodingKeys.allCases {
+            merged[key.rawValue] = nil
+        }
+        let new = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] ?? [:]
+        object["paths"] = merged.merging(new) { _, replacement in replacement }
+        try JSONSerialization.data(
+            withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        ).write(to: url, options: .atomic)
+    }
+
+    private static func machineDiagnostic(_ machine: Configuration.Machine?) -> String? {
+        if let video = machine?.videoStandard, !["PAL", "NTSC"].contains(video) {
+            return "config.json: unknown video_standard \"\(video)\"; using PAL"
+        }
+        if let sid = machine?.sidModel, !["6581", "8580"].contains(sid) {
+            return "config.json: unknown sid_model \"\(sid)\"; using 6581"
+        }
+        return nil
     }
 
     /// Paths are used as written. A leading `~` would silently name a folder called "~".

@@ -11,7 +11,7 @@ struct Configuration: Codable, Equatable {
         var chargenROM: String?
         var drive1541ROM: String?
 
-        enum CodingKeys: String, CodingKey {
+        enum CodingKeys: String, CodingKey, CaseIterable {
             case romDirectory = "rom_directory"
             case basicROM = "basic_rom"
             case kernalROM = "kernal_rom"
@@ -20,12 +20,24 @@ struct Configuration: Codable, Equatable {
         }
     }
 
+    struct Machine: Codable, Equatable {
+        var videoStandard: String?
+        var sidModel: String?
+
+        enum CodingKeys: String, CodingKey {
+            case videoStandard = "video_standard"
+            case sidModel = "sid_model"
+        }
+    }
+
     var schemaVersion: Int
     var paths: Paths?
+    var machine: Machine?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case paths
+        case machine
     }
 
     static let `default` = Configuration(
@@ -35,5 +47,6 @@ struct Configuration: Codable, Equatable {
             basicROM: FirmwareRole.basic.defaultRelativePath,
             kernalROM: FirmwareRole.kernal.defaultRelativePath,
             chargenROM: FirmwareRole.chargen.defaultRelativePath,
-            drive1541ROM: FirmwareRole.drive1541.defaultRelativePath))
+            drive1541ROM: FirmwareRole.drive1541.defaultRelativePath),
+        machine: Machine(videoStandard: "PAL", sidModel: "6581"))
 }

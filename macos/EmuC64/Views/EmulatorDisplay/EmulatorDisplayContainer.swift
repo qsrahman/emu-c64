@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EmulatorDisplayContainer: View {
     let renderer: DisplayRenderer?
+    let message: String
 
     var body: some View {
         ZStack {
@@ -11,11 +12,7 @@ struct EmulatorDisplayContainer: View {
             } else {
                 Color.black
             }
-            Text(
-                renderer == nil
-                    ? "Metal is not available on this Mac"
-                    : "Placeholder display. The emulator has no hardware yet."
-            )
+            Text(renderer == nil ? "Metal is not available on this Mac" : message)
             .foregroundStyle(.white)
             .padding()
         }
