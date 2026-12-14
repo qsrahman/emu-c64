@@ -58,6 +58,7 @@ final class EmulatorWorker: @unchecked Sendable {
     private var warp = false
     private var palette = PaletteChoice.pepto
     private var input = InputState()
+    private var keys = KeyPacer()
     private var typing: ArraySlice<UInt8> = []
     private var pacing = PacingAccumulator()
     private var lastTick = ContinuousClock.now
@@ -152,7 +153,9 @@ final class EmulatorWorker: @unchecked Sendable {
                 try new.load(image)
             }
             try new.powerOn()
-            new.apply(input)  // what is held now is held on the new machine
+            // What is held now is held on the new machine.
+            new.setJoysticks(input.port1, input.port2)
+            keys.restart()
             typing = []
             machine = new
             paused = false
@@ -175,7 +178,9 @@ final class EmulatorWorker: @unchecked Sendable {
             restartClock()
         case .setInput(let value):
             input = value
-            machine?.apply(value)
+            // Joysticks act at once; keys are paced.
+            machine?.setJoysticks(value.port1, value.port2)
+            keys.push(value.keys)
         case .type(let bytes):
             if machine != nil {
                 typing.append(contentsOf: bytes)
@@ -204,6 +209,9 @@ final class EmulatorWorker: @unchecked Sendable {
             }
         }
         lastTick = now
+        if !keys.isIdle, let next = keys.next(at: machine.snapshot.cycles) {
+            machine.setKeys(next)
+        }
         if !typing.isEmpty {
             typing.removeFirst(machine.type(Array(typing.prefix(10))))
         }

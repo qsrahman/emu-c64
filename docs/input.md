@@ -3,6 +3,10 @@
 Click the display, or just open the window, and type. Keys pressed with ⌘ go to the menus, not the
 C64. Everything held is released when the window or the app loses focus.
 
+Each change to the held keys lasts at least 20,000 cycles (about 20 ms) on the emulated machine, so
+that a quick tap is not lost between two of the KERNAL's keyboard scans. Joysticks are not delayed.
+Keys typed while BASIC is still starting are discarded, as on a real C64.
+
 ## Keyboard mapping
 
 **Symbolic** (the default) types the character on your key: Shift+' gives `"`, even though a C64 has

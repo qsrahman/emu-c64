@@ -188,3 +188,35 @@ final class InputPathTests: XCTestCase {
         XCTAssertEqual(machine.type([0x41]), 0)
     }
 }
+
+final class KeyPacerTests: XCTestCase {
+    func testAQuickTapIsHeldLongEnoughToBeSeen() {
+        var pacer = KeyPacer()
+        pacer.push([.a])
+        pacer.push([])  // released before the machine ran at all
+        XCTAssertEqual(pacer.next(at: 1000), [.a])
+        XCTAssertNil(pacer.next(at: 1000 + KeyPacer.holdCycles - 1))
+        XCTAssertEqual(pacer.next(at: 1000 + KeyPacer.holdCycles), [])
+        XCTAssertTrue(pacer.isIdle)
+    }
+
+    func testRepeatedLettersKeepTheGapBetweenThem() {
+        var pacer = KeyPacer()
+        for keys in [[C64KeyID.l], [], [.l], []] {
+            pacer.push(Set(keys))
+        }
+        var seen: [Set<C64KeyID>] = []
+        for tick in 0..<100 {
+            if let next = pacer.next(at: UInt64(tick) * 4000) { seen.append(next) }
+        }
+        XCTAssertEqual(seen, [[.l], [], [.l], []])
+    }
+
+    func testANewMachineGetsWhatIsStillHeld() {
+        var pacer = KeyPacer()
+        pacer.push([.a])
+        _ = pacer.next(at: 500_000)
+        pacer.restart()  // the cycle count starts again
+        XCTAssertEqual(pacer.next(at: 0), [.a])
+    }
+}

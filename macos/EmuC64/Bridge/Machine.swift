@@ -85,11 +85,20 @@ final class Machine {
     }
 
     func apply(_ input: InputState) {
+        setKeys(input.keys)
+        setJoysticks(input.port1, input.port2)
+    }
+
+    /// Exactly these keys are down.
+    func setKeys(_ keys: Set<C64KeyID>) {
         for key in C64KeyID.all {
-            c64_machine_set_key(handle, C64Key(key.code), input.keys.contains(key))
+            c64_machine_set_key(handle, C64Key(key.code), keys.contains(key))
         }
-        c64_machine_set_joystick(handle, 1, input.port1.rawValue)
-        c64_machine_set_joystick(handle, 2, input.port2.rawValue)
+    }
+
+    func setJoysticks(_ port1: JoystickSwitches, _ port2: JoystickSwitches) {
+        c64_machine_set_joystick(handle, 1, port1.rawValue)
+        c64_machine_set_joystick(handle, 2, port2.rawValue)
     }
 
     /// Returns how many bytes the keyboard buffer took.
