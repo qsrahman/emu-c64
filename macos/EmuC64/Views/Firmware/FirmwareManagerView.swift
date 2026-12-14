@@ -9,13 +9,11 @@ struct FirmwareManagerView: View {
     }
 
     let model: AppModel
-    @Environment(\.dismiss) private var dismiss
     @State private var target = Target.directory
     @State private var choosing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Firmware").font(.title2)
             Text(
                 "Use your own ROM images, ones you are legally entitled to use. "
                     + "Changes apply at the next power on.")
@@ -35,15 +33,10 @@ struct FirmwareManagerView: View {
             if let error = model.actionError {
                 Label(error, systemImage: "exclamationmark.triangle")
             }
-            HStack {
-                Button("Rescan") { model.refreshFirmware() }
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-            }
+            Button("Rescan") { model.refreshFirmware() }
+            Spacer(minLength: 0)
         }
-        .padding(20)
-        .frame(width: 680)
+        .padding(8)
         .onAppear { model.refreshFirmware() }
         .fileImporter(
             isPresented: $choosing, allowedContentTypes: contentTypes, onCompletion: chosen)

@@ -9,20 +9,30 @@ struct MachineCommands: View {
             Task { status.powered ? await model.powerOff() : await model.powerOn() }
         }
         .keyboardShortcut("p", modifiers: [.command, .shift])
-        Button("Reset") {
+        Button("Power Cycle") {
+            Task { await model.powerCycle() }
+        }
+        .keyboardShortcut("r", modifiers: [.command, .option])
+        .disabled(!status.powered)
+        Button("Soft Reset") {
             Task { await model.reset() }
         }
         .keyboardShortcut("r", modifiers: [.command, .shift])
         .disabled(!status.powered)
+        Divider()
         Button(status.paused ? "Resume" : "Pause") {
             Task { await model.togglePause() }
         }
         .keyboardShortcut(".", modifiers: [.command, .shift])
         .disabled(!status.powered)
+        Toggle(
+            "Warp Speed",
+            isOn: Binding(get: { status.warp }, set: { _ in Task { await model.toggleWarp() } })
+        )
+        .keyboardShortcut("w", modifiers: [.command, .control])
         Divider()
-        Button("Firmware…") {
-            model.showingFirmware = true
+        Button("Set Up Firmware…") {
+            model.showingSetup = true
         }
-        .keyboardShortcut("f", modifiers: [.command, .shift])
     }
 }

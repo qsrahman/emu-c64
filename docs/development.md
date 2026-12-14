@@ -58,6 +58,18 @@ cannot run it:
 cmake --preset macos-debug -DC64_ROM_DIR="$HOME/Library/Application Support/emu-c64/roms"
 ```
 
+## The headless frame runner
+
+`c64_frame` boots your ROMs, optionally loads and runs a PRG, and captures the picture:
+
+```bash
+./build/macos-release/tests/c64_frame "$HOME/Library/Application Support/emu-c64/roms" --prg demo.prg --cycles 8000000 --bmp frame.bmp
+```
+
+It prints a hash of the bordered picture; `--expect HASH` makes it fail on a difference, and
+`--ntsc` selects the other machine. Screens captured from real ROMs are not committed. The committed
+regression fixture is `test_composed_frame_is_unchanged`, which uses synthetic ROMs.
+
 ## External CPU suites
 
 See [cpu-6510.md](cpu-6510.md). Configure never downloads; the fetch scripts do.

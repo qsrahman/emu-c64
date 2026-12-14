@@ -51,7 +51,7 @@ In `config.json`:
 
 ## Firmware Manager
 
-**Machine > Firmware** (⇧⌘F) shows each role's path, expected and actual size, SHA-256 and status,
+**Settings (⌘,) > Firmware** shows each role's path, expected and actual size, SHA-256 and status,
 and lets you choose a ROM folder or individual files. Choices are written to `paths` in
 `config.json`; other keys are kept, and a file that cannot be read is never overwritten.
 
@@ -66,6 +66,12 @@ Fingerprint names are added only when they can be verified against a trustworthy
 
 Images are read when you power on, so a change takes effect at the next power on. BASIC, KERNAL and
 the character ROM are required. The 1541 ROM is inspected but not used before Phase 9.
+
+## First run
+
+While a required ROM is missing, the app opens a setup screen. Drop the files on it: they are told
+apart by size, and BASIC from KERNAL by the `CBMBASIC` text near its start. They are used where they
+are, as overrides in `config.json`.
 
 ## Troubleshooting
 

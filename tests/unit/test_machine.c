@@ -161,7 +161,7 @@ static void test_io_area(void) {
     c64_machine_poke(machine, 0xD800, 0xAB);
     TEST_ASSERT_EQUAL_HEX8(0x0B, c64_machine_peek(machine, 0xD800) & 0x0F);
     c64_machine_poke(machine, 0xD020, 0x0E);
-    TEST_ASSERT_EQUAL_HEX8(0x0E, c64_machine_peek(machine, 0xD060)); /* mirrored */
+    TEST_ASSERT_EQUAL_HEX8(0xFE, c64_machine_peek(machine, 0xD060)); /* mirrored, bits 4-7 */
     TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xD02F)); /* unused */
     /* CIA 1 ports read high with no key pressed; the registers mirror every 16 bytes. */
     TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xDC01));
@@ -195,7 +195,7 @@ static void test_raster_compare_line_311_exists_only_on_pal(void) {
         c64_machine_poke(machine, 0xD011, 0x9B);
         run(pal ? 312 * 63 : 263 * 65); /* one frame */
         TEST_ASSERT_EQUAL(pal, c64_machine_peek(machine, 0xD019) & 0x01);
-        TEST_ASSERT_EQUAL_UINT(0, snapshot().raster_line);
+        TEST_ASSERT_EQUAL_UINT(pal ? 311 : 262, snapshot().raster_line);
         TEST_ASSERT_EQUAL_UINT32(pal ? 985248u : 1022727u, snapshot().clock_hz);
     }
 }

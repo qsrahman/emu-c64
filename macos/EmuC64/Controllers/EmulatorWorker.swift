@@ -4,6 +4,8 @@ import Foundation
 struct MachineStatus: Equatable, Sendable {
     var powered = false
     var paused = false
+    /// Running as fast as the host allows.
+    var warp = false
     /// The CPU ran a JAM opcode; only reset recovers.
     var jammed = false
     var cycles: UInt64 = 0
@@ -19,6 +21,8 @@ enum MachineCommand: Sendable {
     case powerOff
     case reset
     case setPaused(Bool)
+    case setWarp(Bool)
+    case setPalette(PaletteChoice)
 }
 
 /// The thread that owns the machine. Everything that touches it happens there; other threads only
@@ -33,24 +37,30 @@ final class EmulatorWorker: @unchecked Sendable {
     }
 
     private static let tick: TimeInterval = 0.004
+    /// Cycles run between looks at the command queue when warping.
+    private static let warpChunk: UInt64 = 20_000
     private static let statusInterval = Duration.milliseconds(100)
 
     private let condition = NSCondition()
     private let finished = DispatchSemaphore(value: 0)
     private let onStatus: @Sendable (MachineStatus) -> Void
+    private let frames: FrameExchange
     private var queue: [Request] = []
     private var stopping = false
 
     // Worker thread only.
     private var machine: Machine?
     private var paused = false
+    private var warp = false
+    private var palette = PaletteChoice.pepto
     private var pacing = PacingAccumulator()
     private var lastTick = ContinuousClock.now
     private var lastStatus = ContinuousClock.now
     private var cyclesAtLastStatus: UInt64 = 0
     private var catchUps = 0
 
-    init(onStatus: @escaping @Sendable (MachineStatus) -> Void) {
+    init(frames: FrameExchange, onStatus: @escaping @Sendable (MachineStatus) -> Void) {
+        self.frames = frames
         self.onStatus = onStatus
         let thread = Thread { [self] in run() }
         thread.name = "emulator"
@@ -92,10 +102,10 @@ final class EmulatorWorker: @unchecked Sendable {
         while true {
             condition.lock()
             if queue.isEmpty && !stopping {
-                if machine != nil && !paused {
-                    condition.wait(until: Date(timeIntervalSinceNow: Self.tick))
-                } else {
+                if machine == nil || paused {
                     condition.wait()
+                } else if !warp {
+                    condition.wait(until: Date(timeIntervalSinceNow: Self.tick))
                 }
             }
             let requests = queue
@@ -123,7 +133,8 @@ final class EmulatorWorker: @unchecked Sendable {
     private func apply(_ command: MachineCommand) throws {
         switch command {
         case .powerOn(let model, let images):
-            let new = try Machine(model: model)
+            let new = try Machine(model: model, frames: frames)
+            new.setPalette(palette)
             for image in images {
                 try new.load(image)
             }
@@ -142,6 +153,12 @@ final class EmulatorWorker: @unchecked Sendable {
         case .setPaused(let value):
             paused = value && machine != nil
             restartClock()
+        case .setWarp(let value):
+            warp = value
+            restartClock()
+        case .setPalette(let value):
+            palette = value
+            machine?.setPalette(value)
         }
     }
 
@@ -154,12 +171,15 @@ final class EmulatorWorker: @unchecked Sendable {
     private func advance() {
         guard let machine, !paused else { return }
         let now = ContinuousClock.now
-        let (cycles, capped) = pacing.cycles(
-            for: now - lastTick, clockHz: machine.snapshot.clock_hz)
-        lastTick = now
-        if capped {
-            catchUps += 1
+        var cycles = Self.warpChunk
+        if !warp {
+            let paced = pacing.cycles(for: now - lastTick, clockHz: machine.snapshot.clock_hz)
+            cycles = paced.cycles
+            if paced.capped {
+                catchUps += 1
+            }
         }
+        lastTick = now
         if cycles > 0 {
             // Cannot fail: the machine is powered for as long as it exists.
             try? machine.run(cycles: cycles)
@@ -171,6 +191,7 @@ final class EmulatorWorker: @unchecked Sendable {
 
     private func publish() {
         var status = MachineStatus()
+        status.warp = warp
         if let machine {
             let snapshot = machine.snapshot
             let now = ContinuousClock.now

@@ -1,12 +1,13 @@
 # Architecture
 
-[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 2.
+[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 3.
 
 ```text
 EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePaths, FirmwareInspector
     │                 └─ EmulatorController ─ EmulatorWorker (thread) ─ Machine ──▶ C64Core (C17)
-    └─ MainWindowView ─ EmulatorDisplayContainer ─ MetalDisplayView ─ DisplayRenderer
-                     └─ FirmwareManagerView
+    ├─ MainWindowView ─ EmulatorDisplayContainer ─ MetalDisplayView ─ DisplayRenderer
+    │                └─ FirmwareSetupView
+    └─ SettingsView (machine, video, firmware, diagnostics)
 ```
 
 - `AppModel` runs on the main actor. It reads firmware and configuration; the core never touches
@@ -16,13 +17,21 @@ EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePath
 - The worker paces by the monotonic clock: every 4 ms it runs the cycles that have elapsed, carrying
   fractions forward. After a stall it makes up at most 100 ms and counts the rest as dropped.
 - A machine exists only while powered. Each power on creates one from the firmware just read.
-- `DisplayRenderer` clears the view. There are no frames until Phase 3.
+- Frames pass through a `C64FrameExchange`: the worker's machine publishes, the renderer takes the
+  newest one, copies it into its own memory and releases it before drawing. Neither side waits. The
+  exchange outlives any machine, so powering off cannot leave the renderer with a dangling buffer.
+- `DisplayRenderer` draws the chosen part of the frame with the machine's pixel aspect. It redraws at
+  the display rate while the machine runs and only on changes otherwise.
+- Warp runs the machine without pacing, in chunks short enough to keep commands responsive.
 
 ## Core
 
 ```text
+VIC-II ──▶ bank (CIA 2) ──▶ PLA view ──▶ RAM or character ROM, plus color RAM
+   │ BA, IRQ
+   ▼
 CPU ──▶ 6510 port ──▶ PLA decode ──▶ RAM, BASIC, KERNAL, character ROM, or I/O
-                                      I/O: raster placeholder, color RAM, CIA placeholders
+                                      I/O: VIC-II, color RAM, CIA placeholders
 ```
 
 | Directory | Contents |
@@ -32,7 +41,7 @@ CPU ──▶ 6510 port ──▶ PLA decode ──▶ RAM, BASIC, KERNAL, chara
 | `cpu/` | 6502 CPU, 6510 processor port, opcode table and disassembler |
 | `memory/` | RAM |
 | `hardware/` | PLA address decoding |
-| `video/` | Raster placeholder |
+| `video/` | VIC-II and frame exchange |
 | `machine/` | The machine: wiring, firmware, profiles |
 
 A component includes only the public headers, `core/` and itself; the `core_boundary` test enforces
@@ -43,8 +52,8 @@ the machine copies the port's pins into the PLA's lines after every CPU tick.
 
 `hardware/pla.c` decodes LORAM, HIRAM, CHAREN, GAME and EXROM for all 32 combinations. Writes under
 ROM reach the RAM beneath, except in Ultimax mode. The VIC-II's view (character ROM at `$1000` in
-banks 0 and 2) is implemented and tested but has no user until Phase 3. With no cartridge support,
+banks 0 and 2) feeds the chip. With no cartridge support,
 GAME and EXROM stay high.
 
-**Open bus:** an address nothing drives returns the last byte the CPU put on the data bus. Real
-hardware often returns the VIC-II's last fetch instead. Color RAM's upper nibble reads the same way.
+**Open bus:** an address nothing drives returns the VIC-II's last first-half fetch. Color RAM's upper
+nibble reads the same way.

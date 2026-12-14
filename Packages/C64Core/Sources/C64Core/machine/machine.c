@@ -11,22 +11,36 @@
 #include "cpu/port6510.h"
 #include "hardware/pla.h"
 #include "memory/memory.h"
-#include "video/raster.h"
+#include "video/frames.h"
+#include "video/vicii.h"
 
 /* Levels on the port pins when they are inputs: the pull-ups on LORAM, HIRAM and CHAREN, and
  * the cassette sense line with no key pressed. */
 #define PORT_INPUT_LEVELS 0x17u
 #define COLOR_RAM_SIZE 1024u
 
+_Static_assert(C64_VIC_FRAME_WIDTH == C64_FRAME_MAX_WIDTH, "the public frame width is the chip's");
+
 typedef struct Profile {
     uint32_t clock_hz;
-    unsigned cycles_per_line;
-    unsigned lines_per_frame;
+    C64Rect display;
+    C64Rect bordered;
 } Profile;
 
 static const Profile profiles[] = {
-    [C64_VIDEO_PAL] = { 985248, 63, 312 },
-    [C64_VIDEO_NTSC] = { 1022727, 65, 263 },
+    /* clock, then where the 320x200 window and the usual border fall in the framebuffer */
+    [C64_VIDEO_PAL] = { 985248, { 48, 43, 320, 200 }, { 16, 7, 384, 272 } },
+    [C64_VIDEO_NTSC] = { 1022727, { 48, 24, 320, 200 }, { 16, 4, 384, 240 } },
+};
+
+/* Sixteen colors as 0xRRGGBB: Pepto's measured PAL palette and the later "colodore" one. */
+static const uint32_t palettes[C64_PALETTE_COUNT][16] = {
+    [C64_PALETTE_PEPTO] = { 0x000000, 0xFFFFFF, 0x68372B, 0x70A4B2, 0x6F3D86, 0x588D43, 0x352879,
+                            0xB8C76F, 0x6F4F25, 0x433900, 0x9A6759, 0x444444, 0x6C6C6C, 0x9AD284,
+                            0x6C5EB5, 0x959595 },
+    [C64_PALETTE_COLODORE] = { 0x000000, 0xFFFFFF, 0x813338, 0x75CEC8, 0x8E3C97, 0x56AC4D, 0x2E2C9B,
+                               0xEDF171, 0x8E5029, 0x553800, 0xC46C71, 0x4A4A4A, 0x7B7B7B, 0xA9FF9F,
+                               0x706DEB, 0xB2B2B2 },
 };
 
 struct C64Machine {
@@ -34,12 +48,11 @@ struct C64Machine {
     C64Cpu* cpu;
     C64Port* port;
     C64Ram* ram;
-    C64Raster raster;
+    C64VicII vic;
+    C64FrameExchange* frames; /* borrowed; may be NULL */
     C64PlaLines lines;
     bool powered;
     C64Cycle cycles;
-    /* The last byte on the data bus, read back where nothing drives it. */
-    C64Byte data_bus;
     C64Byte color[COLOR_RAM_SIZE];
     /* CIA registers as plain storage until Phase 4: no timers, keyboard or interrupts. */
     C64Byte cia[2][16];
@@ -66,29 +79,31 @@ static C64Byte cia_read(const C64Byte registers[16], unsigned reg) {
     }
 }
 
-static C64Byte io_read(const C64Machine* m, C64Word address) {
+/* Everything here but the VIC-II's collision registers reads without side effects. */
+static C64Byte io_peek(const C64Machine* m, C64Word address) {
     const unsigned page = (address >> 8) & 0x0Fu;
+    const C64Byte open = m->vic.data_bus;
 
     if (page < 0x4) {
-        return c64_raster_read(&m->raster, address);
+        return c64_vicii_peek(&m->vic, address);
     }
     if (page < 0x8) {
-        return m->data_bus; /* SID: not until Phase 5 */
+        return open; /* SID: not until Phase 5 */
     }
     if (page < 0xC) {
-        return (C64Byte)((m->data_bus & 0xF0u) | m->color[address & (COLOR_RAM_SIZE - 1u)]);
+        return (C64Byte)((open & 0xF0u) | m->color[address & (COLOR_RAM_SIZE - 1u)]);
     }
     if (page < 0xE) {
         return cia_read(m->cia[page - 0xC], address & 0x0Fu);
     }
-    return m->data_bus; /* cartridge I/O: nothing there */
+    return open; /* cartridge I/O: nothing there */
 }
 
 static void io_write(C64Machine* m, C64Word address, C64Byte value) {
     const unsigned page = (address >> 8) & 0x0Fu;
 
     if (page < 0x4) {
-        c64_raster_write(&m->raster, address, value);
+        c64_vicii_write(&m->vic, address, value);
     } else if (page >= 0x8 && page < 0xC) {
         m->color[address & (COLOR_RAM_SIZE - 1u)] = value & 0x0Fu;
     } else if (page == 0xC || page == 0xD) {
@@ -109,21 +124,24 @@ static C64Byte peek_system(const C64Machine* m, C64Word address) {
         case C64_MAP_CHARGEN:
             return m->chargen[address & (C64_CHARGEN_SIZE - 1u)];
         case C64_MAP_IO:
-            return io_read(m, address);
+            return io_peek(m, address);
         case C64_MAP_ROML: /* no cartridges until Phase 7 */
         case C64_MAP_ROMH:
         case C64_MAP_OPEN:
             break;
     }
-    return m->data_bus;
+    /* Nothing drives the bus: the VIC-II's last first-half fetch is still on it. */
+    return m->vic.data_bus;
 }
 
 static C64Byte bus_read(void* context, C64Word address, C64BusSource source) {
     C64Machine* m = context;
     const C64Byte value = peek_system(m, address);
 
-    if (source != C64_BUS_DEBUG) {
-        m->data_bus = value;
+    /* A real read of a VIC-II register can clear it. */
+    if (source != C64_BUS_DEBUG && address >= 0xD000 && address < 0xD400 &&
+        c64_pla_cpu_read(&m->lines, address) == C64_MAP_IO) {
+        (void)c64_vicii_read(&m->vic, address);
     }
     return value;
 }
@@ -131,9 +149,7 @@ static C64Byte bus_read(void* context, C64Word address, C64BusSource source) {
 static void bus_write(void* context, C64Word address, C64Byte value, C64BusSource source) {
     C64Machine* m = context;
 
-    if (source != C64_BUS_DEBUG) {
-        m->data_bus = value;
-    }
+    (void)source;
     switch (c64_pla_cpu_write(&m->lines, address)) {
         case C64_MAP_RAM:
             c64_ram_write(m->ram, address, value);
@@ -146,6 +162,36 @@ static void bus_write(void* context, C64Word address, C64Byte value, C64BusSourc
     }
 }
 
+/* ---- what the VIC-II sees ---- */
+
+/* CIA 2 port A bits 0 and 1 choose one of four 16 KiB banks, inverted. */
+static C64Word vic_bank(const C64Machine* m) {
+    const unsigned inverted = ~(unsigned)cia_read(m->cia[1], 0);
+    return (C64Word)((inverted & 3u) << 14);
+}
+
+/* The signatures are fixed by C64VicMemory, so context cannot be const. */
+// cppcheck-suppress constParameterCallback
+static C64Byte vic_read(void* context, C64Word address) {
+    const C64Machine* m = context;
+    const C64Word full = (C64Word)(vic_bank(m) | address);
+
+    switch (c64_pla_vic_read(&m->lines, full)) {
+        case C64_MAP_CHARGEN:
+            return m->chargen[address & (C64_CHARGEN_SIZE - 1u)];
+        case C64_MAP_RAM:
+            return c64_ram_read(m->ram, full);
+        default: /* cartridge ROM: none until Phase 7 */
+            return 0xFF;
+    }
+}
+
+// cppcheck-suppress constParameterCallback
+static C64Byte vic_color(void* context, C64Word index) {
+    const C64Machine* m = context;
+    return m->color[index & (COLOR_RAM_SIZE - 1u)];
+}
+
 /* The PLA sees the port's pins, not the port. */
 static void update_banking(C64Machine* m) {
     const C64Byte pins = c64_port_pins(m->port);
@@ -154,7 +200,41 @@ static void update_banking(C64Machine* m) {
     m->lines.charen = (pins & 0x04u) != 0;
 }
 
+/* ---- frames ---- */
+
+static void finish_frame(C64Machine* m) {
+    m->vic.frame_done = false;
+    if (m->frames != NULL) {
+        const Profile* profile = &profiles[m->model.video_standard];
+        const C64VideoFrame layout = { .width = C64_VIC_FRAME_WIDTH,
+                                       .height = m->vic.height,
+                                       .stride = C64_VIC_FRAME_WIDTH * 4,
+                                       .display = profile->display,
+                                       .bordered = profile->bordered };
+        c64_frames_publish(m->frames, &layout);
+        m->vic.pixels = c64_frames_back(m->frames);
+    }
+}
+
 /* ---- public interface ---- */
+
+void c64_machine_set_frame_exchange(C64Machine* machine, C64FrameExchange* frames) {
+    if (machine != NULL) {
+        machine->frames = frames;
+        machine->vic.pixels = frames != NULL ? c64_frames_back(frames) : NULL;
+    }
+}
+
+void c64_machine_set_palette(C64Machine* machine, C64Palette palette) {
+    if (machine == NULL || (unsigned)palette >= C64_PALETTE_COUNT) {
+        return;
+    }
+    for (unsigned i = 0; i < 16; i++) {
+        const uint32_t rgb = palettes[palette][i];
+        const uint8_t bgra[4] = { (uint8_t)rgb, (uint8_t)(rgb >> 8), (uint8_t)(rgb >> 16), 0xFF };
+        memcpy(&machine->vic.palette[i], bgra, sizeof bgra);
+    }
+}
 
 C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64Error* error) {
     C64Machine* m;
@@ -177,8 +257,9 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
     m->model = *model;
     m->lines.game = true;
     m->lines.exrom = true;
-    c64_raster_init(&m->raster, profiles[model->video_standard].cycles_per_line,
-                    profiles[model->video_standard].lines_per_frame);
+    c64_vicii_init(&m->vic, model->video_standard == C64_VIDEO_NTSC,
+                   &(C64VicMemory){ vic_read, vic_color, m });
+    c64_machine_set_palette(m, C64_PALETTE_PEPTO);
 
     m->ram = c64_ram_create(error);
     system = (C64Bus){ bus_read, bus_write, m };
@@ -253,11 +334,8 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
         (void)c64_ram_load(machine->ram, (C64Word)(page << 8), zeros, sizeof zeros, NULL);
     }
     memset(machine->color, 0, sizeof machine->color);
-    machine->data_bus = 0;
     machine->cycles = 0;
     c64_cpu_set_state(machine->cpu, &cold);
-    c64_cpu_set_irq(machine->cpu, false);
-    c64_cpu_set_nmi(machine->cpu, false);
     c64_port_set_inputs(machine->port, PORT_INPUT_LEVELS);
     machine->powered = true;
     c64_machine_reset(machine);
@@ -277,8 +355,10 @@ void c64_machine_reset(C64Machine* machine) {
     c64_cpu_reset(machine->cpu);
     c64_port_reset(machine->port);
     update_banking(machine);
-    c64_raster_reset(&machine->raster);
+    c64_vicii_reset(&machine->vic);
     memset(machine->cia, 0, sizeof machine->cia);
+    c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, false);
+    c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, false);
 }
 
 C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* error) {
@@ -289,9 +369,16 @@ C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* 
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
     }
     for (uint64_t i = 0; i < count; i++) {
+        /* The VIC-II has the first half of the cycle and decides whether the CPU gets the
+         * second. */
+        c64_vicii_tick(&machine->vic);
+        c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, c64_vicii_irq(&machine->vic));
+        c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, machine->vic.ba);
         c64_cpu_tick(machine->cpu);
         update_banking(machine); /* the next access sees a changed mapping */
-        c64_raster_tick(&machine->raster);
+        if (machine->vic.frame_done) {
+            finish_frame(machine);
+        }
     }
     machine->cycles += count;
     return C64_RESULT_OK;
@@ -315,7 +402,7 @@ void c64_machine_get_snapshot(const C64Machine* machine, C64MachineSnapshot* out
         .y = cpu.y,
         .sp = cpu.sp,
         .p = cpu.p,
-        .raster_line = (C64Word)machine->raster.line,
+        .raster_line = (C64Word)machine->vic.line,
     };
 }
 

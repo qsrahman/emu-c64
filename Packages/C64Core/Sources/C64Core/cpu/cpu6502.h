@@ -51,10 +51,23 @@ bool c64_cpu_at_boundary(const C64Cpu* cpu);
 bool c64_cpu_is_jammed(const C64Cpu* cpu); /* executed a JAM opcode; only reset recovers */
 C64Cycle c64_cpu_cycles(const C64Cpu* cpu);
 
-/* Interrupt input lines; true means asserted. IRQ is level-sensitive, NMI edge-sensitive.
- * Several sources must be OR-ed by the caller. */
-void c64_cpu_set_irq(C64Cpu* cpu, bool asserted);
-void c64_cpu_set_nmi(C64Cpu* cpu, bool asserted);
+/* Who is holding a line. Each source sets and releases only its own bit; the CPU combines them. */
+typedef enum C64LineSource {
+    C64_LINE_VIC = 0x01,
+    C64_LINE_CIA1 = 0x02,
+    C64_LINE_CIA2 = 0x04,
+    C64_LINE_RESTORE = 0x08,
+    C64_LINE_EXTERNAL = 0x10 /* cartridges and tests */
+} C64LineSource;
+
+/* Interrupt input lines. IRQ is level-sensitive; NMI is triggered when the first source asserts
+ * it, so a second source cannot retrigger it while the first still holds it. */
+void c64_cpu_set_irq(C64Cpu* cpu, C64LineSource source, bool asserted);
+void c64_cpu_set_nmi(C64Cpu* cpu, C64LineSource source, bool asserted);
+
+/* The RDY input. While any source holds it, the CPU repeats its next read cycle; write cycles
+ * still happen. A held cycle makes no bus access. */
+void c64_cpu_set_rdy_hold(C64Cpu* cpu, C64LineSource source, bool held);
 
 void c64_cpu_get_state(const C64Cpu* cpu, C64CpuState* state);
 /* For tests and the debugger. Also abandons any instruction or interrupt in progress. */

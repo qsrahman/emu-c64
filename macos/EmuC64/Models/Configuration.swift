@@ -24,20 +24,38 @@ struct Configuration: Codable, Equatable {
         var videoStandard: String?
         var sidModel: String?
 
-        enum CodingKeys: String, CodingKey {
+        enum CodingKeys: String, CodingKey, CaseIterable {
             case videoStandard = "video_standard"
             case sidModel = "sid_model"
+        }
+    }
+
+    struct Video: Codable, Equatable {
+        var integerScaling: Bool?
+        var smoothing: Bool?
+        var crtEffect: String?
+        var palette: String?
+        var border: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case integerScaling = "integer_scaling"
+            case smoothing
+            case crtEffect = "crt_effect"
+            case palette
+            case border
         }
     }
 
     var schemaVersion: Int
     var paths: Paths?
     var machine: Machine?
+    var video: Video?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case paths
         case machine
+        case video
     }
 
     static let `default` = Configuration(
@@ -48,5 +66,6 @@ struct Configuration: Codable, Equatable {
             kernalROM: FirmwareRole.kernal.defaultRelativePath,
             chargenROM: FirmwareRole.chargen.defaultRelativePath,
             drive1541ROM: FirmwareRole.drive1541.defaultRelativePath),
-        machine: Machine(videoStandard: "PAL", sidModel: "6581"))
+        machine: Machine(videoStandard: "PAL", sidModel: "6581"),
+        video: DisplaySettings().configuration)
 }

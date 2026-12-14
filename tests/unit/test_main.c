@@ -10,6 +10,8 @@ int main(void) {
     run_foundation_tests();
     run_pla_tests();
     run_machine_tests();
+    run_vicii_tests();
+    run_video_tests();
     run_cpu_opcode_tests();
     run_cpu_behavior_tests();
     run_cpu_undocumented_tests();

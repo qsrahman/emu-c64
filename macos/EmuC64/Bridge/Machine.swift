@@ -5,7 +5,7 @@ struct CoreError: LocalizedError, Equatable {
     let code: UInt32
     let errorDescription: String?
 
-    fileprivate init(_ error: C64Error) {
+    init(_ error: C64Error) {
         code = error.code.rawValue
         errorDescription = withUnsafeBytes(of: error.message) { bytes in
             String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
@@ -32,8 +32,11 @@ struct MachineModel: Equatable, Sendable {
 /// Owns one C machine. Not Sendable: the emulator worker is its only user.
 final class Machine {
     private let handle: OpaquePointer
+    /// Held so that it outlives the C machine that writes into it.
+    private let frames: FrameExchange
 
-    init(model: MachineModel) throws {
+    init(model: MachineModel, frames: FrameExchange) throws {
+        self.frames = frames
         var configuration = C64MachineModel(
             video_standard: model.isNTSC ? C64_VIDEO_NTSC : C64_VIDEO_PAL,
             sid_model: model.is8580 ? C64_SID_8580 : C64_SID_6581)
@@ -43,6 +46,7 @@ final class Machine {
             let created
         else { throw CoreError(error) }
         handle = created
+        c64_machine_set_frame_exchange(handle, frames.handle)
     }
 
     deinit {
@@ -73,6 +77,11 @@ final class Machine {
     func powerOn() throws {
         var error = C64Error()
         guard c64_machine_power_on(handle, &error) == C64_RESULT_OK else { throw CoreError(error) }
+    }
+
+    func setPalette(_ palette: PaletteChoice) {
+        c64_machine_set_palette(
+            handle, palette == .colodore ? C64_PALETTE_COLODORE : C64_PALETTE_PEPTO)
     }
 
     func reset() {

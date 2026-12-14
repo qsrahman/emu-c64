@@ -82,7 +82,7 @@ static void test_reset_sequence(void) {
 
 static void test_irq(void) {
     interrupt_setup(0x21);
-    c64_cpu_set_irq(cpu, true);
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true);
     TEST_ASSERT_EQUAL_UINT(2, step()); /* asserted during this NOP */
     TEST_ASSERT_EQUAL_UINT(7, step());
     TEST_ASSERT_EQUAL_HEX16(0x0400, regs().pc);
@@ -96,7 +96,7 @@ static void test_irq(void) {
 
 static void test_irq_is_masked_by_i(void) {
     interrupt_setup(0x24);
-    c64_cpu_set_irq(cpu, true);
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true);
     for (int i = 0; i < 4; i++) {
         TEST_ASSERT_EQUAL_UINT(2, step());
     }
@@ -106,7 +106,7 @@ static void test_irq_is_masked_by_i(void) {
 static void test_cli_sei_and_plp_take_effect_one_instruction_late(void) {
     interrupt_setup(0x24);
     poke(PROGRAM, 0x58); /* CLI */
-    c64_cpu_set_irq(cpu, true);
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true);
     (void)step();
     (void)step(); /* one more instruction runs */
     TEST_ASSERT_EQUAL_HEX16(PROGRAM + 2, regs().pc);
@@ -115,13 +115,14 @@ static void test_cli_sei_and_plp_take_effect_one_instruction_late(void) {
     interrupt_setup(0x20);
     poke(PROGRAM, 0x78); /* SEI */
     c64_cpu_tick(cpu);
-    c64_cpu_set_irq(cpu, true); /* arrives during SEI's last cycle: not polled */
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true); /* arrives during SEI's last cycle: not polled */
     c64_cpu_tick(cpu);
     TEST_ASSERT_EQUAL_UINT(2, step());
 
     interrupt_setup(0x20);
     poke(PROGRAM, 0x78);
-    c64_cpu_set_irq(cpu, true); /* asserted before SEI polls: still taken after it */
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL,
+                    true); /* asserted before SEI polls: still taken after it */
     (void)step();
     TEST_ASSERT_EQUAL_UINT(7, step());
     TEST_ASSERT_EQUAL_HEX8(0x24, peek_ram(0x01FB)); /* with I already set */
@@ -129,7 +130,7 @@ static void test_cli_sei_and_plp_take_effect_one_instruction_late(void) {
     interrupt_setup(0x24);
     poke(PROGRAM, 0x28); /* PLP */
     poke(0x01FE, 0x20);  /* pulls I clear */
-    c64_cpu_set_irq(cpu, true);
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true);
     (void)step();
     TEST_ASSERT_EQUAL_UINT(2, step()); /* one more instruction runs */
     TEST_ASSERT_EQUAL_UINT(7, step());
@@ -141,7 +142,7 @@ static void test_rti_unmasks_immediately(void) {
     poke(0x01FE, 0x20);
     poke(0x01FF, 0x03);
     poke(0x0100, 0x02);
-    c64_cpu_set_irq(cpu, true);
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true);
     (void)step();
     TEST_ASSERT_EQUAL_HEX16(PROGRAM + 3, regs().pc);
     TEST_ASSERT_EQUAL_UINT(7, step());
@@ -149,24 +150,24 @@ static void test_rti_unmasks_immediately(void) {
 
 static void test_nmi_is_edge_triggered_and_ignores_i(void) {
     interrupt_setup(0x24);
-    c64_cpu_set_nmi(cpu, true);
+    c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, true);
     (void)step();
     TEST_ASSERT_EQUAL_UINT(7, step());
     TEST_ASSERT_EQUAL_HEX16(0x0500, regs().pc);
     for (int i = 0; i < 4; i++) {
         TEST_ASSERT_EQUAL_UINT(2, step()); /* held low: no second NMI */
     }
-    c64_cpu_set_nmi(cpu, false);
+    c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, false);
     (void)step();
-    c64_cpu_set_nmi(cpu, true);
+    c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, true);
     (void)step();
     TEST_ASSERT_EQUAL_UINT(7, step());
 }
 
 static void test_nmi_wins_over_irq(void) {
     interrupt_setup(0x20);
-    c64_cpu_set_irq(cpu, true);
-    c64_cpu_set_nmi(cpu, true);
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true);
+    c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, true);
     (void)step();
     (void)step();
     TEST_ASSERT_EQUAL_HEX16(0x0500, regs().pc);
@@ -177,7 +178,7 @@ static void test_nmi_hijacks_brk(void) {
     poke(PROGRAM, 0x00);
     c64_cpu_tick(cpu);
     c64_cpu_tick(cpu);
-    c64_cpu_set_nmi(cpu, true);
+    c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, true);
     (void)step(); /* the rest of BRK */
     TEST_ASSERT_EQUAL_HEX16(0x0500, regs().pc);
     TEST_ASSERT_EQUAL_HEX8(0x30, peek_ram(0x01FB)); /* B still set */
@@ -198,18 +199,18 @@ static void test_nmi_late_in_a_sequence_waits_one_instruction(void) {
         poke(PROGRAM, 0x00); /* BRK */
         for (int i = 1; i <= 7; i++) {
             if (i == cycle) {
-                c64_cpu_set_nmi(cpu, true);
+                c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, true);
             }
             c64_cpu_tick(cpu);
         }
         expect_one_handler_instruction_before_nmi(0x0400);
 
         interrupt_setup(0x20);
-        c64_cpu_set_irq(cpu, true);
+        c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true);
         (void)step(); /* the NOP that polls the IRQ */
         for (int i = 1; i <= 7; i++) {
             if (i == cycle) {
-                c64_cpu_set_nmi(cpu, true);
+                c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, true);
             }
             c64_cpu_tick(cpu);
         }
@@ -221,7 +222,7 @@ static void test_nmi_late_in_a_sequence_waits_one_instruction(void) {
     poke(0xFFFD, 0x04);
     c64_cpu_reset(cpu);
     c64_cpu_tick(cpu);
-    c64_cpu_set_nmi(cpu, true);
+    c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, true);
     (void)step(); /* the rest of reset */
     expect_one_handler_instruction_before_nmi(0x0400);
 }
@@ -231,7 +232,7 @@ static void test_taken_branch_delays_a_late_irq(void) {
     poke(PROGRAM, 0xD0); /* BNE +0, taken */
     poke(PROGRAM + 1, 0x00);
     c64_cpu_tick(cpu);
-    c64_cpu_set_irq(cpu, true); /* during the operand fetch */
+    c64_cpu_set_irq(cpu, C64_LINE_EXTERNAL, true); /* during the operand fetch */
     TEST_ASSERT_EQUAL_UINT(2, step());
     TEST_ASSERT_EQUAL_UINT(2, step()); /* one more instruction, unlike after other opcodes */
     TEST_ASSERT_EQUAL_UINT(7, step());
@@ -293,6 +294,76 @@ static void test_cycle_counter_and_boundaries(void) {
     TEST_ASSERT_EQUAL_UINT64(9, c64_cpu_cycles(cpu));
 }
 
+/* ---- RDY and line sources ---- */
+
+/* Runs one instruction with RDY held before every cycle it can stop. Returns the accesses. */
+static unsigned run_stalling(BusAccess* out, unsigned capacity) {
+    unsigned count = 0;
+
+    do {
+        bus_log_count = 0;
+        c64_cpu_set_rdy_hold(cpu, C64_LINE_VIC, true);
+        c64_cpu_tick(cpu);
+        if (bus_log_count != 0) {
+            TEST_ASSERT_TRUE_MESSAGE(bus_log[0].write, "a read got through while RDY was low");
+        } else {
+            c64_cpu_set_rdy_hold(cpu, C64_LINE_VIC, false);
+            c64_cpu_tick(cpu);
+            TEST_ASSERT_EQUAL_UINT(1, bus_log_count);
+            TEST_ASSERT_FALSE_MESSAGE(bus_log[0].write, "a write was delayed by RDY");
+        }
+        TEST_ASSERT_TRUE(count < capacity);
+        out[count++] = bus_log[0];
+    } while (!c64_cpu_at_boundary(cpu) && !c64_cpu_is_jammed(cpu));
+    c64_cpu_set_rdy_hold(cpu, C64_LINE_VIC, false);
+    return count;
+}
+
+static void test_rdy_stops_reads_and_never_writes(void) {
+    for (unsigned value = 0; value < 256; value++) {
+        const C64CpuState state = { PROGRAM, 0x35, 0x81, 0xF0, 0xF0, 0x20 };
+        BusAccess normal[8];
+        BusAccess stalled[8];
+        unsigned normal_count;
+
+        for (int pass = 0; pass < 2; pass++) {
+            harness_start(PLAIN_6502);
+            poke(PROGRAM, value);
+            poke(PROGRAM + 1, 0x90);
+            poke(PROGRAM + 2, 0x30);
+            set_regs(&state);
+            if (pass == 0) {
+                (void)step();
+                normal_count = bus_log_count;
+                memcpy(normal, bus_log, sizeof normal);
+            } else {
+                TEST_ASSERT_EQUAL_UINT(normal_count, run_stalling(stalled, 8));
+            }
+        }
+        for (unsigned i = 0; i < normal_count; i++) {
+            TEST_ASSERT_EQUAL_HEX16(normal[i].address, stalled[i].address);
+            TEST_ASSERT_EQUAL_HEX8(normal[i].value, stalled[i].value);
+        }
+    }
+}
+
+static void test_line_sources_are_independent(void) {
+    interrupt_setup(0x20);
+    c64_cpu_set_irq(cpu, C64_LINE_VIC, true);
+    c64_cpu_set_irq(cpu, C64_LINE_CIA1, true);
+    c64_cpu_set_irq(cpu, C64_LINE_VIC, false); /* CIA 1 still holds the line */
+    (void)step();
+    TEST_ASSERT_EQUAL_UINT(7, step());
+
+    interrupt_setup(0x20);
+    c64_cpu_set_nmi(cpu, C64_LINE_CIA2, true);
+    (void)step();
+    (void)step();                                 /* the NMI sequence */
+    c64_cpu_set_nmi(cpu, C64_LINE_RESTORE, true); /* the line is already low: no new edge */
+    TEST_ASSERT_EQUAL_UINT(2, step());
+    TEST_ASSERT_EQUAL_UINT(2, step());
+}
+
 /* ---- all 256 opcodes ---- */
 
 static void test_every_opcode_value_is_defined(void) {
@@ -344,7 +415,7 @@ static void test_jam_stays_jammed_until_reset(void) {
     poke(0xFFFD, 0x04);
     (void)step();
     TEST_ASSERT_TRUE(c64_cpu_is_jammed(cpu));
-    c64_cpu_set_nmi(cpu, true);
+    c64_cpu_set_nmi(cpu, C64_LINE_EXTERNAL, true);
     for (int i = 0; i < 20; i++) {
         TEST_ASSERT_EQUAL_UINT(1, step());
         TEST_ASSERT_EQUAL_HEX16(0xFFFF, bus_log[0].address);
@@ -506,6 +577,8 @@ void run_cpu_behavior_tests(void) {
     RUN_TEST(test_taken_branch_delays_a_late_irq);
     RUN_TEST(test_dummy_accesses);
     RUN_TEST(test_cycle_counter_and_boundaries);
+    RUN_TEST(test_rdy_stops_reads_and_never_writes);
+    RUN_TEST(test_line_sources_are_independent);
     RUN_TEST(test_every_opcode_value_is_defined);
     RUN_TEST(test_unstable_opcodes_change_nothing);
     RUN_TEST(test_jam_stays_jammed_until_reset);

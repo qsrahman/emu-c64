@@ -50,10 +50,30 @@ enum ConfigurationStore {
         let errorDescription: String?
     }
 
-    /// Replaces the "paths" object of `config.json`, keeping every other key. Refuses to write over
-    /// a file it cannot use, so that nothing the user wrote is lost.
-    static func save(
-        paths: Configuration.Paths, to dataDirectory: URL, fileManager: FileManager = .default
+    static func save(paths: Configuration.Paths, to dataDirectory: URL) throws {
+        try save(
+            paths, as: "paths", keys: Configuration.Paths.CodingKeys.allCases.map(\.rawValue),
+            to: dataDirectory)
+    }
+
+    static func save(machine: Configuration.Machine, to dataDirectory: URL) throws {
+        try save(
+            machine, as: "machine", keys: Configuration.Machine.CodingKeys.allCases.map(\.rawValue),
+            to: dataDirectory)
+    }
+
+    static func save(video: Configuration.Video, to dataDirectory: URL) throws {
+        try save(
+            video, as: "video", keys: Configuration.Video.CodingKeys.allCases.map(\.rawValue),
+            to: dataDirectory)
+    }
+
+    /// Replaces one object of `config.json`, keeping every other key, including ones inside it that
+    /// this app does not know. Refuses to write over a file it cannot use, so that nothing the user
+    /// wrote is lost.
+    private static func save(
+        _ value: some Encodable, as section: String, keys: [String], to dataDirectory: URL,
+        fileManager: FileManager = .default
     ) throws {
         var url = dataDirectory.appending(path: "config.json")
         var object: [String: Any] = ["schema_version": Configuration.currentSchemaVersion]
@@ -70,13 +90,13 @@ enum ConfigurationStore {
             }
             object = existing
         }
-        let encoded = try JSONEncoder().encode(paths)
-        var merged = object["paths"] as? [String: Any] ?? [:]
-        for key in Configuration.Paths.CodingKeys.allCases {
-            merged[key.rawValue] = nil
+        let encoded = try JSONEncoder().encode(value)
+        var merged = object[section] as? [String: Any] ?? [:]
+        for key in keys {
+            merged[key] = nil
         }
         let new = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] ?? [:]
-        object["paths"] = merged.merging(new) { _, replacement in replacement }
+        object[section] = merged.merging(new) { _, replacement in replacement }
         try JSONSerialization.data(
             withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         ).write(to: url, options: .atomic)

@@ -10,8 +10,8 @@ final class EmulatorController {
 
     @ObservationIgnored private var worker: EmulatorWorker!
 
-    init() {
-        worker = EmulatorWorker { [weak self] status in
+    init(frames: FrameExchange) {
+        worker = EmulatorWorker(frames: frames) { [weak self] status in
             // The main queue keeps the order the worker published in.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.status = status }
@@ -33,6 +33,14 @@ final class EmulatorController {
 
     func setPaused(_ paused: Bool) async throws {
         try await worker.send(.setPaused(paused))
+    }
+
+    func setWarp(_ warp: Bool) async throws {
+        try await worker.send(.setWarp(warp))
+    }
+
+    func setPalette(_ palette: PaletteChoice) async throws {
+        try await worker.send(.setPalette(palette))
     }
 
     func shutdown() {

@@ -5,8 +5,8 @@ import Observation
 @Observable
 final class AppModel {
     /// nil without Metal. Owned here so it is created once, however often views are rebuilt.
-    let renderer = DisplayRenderer()
-    let emulator = EmulatorController()
+    let renderer: DisplayRenderer?
+    let emulator: EmulatorController
 
     private(set) var dataDirectory: URL?
     private(set) var configuration = Configuration.default
@@ -15,7 +15,10 @@ final class AppModel {
     private(set) var diagnostics: [String] = []
     /// Why the last action failed.
     private(set) var actionError: String?
-    var showingFirmware = false
+    var showingSetup = false
+    private(set) var settings = DisplaySettings()
+    /// The last screenshot written, to report it.
+    private(set) var lastScreenshot: URL?
 
     /// Prepares the data directory and loads the configuration. Problems become diagnostics: the
     /// app always opens.
@@ -23,6 +26,15 @@ final class AppModel {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         applicationSupport: URL = .applicationSupportDirectory
     ) {
+        let frames: FrameExchange
+        do {
+            frames = try FrameExchange()
+        } catch {
+            // A few hundred kilobytes at launch: without them nothing can run.
+            fatalError("could not allocate frame buffers: \(error.localizedDescription)")
+        }
+        emulator = EmulatorController(frames: frames)
+        renderer = DisplayRenderer(frames: frames)
         do {
             let directory = try DataDirectory.prepare(
                 environment: environment, applicationSupport: applicationSupport)
@@ -37,7 +49,50 @@ final class AppModel {
         for diagnostic in diagnostics {
             Log.app.warning("\(diagnostic, privacy: .public)")
         }
+        settings = DisplaySettings(configuration.video)
+        applySettings()
         refreshFirmware()
+        showingSetup = dataDirectory != nil && !missingFirmware.isEmpty
+    }
+
+    var missingFirmware: [FirmwareReport] {
+        firmware.filter { $0.role.isRequired && !$0.isUsable }
+    }
+
+    // MARK: Settings
+
+    var machineModel: MachineModel { MachineModel(configuration.machine) }
+
+    /// Applies at the next power on.
+    func setMachineModel(_ model: MachineModel) {
+        let machine = Configuration.Machine(
+            videoStandard: model.isNTSC ? "NTSC" : "PAL", sidModel: model.is8580 ? "8580" : "6581")
+        save { try ConfigurationStore.save(machine: machine, to: $0) }
+        configuration.machine = machine
+    }
+
+    /// Takes effect at once, and is kept even if it cannot be saved.
+    func setSettings(_ new: DisplaySettings) {
+        settings = new
+        configuration.video = new.configuration
+        save { try ConfigurationStore.save(video: new.configuration, to: $0) }
+        applySettings()
+    }
+
+    private func applySettings() {
+        renderer?.settings = settings
+        let palette = settings.palette
+        Task { await perform { try await emulator.setPalette(palette) } }
+    }
+
+    private func save(_ write: (URL) throws -> Void) {
+        guard let dataDirectory else { return }
+        do {
+            try write(dataDirectory)
+            actionError = nil
+        } catch {
+            report(error)
+        }
     }
 
     // MARK: Firmware
@@ -79,6 +134,20 @@ final class AppModel {
         }
     }
 
+    /// Uses dropped files in place, without copying them. Returns the names it could not place.
+    @discardableResult
+    func useFirmwareFiles(_ urls: [URL]) -> [String] {
+        var rejected: [String] = []
+        for url in urls {
+            if let role = FirmwareIdentifier.role(of: url) {
+                setROMFile(url, for: role)
+            } else {
+                rejected.append(url.lastPathComponent)
+            }
+        }
+        return rejected
+    }
+
     private func updatePaths(_ change: (inout Configuration.Paths) -> Void) {
         guard let dataDirectory else { return }
         var paths = configuration.paths ?? Configuration.Paths()
@@ -111,13 +180,21 @@ final class AppModel {
                 : "Cannot power on. " + list.joined(separator: "; ")
             return
         }
+        renderer?.isNTSC = machineModel.isNTSC
+        renderer?.showsPicture = true
         await perform {
-            try await emulator.powerOn(
-                model: MachineModel(configuration.machine), images: images)
+            try await emulator.powerOn(model: machineModel, images: images)
         }
     }
 
+    /// Off and on again: memory is cleared and settings that apply at power on take effect.
+    func powerCycle() async {
+        await powerOff()
+        await powerOn()
+    }
+
     func powerOff() async {
+        renderer?.showsPicture = false
         await perform { try await emulator.powerOff() }
     }
 
@@ -127,6 +204,23 @@ final class AppModel {
 
     func togglePause() async {
         await perform { try await emulator.setPaused(!emulator.status.paused) }
+    }
+
+    func toggleWarp() async {
+        await perform { try await emulator.setWarp(!emulator.status.warp) }
+    }
+
+    func saveScreenshot() {
+        guard let dataDirectory, let renderer else { return }
+        do {
+            renderer.update()
+            lastScreenshot = try Screenshot.save(
+                renderer.lastFrame, border: settings.border,
+                to: dataDirectory.appending(path: "screenshots"))
+            actionError = nil
+        } catch {
+            report(error)
+        }
     }
 
     private func perform(_ action: () async throws -> Void) async {

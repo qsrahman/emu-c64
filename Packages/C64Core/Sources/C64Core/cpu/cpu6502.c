@@ -37,8 +37,9 @@ struct C64Cpu {
 
     /* Interrupts are polled one cycle late, as on the chip: the prev_ copies hold the state at
      * the end of the second to last cycle of an instruction. */
-    bool irq_line;
-    bool nmi_line;
+    unsigned irq_sources; /* C64LineSource bits */
+    unsigned nmi_sources;
+    unsigned rdy_holds;
     bool nmi_line_before;
     bool nmi_pending;
     bool prev_nmi_pending;
@@ -777,14 +778,52 @@ static void first_cycle(C64Cpu* cpu) {
     cpu->step = 1;
 }
 
-static void sample_interrupts(C64Cpu* cpu) {
-    cpu->prev_nmi_pending = cpu->nmi_pending;
-    if (cpu->nmi_line && !cpu->nmi_line_before) {
+static void detect_nmi_edge(C64Cpu* cpu) {
+    const bool line = cpu->nmi_sources != 0;
+    if (line && !cpu->nmi_line_before) {
         cpu->nmi_pending = true;
     }
-    cpu->nmi_line_before = cpu->nmi_line;
+    cpu->nmi_line_before = line;
+}
+
+static void sample_interrupts(C64Cpu* cpu) {
+    cpu->prev_nmi_pending = cpu->nmi_pending;
+    detect_nmi_edge(cpu);
     cpu->prev_irq_ready = cpu->irq_ready;
-    cpu->irq_ready = cpu->irq_line && !flag(cpu, C64_FLAG_I);
+    cpu->irq_ready = cpu->irq_sources != 0 && !flag(cpu, C64_FLAG_I);
+}
+
+/* Whether the coming cycle drives the bus: the only kind RDY cannot stop. */
+static bool next_cycle_writes(const C64Cpu* cpu) {
+    const unsigned step = cpu->step;
+
+    if (step == 0 || cpu->sequence == SEQ_RESET) {
+        return false;
+    }
+    if (cpu->sequence == SEQ_INTERRUPT || cpu->opcode.mnemonic == C64_OP_BRK) {
+        return step >= 2 && step <= 4; /* PC and P are pushed */
+    }
+    switch (cpu->opcode.mnemonic) {
+        case C64_OP_JSR:
+            return step == 3 || step == 4;
+        case C64_OP_PHA:
+        case C64_OP_PHP:
+            return step == 2;
+        default:
+            break;
+    }
+    if (!cpu->accessing) {
+        return false;
+    }
+    switch (access_of(cpu->opcode.mnemonic)) {
+        case ACCESS_WRITE:
+            return true;
+        case ACCESS_MODIFY:
+            return cpu->access_step >= 1;
+        case ACCESS_READ:
+            break;
+    }
+    return false;
 }
 
 /* ---- public interface ---- */
@@ -828,6 +867,11 @@ void c64_cpu_reset(C64Cpu* cpu) {
 void c64_cpu_tick(C64Cpu* cpu) {
     bool entered_handler = false;
 
+    if (cpu->rdy_holds != 0 && !next_cycle_writes(cpu)) {
+        detect_nmi_edge(cpu); /* the edge detector keeps running while the CPU waits */
+        cpu->cycles++;
+        return;
+    }
     if (cpu->step == 0) {
         first_cycle(cpu);
     } else {
@@ -883,12 +927,20 @@ C64Cycle c64_cpu_cycles(const C64Cpu* cpu) {
     return cpu->cycles;
 }
 
-void c64_cpu_set_irq(C64Cpu* cpu, bool asserted) {
-    cpu->irq_line = asserted;
+static void set_line(unsigned* sources, C64LineSource source, bool asserted) {
+    *sources = asserted ? *sources | (unsigned)source : *sources & ~(unsigned)source;
 }
 
-void c64_cpu_set_nmi(C64Cpu* cpu, bool asserted) {
-    cpu->nmi_line = asserted;
+void c64_cpu_set_irq(C64Cpu* cpu, C64LineSource source, bool asserted) {
+    set_line(&cpu->irq_sources, source, asserted);
+}
+
+void c64_cpu_set_nmi(C64Cpu* cpu, C64LineSource source, bool asserted) {
+    set_line(&cpu->nmi_sources, source, asserted);
+}
+
+void c64_cpu_set_rdy_hold(C64Cpu* cpu, C64LineSource source, bool held) {
+    set_line(&cpu->rdy_holds, source, held);
 }
 
 void c64_cpu_get_state(const C64Cpu* cpu, C64CpuState* state) {

@@ -15,9 +15,18 @@ struct EmuC64App: App {
                 }
         }
         .commands {
+            CommandGroup(replacing: .saveItem) {
+                Button("Save Screenshot") { model.saveScreenshot() }
+                    .keyboardShortcut("s")
+                    .disabled(!model.emulator.status.powered)
+            }
             CommandMenu("Machine") {
                 MachineCommands(model: model)
             }
+        }
+
+        Settings {
+            SettingsView(model: model)
         }
     }
 }

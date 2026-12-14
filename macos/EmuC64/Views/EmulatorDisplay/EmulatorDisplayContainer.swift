@@ -1,21 +1,41 @@
 import SwiftUI
 
 struct EmulatorDisplayContainer: View {
-    let renderer: DisplayRenderer?
-    let message: String
+    let model: AppModel
 
     var body: some View {
+        let status = model.emulator.status
         ZStack {
-            if let renderer {
-                MetalDisplayView(renderer: renderer)
-                    .accessibilityHidden(true)
+            if let renderer = model.renderer {
+                // Passing the settings makes a change redraw a paused picture.
+                MetalDisplayView(
+                    renderer: renderer, settings: model.settings,
+                    animating: status.powered && !status.paused
+                )
+                .accessibilityLabel("Commodore 64 display")
             } else {
                 Color.black
             }
-            Text(renderer == nil ? "Metal is not available on this Mac" : message)
-            .foregroundStyle(.white)
-            .padding()
+            if let message = message(for: status) {
+                Text(message)
+                    .foregroundStyle(.white)
+                    .padding(8)
+                    .background(.black.opacity(0.6), in: .rect(cornerRadius: 6))
+            }
         }
-        .aspectRatio(4 / 3, contentMode: .fit)
+    }
+
+    private func message(for status: MachineStatus) -> String? {
+        if model.renderer == nil {
+            "Metal is not available on this Mac"
+        } else if !status.powered {
+            "Powered off"
+        } else if status.jammed {
+            "The CPU is halted. Reset to continue."
+        } else if status.paused {
+            "Paused"
+        } else {
+            nil
+        }
     }
 }

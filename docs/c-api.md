@@ -21,6 +21,21 @@ These three are safe from any thread and allocate nothing.
 | `c64_machine_power_off` / `_reset` | Reset keeps memory |
 | `c64_machine_run_cycles` | Exactly that many CPU cycles; no allocation |
 | `c64_machine_get_snapshot` | Copies status into caller storage |
+| `c64_machine_set_frame_exchange` | Borrowed; must outlive the machine |
+| `c64_machine_set_palette` | Changes colors drawn, not emulation |
+
+## Video frames
+
+| Function | Notes |
+|---|---|
+| `c64_frames_create` / `_destroy` | Three preallocated BGRA buffers; destroy when both sides are done |
+| `c64_frames_acquire` | Consumer only. Leases the newest frame; false if none, or one is already leased |
+| `c64_frames_release` | Consumer only. The frame's pixels are invalid afterwards |
+
+One producer (the machine's owner) and one consumer may be on different threads. The producer never
+waits: an untaken frame is overwritten. The hand-over is one atomic exchange with acquire-release
+ordering. Frames are 416 pixels wide and 286 (PAL) or 248 (NTSC) high, and carry the rectangles of
+the 320×200 window and the usual border.
 
 A machine is not thread-safe: one owner makes every call. In the app that is the emulator thread.
 Failures return a `C64Result` and fill the caller's `C64Error`, if given.
@@ -31,7 +46,7 @@ and `C64MachineModel`.
 
 ## Internal components
 
-The CPU, processor port, RAM, PLA, raster and `machine/machine.h` headers are private to the core and
+The CPU, processor port, RAM, PLA, VIC-II, `video/frames.h` and `machine/machine.h` headers are private to the core and
 its tests. Their rules:
 
 - Each `create` returns an object the caller frees with the matching `destroy`; NULL is allowed.

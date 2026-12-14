@@ -29,8 +29,8 @@ static void bus_write(void* context, C64Word address, C64Byte value, C64BusSourc
     (void)source;
     m->memory[address] = value;
     if (address == FEEDBACK) {
-        c64_cpu_set_irq(m->cpu, (value & 0x01u) != 0);
-        c64_cpu_set_nmi(m->cpu, (value & 0x02u) != 0);
+        c64_cpu_set_irq(m->cpu, C64_LINE_EXTERNAL, (value & 0x01u) != 0);
+        c64_cpu_set_nmi(m->cpu, C64_LINE_EXTERNAL, (value & 0x02u) != 0);
     }
 }
 

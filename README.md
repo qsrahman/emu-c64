@@ -3,14 +3,15 @@
 A Commodore 64 emulator for macOS: an ISO C17 core and a SwiftUI frontend. See [SPECS.md](SPECS.md)
 and [PLAN.md](PLAN.md).
 
-**Status: Phase 2 (BASIC boot).** With your own ROMs the machine boots to BASIC `READY.` for PAL and
-NTSC. The app loads firmware and runs the machine, but there is **no picture or keyboard yet**
-(Phases 3 and 4), so you cannot see or type at BASIC in the app.
+**Status: Phase 3 (video).** With your own ROMs the machine boots to BASIC `READY.` and the app shows
+it, with a per-cycle VIC-II, sprites and all text and bitmap modes. There is **no keyboard yet**
+(Phase 4), so you cannot type, and no sound (Phase 5).
 
 ## Requirements
 
 - macOS 14 or later
-- Xcode 16 or later (developed with Xcode 27.2)
+- Xcode 16 or later (developed with Xcode 27.2). Recent versions need the Metal Toolchain component:
+  `xcodebuild -downloadComponent MetalToolchain`
 - CMake 3.21 or later, for the core alone
 - cppcheck (optional, for the `cppcheck` target)
 
@@ -53,8 +54,8 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 
 ## Known limitations
 
-- No video output, keyboard, joystick, sound or media.
-- The VIC-II and CIA are placeholders; see [docs/timing.md](docs/timing.md).
+- No keyboard, joystick, sound or media.
+- The VIC-II is not proven cycle-exact and the CIAs are placeholders; see [docs/timing.md](docs/timing.md).
 - CPU limitations and validation are listed in [docs/cpu-6510.md](docs/cpu-6510.md).
 - No ROM revision is recognized yet: every correctly sized image is used and labelled unrecognized.
 - Built and tested on Apple silicon. `x86_64` has been compiled but never run.

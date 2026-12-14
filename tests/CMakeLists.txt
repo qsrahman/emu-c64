@@ -11,7 +11,9 @@ add_executable(c64_core_tests
     unit/test_cpu_undocumented.c
     unit/test_cpu_decimal.c
     unit/test_pla.c
-    unit/test_machine.c)
+    unit/test_machine.c
+    unit/test_vicii.c
+    unit/test_video.c)
 target_link_libraries(c64_core_tests PRIVATE c64_core c64_unity)
 # The tests reach past the public API into the component headers.
 target_include_directories(c64_core_tests PRIVATE ${C64_CORE_DIR})
@@ -64,3 +66,17 @@ set(C64_ROM_DIR "" CACHE PATH "A ROM directory holding c64/basic.rom, kernal.rom
 if(C64_ROM_DIR)
     add_test(NAME boot_basic COMMAND c64_boot ${C64_ROM_DIR})
 endif()
+
+# The headless frame runner (docs/development.md).
+add_executable(c64_frame external/frame.c)
+target_link_libraries(c64_frame PRIVATE c64_core)
+target_include_directories(c64_frame PRIVATE ${C64_CORE_DIR})
+c64_target_defaults(c64_frame)
+
+# The frame exchange under two threads.
+find_package(Threads REQUIRED)
+add_executable(c64_frames_stress external/frames_stress.c)
+target_link_libraries(c64_frames_stress PRIVATE c64_core Threads::Threads)
+target_include_directories(c64_frames_stress PRIVATE ${C64_CORE_DIR})
+c64_target_defaults(c64_frames_stress)
+add_test(NAME frames_stress COMMAND c64_frames_stress)

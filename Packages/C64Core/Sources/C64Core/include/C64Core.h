@@ -26,6 +26,43 @@ const char* c64_core_version_string(void);
  * path compiled it as C17. */
 long c64_core_c_standard(void);
 
+/* ---- video frames ----
+ *
+ * Completed frames pass from the machine to a renderer through a C64FrameExchange: three
+ * preallocated buffers, one producer (the machine's owner) and one consumer (the renderer), which
+ * may be on different threads. Neither ever waits for the other. It is separate from the machine
+ * so that it can outlive it. */
+
+/* BGRA, 8 bits per channel, alpha 255. */
+#define C64_FRAME_MAX_WIDTH 416u
+#define C64_FRAME_MAX_HEIGHT 286u
+#define C64_FRAME_MAX_BYTES (C64_FRAME_MAX_WIDTH * C64_FRAME_MAX_HEIGHT * 4u)
+
+typedef struct C64Rect {
+    uint32_t x, y, width, height;
+} C64Rect;
+
+typedef struct C64VideoFrame {
+    const uint8_t* pixels; /* valid until the lease is released */
+    uint32_t width, height, stride;
+    uint64_t sequence; /* counts frames published; a repeat means nothing new */
+    C64Rect display;   /* the 320x200 text window */
+    C64Rect bordered;  /* what a typical monitor shows */
+} C64VideoFrame;
+
+typedef struct C64FrameExchange C64FrameExchange;
+
+C64Result c64_frames_create(C64FrameExchange** out, C64Error* error);
+/* Neither side may be using it. NULL is allowed. */
+void c64_frames_destroy(C64FrameExchange* frames);
+/* Leases the newest completed frame. False if none has been published or a lease is already
+ * held. Consumer only. */
+bool c64_frames_acquire(C64FrameExchange* frames, C64VideoFrame* out);
+/* Ends the lease. Consumer only. */
+void c64_frames_release(C64FrameExchange* frames);
+
+typedef enum C64Palette { C64_PALETTE_PEPTO, C64_PALETTE_COLODORE, C64_PALETTE_COUNT } C64Palette;
+
 /* ---- machine ----
  *
  * A machine is not thread-safe: give it one owner, which makes every call. Nothing here touches
@@ -71,6 +108,12 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error);
 void c64_machine_power_off(C64Machine* machine);
 /* The reset button: memory is kept. Does nothing when off. */
 void c64_machine_reset(C64Machine* machine);
+
+/* Publishes each completed frame to frames, which is borrowed and must outlive the machine or be
+ * replaced first. NULL stops publishing. */
+void c64_machine_set_frame_exchange(C64Machine* machine, C64FrameExchange* frames);
+/* Which colors the sixteen C64 colors are drawn with. Emulation is unaffected. */
+void c64_machine_set_palette(C64Machine* machine, C64Palette palette);
 
 /* Runs exactly count CPU cycles. Fails if the machine is off. Never allocates. */
 C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* error);

@@ -69,6 +69,60 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         XCTAssertNotNil(model.actionError, "commands after shutdown must fail")
     }
 
+    func testDroppedFilesAreUsedInPlace() async throws {
+        var bytes = SyntheticFirmware.bytes(for: .basic)
+        bytes.replaceSubrange(4..<12, with: Data("CBMBASIC".utf8))
+        let basic = temporary.appending(path: "a.bin")
+        let junk = temporary.appending(path: "junk.bin")
+        try bytes.write(to: basic)
+        try Data(count: 3).write(to: junk)
+
+        let model = makeModel()
+        XCTAssertTrue(model.showingSetup)
+        XCTAssertEqual(model.useFirmwareFiles([basic, junk]), ["junk.bin"])
+        XCTAssertEqual(model.firmware.first { $0.role == .basic }?.url.path, basic.path)
+        XCTAssertEqual(model.missingFirmware.map(\.role), [.kernal, .chargen])
+        model.emulator.shutdown()
+    }
+
+    func testSettingsAreSavedAndReloaded() async throws {
+        let model = makeModel()
+        var settings = model.settings
+        settings.palette = .colodore
+        settings.border = .full
+        settings.scanlines = true
+        model.setSettings(settings)
+        model.setMachineModel(MachineModel(isNTSC: true, is8580: true))
+        XCTAssertNil(model.actionError)
+        model.emulator.shutdown()
+
+        let again = makeModel()
+        XCTAssertEqual(again.settings, settings)
+        XCTAssertEqual(again.machineModel, MachineModel(isNTSC: true, is8580: true))
+        XCTAssertNil(again.diagnostics.first)
+        again.emulator.shutdown()
+    }
+
+    func testWarpKeepsRunningAndPowerCycleRestarts() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        await model.powerOn()
+        await model.toggleWarp()
+        // No speed is asserted: an instrumented debug build may not reach real time.
+        let start = model.emulator.status.cycles
+        try await waitFor(model) { $0.warp && $0.cycles > start + 100_000 }
+        await model.toggleWarp()
+        try await waitFor(model) { !$0.warp }
+        let cycles = model.emulator.status.cycles
+        await model.powerCycle()
+        XCTAssertNil(model.actionError)
+        try await waitFor(model) { $0.powered && $0.cycles < cycles }
+        model.saveScreenshot()
+        XCTAssertNil(model.actionError)
+        XCTAssertNotNil(model.lastScreenshot)
+        model.emulator.shutdown()
+    }
+
     func testChosenFolderIsSavedAndUsed() async throws {
         let elsewhere = temporary.appending(path: "my roms")
         try writeROMs(under: elsewhere)
