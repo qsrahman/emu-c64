@@ -1,6 +1,7 @@
 # Architecture
 
-[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 5.
+[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 6 and
+the PRG part of Phase 7.
 
 ```text
 EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePaths, FirmwareInspector
@@ -56,6 +57,7 @@ CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 | `io/` | CIA 6526 |
 | `audio/` | SID and the sample ring |
 | `video/` | VIC-II and frame exchange |
+| `media/` | Media parsers (PRG so far) |
 | `machine/` | The machine: wiring, firmware, profiles |
 
 A component includes only the public headers, `core/` and itself; the `core_boundary` test enforces

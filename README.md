@@ -40,6 +40,11 @@ open macos/EmuC64.xcodeproj
 Formatting, static analysis and the CMake/SwiftPM consistency check are described in
 [docs/development.md](docs/development.md).
 
+## New to the code?
+
+- [Onboarding: C64Core](docs/onboarding-core.md), the emulator itself.
+- [Onboarding: the EmuC64 app](docs/onboarding-app.md), the macOS app around it.
+
 ## Data and ROMs
 
 No firmware is included or downloaded. The app creates `~/Library/Application Support/emu-c64/`;
@@ -56,7 +61,7 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 
 ## Known limitations
 
-- No disk, tape, cartridge or PRG loading from the app.
+- No disk, tape or cartridge support. Programs load as PRG files only.
 - The SID is a digital approximation, the 6581 filter especially; see [docs/timing.md](docs/timing.md).
 - The VIC-II and CIAs are not proven cycle-exact; see [docs/timing.md](docs/timing.md).
 - Keyboard and joystick details are in [docs/input.md](docs/input.md).

@@ -110,8 +110,8 @@ typedef struct C64Opcode {
 
 C64Opcode c64_opcode(C64Byte value);
 bool c64_opcode_is_official(C64Byte value);
-/* Undocumented opcodes whose result depends on analog chip behavior. They are not modeled:
- * they take the right number of cycles and bytes and change nothing. */
+/* Undocumented opcodes whose result depends on analog chip behavior: ANE, LXA, SHA, SHX, SHY and
+ * TAS. They are modeled as most chips behave, but real chips differ. See docs/cpu-6510.md. */
 bool c64_opcode_is_unstable(C64Byte value);
 
 /* Instruction length in bytes, 1 to 3. */
