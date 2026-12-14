@@ -291,6 +291,7 @@ static void test_typed_text_goes_to_the_kernal_buffer(void) {
     start(C64_VIDEO_PAL);
     TEST_ASSERT_EQUAL_size_t(0, c64_machine_type_text(machine, text, 12)); /* off */
     power_on();
+    c64_machine_poke(machine, 0x00C6, 0); /* the KERNAL empties the buffer when it starts */
     TEST_ASSERT_EQUAL_size_t(10, c64_machine_type_text(machine, text, 12));
     TEST_ASSERT_EQUAL_HEX8('A', c64_machine_peek(machine, 0x0277));
     TEST_ASSERT_EQUAL_HEX8(10, c64_machine_peek(machine, 0x00C6));
@@ -327,6 +328,66 @@ static void test_raster_compare_line_311_exists_only_on_pal(void) {
     }
 }
 
+/* What the trace hook saw, in a window of cycles. */
+#define TRACE_LENGTH 20000u
+static C64CycleTrace traced[TRACE_LENGTH];
+static size_t traced_count;
+
+static void record(void* context, const C64CycleTrace* trace) {
+    (void)context;
+    if (traced_count < TRACE_LENGTH) {
+        traced[traced_count++] = *trace;
+    }
+}
+
+/* A program that stores in a loop, with the display on: the video chip stops it on bad lines. */
+static void test_the_trace_shows_the_video_chip_taking_the_bus(void) {
+    start(C64_VIDEO_PAL);
+    /* LDA #$1B / STA $D011 / loop: INC $0400 / JMP loop */
+    memcpy(kernal,
+           (const C64Byte[]){ 0xA9, 0x1B, 0x8D, 0x11, 0xD0, 0xEE, 0x00, 0x04, 0x4C, 0x05, 0xE0 },
+           11);
+    load(C64_FIRMWARE_KERNAL, kernal, sizeof kernal);
+    power_on();
+    run(312u * 63u);
+    traced_count = 0;
+    c64_machine_set_cycle_hook(machine, record, NULL);
+    run(TRACE_LENGTH);
+    c64_machine_set_cycle_hook(machine, NULL, NULL);
+    run(10);
+    TEST_ASSERT_EQUAL_size_t(TRACE_LENGTH, traced_count);
+
+    unsigned low = 0;
+    unsigned writes_while_low = 0;
+    unsigned run_length = 0;
+    for (size_t i = 0; i < traced_count; i++) {
+        const C64CycleTrace* cycle = &traced[i];
+        TEST_ASSERT_EQUAL_UINT64(312u * 63u + i, cycle->cycle);
+        run_length = cycle->ba ? run_length + 1u : 0u;
+        if (!cycle->ba) {
+            continue;
+        }
+        low++;
+        /* A read is never made while BA is low; writes get three more cycles. */
+        TEST_ASSERT_TRUE(cycle->access != C64_BUS_READ);
+        if (cycle->access == C64_BUS_WRITE) {
+            writes_while_low++;
+            TEST_ASSERT_TRUE(run_length <= 3);
+        }
+    }
+    TEST_ASSERT_TRUE(low >= 43);
+    TEST_ASSERT_TRUE(writes_while_low > 0);
+}
+
+static void test_ram_powers_on_in_a_fixed_pattern(void) {
+    start(C64_VIDEO_PAL);
+    power_on();
+    TEST_ASSERT_EQUAL_HEX8(0x00, c64_machine_peek(machine, 0x1000));
+    TEST_ASSERT_EQUAL_HEX8(0x00, c64_machine_peek(machine, 0x103F));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0x1040));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0x3FFF));
+}
+
 void run_machine_tests(void) {
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_create_rejects_bad_arguments);
@@ -345,5 +406,7 @@ void run_machine_tests(void) {
     RUN_TEST(test_typed_text_goes_to_the_kernal_buffer);
     RUN_TEST(test_reset_keeps_memory_and_power_off_clears_it);
     RUN_TEST(test_raster_compare_line_311_exists_only_on_pal);
+    RUN_TEST(test_the_trace_shows_the_video_chip_taking_the_bus);
+    RUN_TEST(test_ram_powers_on_in_a_fixed_pattern);
     stop();
 }

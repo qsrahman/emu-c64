@@ -145,9 +145,8 @@ int main(int argc, char** argv) {
         unsigned long in_file = 0;
         unsigned long bad = 0;
 
-        /* Not modeled: unstable opcodes, and the exact bus pattern of a jammed chip. */
-        if (c64_opcode_is_unstable((C64Byte)value) ||
-            c64_opcode((C64Byte)value).mnemonic == C64_OP_JAM) {
+        /* Not modeled: the exact bus pattern of a jammed chip. */
+        if (c64_opcode((C64Byte)value).mnemonic == C64_OP_JAM) {
             skipped++;
             continue;
         }

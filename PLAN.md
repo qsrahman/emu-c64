@@ -146,7 +146,7 @@ Do not proceed until all are resolved or explicitly documented as blockers.
 
 ## 5. Phase 1 — Core types, bus, memory, and 6510 CPU ✅ Done
 
-**Status (2026-12-14): ✅ done.** Seven unstable undocumented opcodes are deliberately not modelled ([docs/cpu-6510.md](docs/cpu-6510.md)).
+**Status (2026-12-14): ✅ done.** The seven unstable undocumented opcodes were added during Phase 6; `ANE` and `LXA` are approximate ([docs/cpu-6510.md](docs/cpu-6510.md)).
 
 ### Objective
 

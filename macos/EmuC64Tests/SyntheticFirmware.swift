@@ -7,7 +7,8 @@ enum SyntheticFirmware {
     static func bytes(for role: FirmwareRole) -> Data {
         var bytes = Data(repeating: 0xEA, count: role.expectedSize ?? 16384)
         if role == .kernal {
-            bytes.replaceSubrange(0..<3, with: [0x4C, 0x00, 0xE0])
+            // LDA #0; STA $C6 empties the key buffer as a KERNAL does; then JMP to itself.
+            bytes.replaceSubrange(0..<7, with: [0xA9, 0x00, 0x85, 0xC6, 0x4C, 0x04, 0xE0])
             bytes.replaceSubrange(0x1FFC..<0x1FFE, with: [0x00, 0xE0])
         }
         return bytes

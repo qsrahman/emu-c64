@@ -71,6 +71,22 @@ It prints a hash of the bordered picture; `--expect HASH` makes it fail on a dif
 `--ntsc` selects the other machine. `--wav FILE` records the sound from when the program starts. Screens captured from real ROMs are not committed. The committed
 regression fixture is `test_composed_frame_is_unchanged`, which uses synthetic ROMs.
 
+## Timing test programs
+
+`c64_testbench` runs one program of the VICE test suite, and `testbench.py` runs all that apply and
+prints a count for each group ([timing.md](timing.md#test-programs)). It needs your ROMs and a
+checkout of the suite, which is not downloaded for you:
+
+```bash
+git clone --depth 1 https://github.com/libsidplayfp/VICE-testprogs build/testprogs
+```
+
+```bash
+python3 tests/external/testbench.py build/macos-release/tests/c64_testbench "$HOME/Library/Application Support/emu-c64/roms" build/testprogs --out results.tsv
+```
+
+`--only REGEX` limits the run. A full one takes about three minutes.
+
 ## External CPU suites
 
 See [cpu-6510.md](cpu-6510.md). Configure never downloads; the fetch scripts do.

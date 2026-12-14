@@ -18,6 +18,7 @@
 typedef struct C64VicMemory {
     C64Byte (*read)(void* context, C64Word address);
     C64Byte (*color)(void* context, C64Word index); /* color RAM, low four bits */
+    C64Byte (*cpu_bus)(void* context); /* what the stalled or writing CPU has on the data bus */
     void* context;
 } C64VicMemory;
 
@@ -60,6 +61,7 @@ typedef struct C64VicII {
 
     C64Byte registers[0x40];
     unsigned compare_line;
+    bool raster_match; /* the line matched when last looked at; only a new match interrupts */
     C64Byte irq_latch;
     C64Byte sprite_collisions;
     C64Byte background_collisions;
@@ -86,10 +88,18 @@ typedef struct C64VicII {
     bool main_border;
     bool vertical_border;
 
+    /* A pixel's color is decided by a register one cycle before the register is looked up, so a
+     * color written by the CPU shows from the second pixel of the cycle it is written in. */
+    uint8_t pending[8];   /* color register of each pixel of the last cycle, or a fixed color */
+    uint8_t* pending_out; /* where those pixels go; NULL if they are not visible */
+    int pending_column;
+    C64Byte pending_old[0x40]; /* the registers as they were, for the first pixel */
+
     C64VicSprite sprites[8];
 
     C64Byte data_bus; /* the last first-half fetch: what an undriven read returns */
     bool ba;          /* true while the chip holds BA low */
+    unsigned ba_age;  /* cycles BA has been low for, before this one */
 
     /* Output. NULL draws nothing; collisions are still found. */
     uint8_t* pixels; /* BGRA, C64_VIC_FRAME_WIDTH x height */

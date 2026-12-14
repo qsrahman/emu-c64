@@ -340,6 +340,12 @@ static void test_rdy_stops_reads_and_never_writes(void) {
                 TEST_ASSERT_EQUAL_UINT(normal_count, run_stalling(stalled, 8));
             }
         }
+        /* SHA, SHX, SHY and TAS write a different value when stopped just before the write:
+         * test_high_byte_stores covers that. */
+        const C64Mnemonic mnemonic = c64_opcode((C64Byte)value).mnemonic;
+        if (mnemonic >= C64_OP_SHA && mnemonic <= C64_OP_TAS) {
+            continue;
+        }
         for (unsigned i = 0; i < normal_count; i++) {
             TEST_ASSERT_EQUAL_HEX16(normal[i].address, stalled[i].address);
             TEST_ASSERT_EQUAL_HEX8(normal[i].value, stalled[i].value);
@@ -379,33 +385,66 @@ static void test_every_opcode_value_is_defined(void) {
     }
 }
 
-static void test_unstable_opcodes_change_nothing(void) {
-    unsigned count = 0;
-
-    for (unsigned value = 0; value < 256; value++) {
-        const C64CpuState before = { PROGRAM, 0x5A, 0x01, 0x02, 0xFD, 0x23 };
-        C64CpuState after;
-
-        if (!c64_opcode_is_unstable((C64Byte)value)) {
-            continue;
-        }
-        count++;
-        harness_start(PLAIN_6502);
-        poke(PROGRAM, value);
-        poke(PROGRAM + 1, 0x10);
-        set_regs(&before);
-        (void)step();
-        after = regs();
-        TEST_ASSERT_EQUAL_HEX8(before.a, after.a);
-        TEST_ASSERT_EQUAL_HEX8(before.x, after.x);
-        TEST_ASSERT_EQUAL_HEX8(before.sp, after.sp);
-        TEST_ASSERT_EQUAL_HEX8(before.p, after.p);
-        TEST_ASSERT_EQUAL_HEX16(PROGRAM + c64_opcode_length((C64Byte)value), after.pc);
-        for (unsigned i = 0; i < bus_log_count; i++) {
-            TEST_ASSERT_FALSE(bus_log[i].write);
-        }
+/* Runs one instruction at PROGRAM with a two-byte operand. With hold, RDY is held over the cycle
+ * before the write, the dummy read at the indexed address. */
+static void run_store(C64Byte opcode, C64Word operand, const C64CpuState* before, unsigned hold) {
+    harness_start(PLAIN_6502);
+    poke(PROGRAM, opcode);
+    poke(PROGRAM + 1, (C64Byte)operand);
+    poke(PROGRAM + 2, (C64Byte)(operand >> 8));
+    set_regs(before);
+    for (unsigned i = 0; i < 3; i++) {
+        c64_cpu_tick(cpu);
     }
-    TEST_ASSERT_EQUAL_UINT(7, count); /* $8B $93 $9B $9C $9E $9F $AB */
+    c64_cpu_set_rdy_hold(cpu, C64_LINE_VIC, true);
+    for (unsigned i = 0; i < hold; i++) {
+        c64_cpu_tick(cpu);
+    }
+    c64_cpu_set_rdy_hold(cpu, C64_LINE_VIC, false);
+    c64_cpu_tick(cpu);
+    c64_cpu_tick(cpu);
+}
+
+static void test_high_byte_stores(void) {
+    /* A, X, Y, SP */
+    const C64CpuState before = { PROGRAM, 0xFF, 0x5F, 0x10, 0xFD, 0x20 };
+
+    run_store(0x9F, 0x3000, &before, 0); /* SHA $3000,Y: A & X & $31 */
+    TEST_ASSERT_EQUAL_HEX8(0x11, peek_ram(0x3010));
+    run_store(0x9E, 0x3000, &before, 0); /* SHX $3000,Y */
+    TEST_ASSERT_EQUAL_HEX8(0x11, peek_ram(0x3010));
+    run_store(0x9C, 0x3000, &before, 0); /* SHY $3000,X: Y & $31 */
+    TEST_ASSERT_EQUAL_HEX8(0x10, peek_ram(0x305F));
+    run_store(0x9B, 0x3000, &before, 0); /* TAS $3000,Y also loads SP */
+    TEST_ASSERT_EQUAL_HEX8(0x11, peek_ram(0x3010));
+    TEST_ASSERT_EQUAL_HEX8(0x5F, regs().sp);
+
+    /* Crossing a page, the value stored replaces the high byte of the address. */
+    run_store(0x9E, 0x30F8, &before, 0);
+    TEST_ASSERT_EQUAL_HEX8(0x11, peek_ram(0x1108));
+
+    /* Stopped by DMA just before the write, the mask is gone. */
+    run_store(0x9E, 0x3000, &before, 3);
+    TEST_ASSERT_EQUAL_HEX8(0x5F, peek_ram(0x3010));
+}
+
+static void test_ane_and_lxa(void) {
+    const C64CpuState before = { PROGRAM, 0x11, 0xF7, 0x00, 0xFD, 0x20 };
+
+    harness_start(PLAIN_6502);
+    poke(PROGRAM, 0x8B); /* ANE #: (A | $EE) & X & operand */
+    poke(PROGRAM + 1, 0x7F);
+    set_regs(&before);
+    TEST_ASSERT_EQUAL_UINT(2, step());
+    TEST_ASSERT_EQUAL_HEX8(0x77, regs().a);
+
+    harness_start(PLAIN_6502);
+    poke(PROGRAM, 0xAB); /* LXA #: (A | $EE) & operand, into A and X */
+    poke(PROGRAM + 1, 0x93);
+    set_regs(&before);
+    TEST_ASSERT_EQUAL_UINT(2, step());
+    TEST_ASSERT_EQUAL_HEX8(0x93, regs().a);
+    TEST_ASSERT_EQUAL_HEX8(0x93, regs().x);
 }
 
 static void test_jam_stays_jammed_until_reset(void) {
@@ -580,7 +619,8 @@ void run_cpu_behavior_tests(void) {
     RUN_TEST(test_rdy_stops_reads_and_never_writes);
     RUN_TEST(test_line_sources_are_independent);
     RUN_TEST(test_every_opcode_value_is_defined);
-    RUN_TEST(test_unstable_opcodes_change_nothing);
+    RUN_TEST(test_high_byte_stores);
+    RUN_TEST(test_ane_and_lxa);
     RUN_TEST(test_jam_stays_jammed_until_reset);
     RUN_TEST(test_processor_port);
     RUN_TEST(test_plain_6502_has_no_port);

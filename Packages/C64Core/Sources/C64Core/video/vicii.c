@@ -38,6 +38,12 @@ enum {
     REG_FIRST_UNUSED = 0x2F
 };
 
+/* The CPU may still write for this many cycles after BA falls, and keeps the bus until then. */
+#define BA_LEAD_CYCLES 3u
+
+/* The cycle whose write to $D017 reaches the sprite counters as they are being updated. */
+#define CRUNCH_CYCLE 15u
+
 enum { IRQ_RASTER = 0x01, IRQ_BACKGROUND = 0x02, IRQ_SPRITE = 0x04 };
 
 /* Framebuffer column 0 is this many pixels into a raster line: 24 pixels before cycle 14. */
@@ -112,6 +118,7 @@ void c64_vicii_reset(C64VicII* vic) {
         vic->sprites[n].expand_ff = true;
     }
     vic->compare_line = 0;
+    vic->raster_match = true; /* the reset position is the compare line */
     vic->irq_latch = 0;
     vic->sprite_collisions = 0;
     vic->background_collisions = 0;
@@ -126,7 +133,9 @@ void c64_vicii_reset(C64VicII* vic) {
     vic->vertical_border = true;
     vic->data_bus = 0;
     vic->ba = false;
+    vic->ba_age = 0;
     vic->frame_done = false;
+    vic->pending_out = NULL;
 }
 
 bool c64_vicii_irq(const C64VicII* vic) {
@@ -196,12 +205,21 @@ void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value) {
         /* Setting the compare value to the current line raises the interrupt at once. */
         if (compare != vic->compare_line && compare == vic->line) {
             vic->irq_latch |= IRQ_RASTER;
+            vic->raster_match = true;
         }
         vic->compare_line = compare;
     } else if (reg == REG_EXPAND_Y) {
         for (unsigned n = 0; n < 8; n++) {
-            if ((value & (1u << n)) == 0) {
-                vic->sprites[n].expand_ff = true;
+            C64VicSprite* sprite = &vic->sprites[n];
+            if ((value & (1u << n)) != 0 || sprite->expand_ff) {
+                continue;
+            }
+            sprite->expand_ff = true;
+            /* "Sprite crunch": cleared just before the data counter's base is updated, the two
+             * counters get mixed bit by bit. */
+            if (vic->cycle == CRUNCH_CYCLE) {
+                sprite->mc = (C64Byte)((0x2Au & (sprite->mc_base & sprite->mc)) |
+                                       (0x15u & (sprite->mc_base | sprite->mc)));
             }
         }
     }
@@ -217,14 +235,16 @@ static unsigned matrix_base(const C64VicII* vic) {
     return (vic->registers[REG_POINTERS] & 0xF0u) << 6;
 }
 
-static void graphics_access(C64VicII* vic) {
+/* display is the display state as it was before this cycle's bad line check: a bad line forced in
+ * mid-line reaches the graphics fetch one cycle later. */
+static void graphics_access(C64VicII* vic, bool display) {
     const C64Byte control1 = vic->registers[REG_CONTROL1];
     const bool bitmap = (control1 & 0x20u) != 0;
     const bool extended = (control1 & 0x40u) != 0;
     unsigned address = 0x3FFF;
     uint16_t cell = 0;
 
-    if (vic->display_state) {
+    if (display) {
         cell = vic->matrix[vic->vmli];
         if (bitmap) {
             address = ((vic->registers[REG_POINTERS] & 0x08u) << 10) | (vic->vc << 3) | vic->rc;
@@ -239,15 +259,24 @@ static void graphics_access(C64VicII* vic) {
     vic->data_bus = fetch(vic, address);
     vic->g_next_data = vic->data_bus;
     vic->g_next_matrix = cell;
-    if (vic->display_state) {
+    if (display) {
         vic->vc = (vic->vc + 1) & 0x3FFu;
         vic->vmli = (vic->vmli + 1) % 40;
     }
 }
 
 static void matrix_access(C64VicII* vic) {
-    const C64Byte code = fetch(vic, matrix_base(vic) | vic->vc);
-    const C64Byte color = vic->memory.color(vic->memory.context, (C64Word)vic->vc) & 0x0Fu;
+    C64Byte code = 0xFF;
+    C64Byte color;
+
+    /* Until the CPU has given up the bus, the chip sees $FF, and color RAM's data lines carry
+     * whatever the CPU is moving. */
+    if (vic->ba_age >= BA_LEAD_CYCLES) {
+        code = fetch(vic, matrix_base(vic) | vic->vc);
+        color = vic->memory.color(vic->memory.context, (C64Word)vic->vc) & 0x0Fu;
+    } else {
+        color = vic->memory.cpu_bus(vic->memory.context) & 0x0Fu;
+    }
 
     vic->matrix[vic->vmli] = (uint16_t)(code | (color << 8));
 }
@@ -275,9 +304,14 @@ static void advance_position(C64VicII* vic) {
 
 static void check_raster_interrupt(C64VicII* vic) {
     /* Line 0 compares one cycle later than the others. */
-    if (vic->cycle == (vic->line == 0 ? 2u : 1u) && vic->line == vic->compare_line) {
+    if (vic->line == 0 && vic->cycle == 1) {
+        return;
+    }
+    const bool match = vic->line == vic->compare_line;
+    if (match && !vic->raster_match) {
         vic->irq_latch |= IRQ_RASTER;
     }
+    vic->raster_match = match;
 }
 
 static void check_bad_line(C64VicII* vic) {
@@ -352,8 +386,11 @@ static void video_matrix_logic(C64VicII* vic, unsigned actions) {
 
 /* ---- drawing ---- */
 
+/* A color source: a color register's number, or FIXED plus one of the sixteen colors. */
+#define FIXED 0x40u
+
 typedef struct Dot {
-    unsigned color;
+    unsigned color;  /* a color source */
     bool foreground; /* for sprite priority and collisions */
 } Dot;
 
@@ -367,8 +404,7 @@ static Dot graphics_dot(C64VicII* vic) {
     const unsigned low = cell & 0x0Fu;
     const unsigned high = (cell >> 4) & 0x0Fu;
     const unsigned color = (cell >> 8) & 0x0Fu;
-    const C64Byte* background = &vic->registers[REG_BACKGROUND0];
-    Dot dot = { 0, false };
+    Dot dot = { FIXED, false }; /* black */
     /* In multicolor text, cells with a color below 8 stay single color. */
     const bool pairs = multicolor && (bitmap || (color & 8u) != 0);
     unsigned value;
@@ -392,23 +428,25 @@ static Dot graphics_dot(C64VicII* vic) {
     }
     if (bitmap) {
         if (!multicolor) {
-            dot.color = value ? high : low;
+            dot.color = FIXED | (value ? high : low);
         } else {
-            dot.color = value == 0 ? background[0] : value == 1 ? high : value == 2 ? low : color;
+            dot.color = value == 0 ? REG_BACKGROUND0
+                                   : FIXED | (value == 1   ? high
+                                              : value == 2 ? low
+                                                           : color);
         }
     } else if (pairs) {
-        dot.color = value == 3 ? color & 7u : background[value];
+        dot.color = value == 3 ? FIXED | (color & 7u) : REG_BACKGROUND0 + value;
     } else if (value) {
-        dot.color = multicolor ? color & 7u : color;
+        dot.color = FIXED | (multicolor ? color & 7u : color);
     } else {
         /* Extended color mode picks the background with the top two bits of the code. */
-        dot.color = background[extended ? (cell >> 6) & 3u : 0];
+        dot.color = REG_BACKGROUND0 + (extended ? (cell >> 6) & 3u : 0);
     }
-    dot.color &= 0x0Fu;
     return dot;
 }
 
-/* The sprite's pixel here: -1 if transparent. */
+/* The sprite's color source here: -1 if transparent. */
 static int sprite_dot(C64VicII* vic, unsigned n, unsigned x) {
     C64VicSprite* sprite = &vic->sprites[n];
     const unsigned bit = 1u << n;
@@ -433,14 +471,14 @@ static int sprite_dot(C64VicII* vic, unsigned n, unsigned x) {
         }
         const unsigned value = sprite->pair;
         if (value == 1) {
-            color = vic->registers[REG_SPRITE_MC0] & 0x0F;
+            color = REG_SPRITE_MC0;
         } else if (value == 2) {
-            color = vic->registers[REG_SPRITE_COLOR0 + n] & 0x0F;
+            color = (int)(REG_SPRITE_COLOR0 + n);
         } else if (value == 3) {
-            color = vic->registers[REG_SPRITE_MC1] & 0x0F;
+            color = REG_SPRITE_MC1;
         }
     } else if (sprite->shift & 0x800000u) {
-        color = vic->registers[REG_SPRITE_COLOR0 + n] & 0x0F;
+        color = (int)(REG_SPRITE_COLOR0 + n);
     }
     if (++sprite->phase % width == 0) {
         sprite->shift = (sprite->shift << 1) & 0xFFFFFFu;
@@ -503,6 +541,26 @@ static void vertical_border(C64VicII* vic) {
     }
 }
 
+static unsigned color_of(const C64Byte* registers, unsigned source) {
+    return (source & FIXED) ? source & 0x0Fu : registers[source] & 0x0Fu;
+}
+
+/* Writes the last cycle's pixels, now that the CPU has had its turn. */
+static void output_pending(C64VicII* vic) {
+    if (vic->pending_out == NULL) {
+        return;
+    }
+    for (unsigned p = 0; p < 8; p++) {
+        const int column = vic->pending_column + (int)p;
+        const unsigned color =
+            color_of(p == 0 ? vic->pending_old : vic->registers, vic->pending[p]);
+
+        if (column >= 0 && column < C64_VIC_FRAME_WIDTH) {
+            memcpy(vic->pending_out + 4 * column, &vic->palette[color], 4);
+        }
+    }
+}
+
 static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
     const unsigned row = (vic->line + vic->lines - vic->first_line) % vic->lines;
     const int column = (int)(8 * (vic->cycle - 1)) - FIRST_COLUMN_PIXEL;
@@ -510,11 +568,12 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
     const bool columns40 = (vic->registers[REG_CONTROL2] & 0x08u) != 0;
     const unsigned left = columns40 ? 24 : 31;
     const unsigned right = columns40 ? 344 : 335;
-    uint8_t* out = NULL;
-
+    vic->pending_out = NULL;
     if (vic->pixels != NULL && row < vic->height) {
-        out = vic->pixels + 4u * row * C64_VIC_FRAME_WIDTH;
+        vic->pending_out = vic->pixels + 4u * row * C64_VIC_FRAME_WIDTH;
     }
+    vic->pending_column = column;
+    memcpy(vic->pending_old, vic->registers, sizeof vic->pending_old);
     for (unsigned p = 0; p < 8; p++) {
         const unsigned x = cycle->x + p;
         Dot dot;
@@ -536,16 +595,25 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
         }
         dot = graphics_dot(vic);
         if (vic->vertical_border) {
-            dot.color = vic->registers[REG_BACKGROUND0] & 0x0Fu;
+            dot.color = REG_BACKGROUND0;
             dot.foreground = false;
         }
         color = add_sprites(vic, x, dot);
         if (vic->main_border) {
-            color = vic->registers[REG_BORDER_COLOR] & 0x0Fu;
+            color = REG_BORDER_COLOR;
         }
-        if (out != NULL && column + (int)p >= 0 && column + (int)p < C64_VIC_FRAME_WIDTH) {
-            memcpy(out + 4 * (column + (int)p), &vic->palette[color], 4);
-        }
+        vic->pending[p] = (uint8_t)color;
+    }
+}
+
+/* Checks that see what the CPU wrote in the cycle now ending. */
+static void finish_cycle(C64VicII* vic) {
+    if (vic->line == FIRST_BAD_LINE && (vic->registers[REG_CONTROL1] & 0x10u) != 0) {
+        vic->den_seen = true;
+    }
+    /* The top compare acts in any cycle of its line. */
+    if (vic->line == ((vic->registers[REG_CONTROL1] & 0x08u) ? 51u : 55u)) {
+        vertical_border(vic);
     }
 }
 
@@ -554,10 +622,13 @@ void c64_vicii_tick(C64VicII* vic) {
     unsigned actions;
     unsigned sprite_dma = 0;
 
+    output_pending(vic);
+    finish_cycle(vic);
     advance_position(vic);
     cycle = &vic->table[vic->cycle - 1];
     actions = cycle->actions;
     check_raster_interrupt(vic);
+    const bool display = vic->display_state;
     check_bad_line(vic);
     video_matrix_logic(vic, actions);
     if (actions & (C64_VIC_MC_BASE | C64_VIC_EXPAND | C64_VIC_DMA_CHECK | C64_VIC_SPRITE_ON)) {
@@ -574,12 +645,13 @@ void c64_vicii_tick(C64VicII* vic) {
         load_sprite_byte(vic, sprite);
         vic->data_bus = (C64Byte)sprite->data;
     } else if (actions & C64_VIC_G_ACCESS) {
-        graphics_access(vic);
+        graphics_access(vic, display);
     } else {
         vic->data_bus = fetch(vic, 0x3FFF); /* idle and refresh */
     }
 
     /* Second half. */
+    vic->ba_age = vic->ba ? vic->ba_age + 1u : 0u; /* vic->ba still describes the last cycle */
     if (vic->bad_line && (actions & C64_VIC_C_ACCESS)) {
         matrix_access(vic);
     }
@@ -593,6 +665,10 @@ void c64_vicii_tick(C64VicII* vic) {
     }
 
     draw_cycle(vic, cycle);
+    /* The last cycle compares too, before the CPU's write in it can change the answer. */
+    if (vic->cycle == vic->cycles_per_line) {
+        vertical_border(vic);
+    }
     vic->g_data = vic->g_next_data;
     vic->g_matrix = vic->g_next_matrix;
     vic->g_next_data = 0;
@@ -605,6 +681,8 @@ void c64_vicii_tick(C64VicII* vic) {
 
     if (vic->cycle == vic->cycles_per_line &&
         vic->line == (vic->first_line + vic->height - 1) % vic->lines) {
+        output_pending(vic);
+        vic->pending_out = NULL;
         vic->frame_done = true;
     }
 }

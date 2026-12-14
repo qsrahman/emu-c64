@@ -5,26 +5,31 @@
 | PAL C64 (6569) | 985,248 Hz | 63 | 312 |
 | NTSC C64 (6567R8) | 1,022,727 Hz | 65 | 263 |
 
-The CPU runs one bus cycle at a time ([cpu-6510.md](cpu-6510.md)). Each machine cycle runs the
-VIC-II first and then the CPU. **The emulator is not proven cycle-accurate**: the VIC-II follows the
-documented behavior and its own tests, and no timing test programs have been run against it.
+The CPU runs one bus cycle at a time ([cpu-6510.md](cpu-6510.md)). Each master cycle runs the
+VIC-II, then both CIAs, then the CPU, then the SID, all from one counter.
+
+**The emulator is not cycle-accurate.** What is described below as tested has a test behind it, and
+[Test programs](#test-programs) shows how much of an outside suite passes.
 
 ## VIC-II
 
 Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christian Bauer's "The MOS
 6567/6569 video controller":
 
-- bad lines, c- and g-accesses, VC/RC logic and idle state;
-- sprite pointer and data fetches, DMA, Y expansion and BA;
+- bad lines, c- and g-accesses, VC/RC logic and idle state, including bad lines forced mid-line;
+- the three cycles after BA falls in which the chip reads `$FF` from the matrix;
+- sprite pointer and data fetches, DMA, Y expansion, sprite crunch and BA;
 - BA holding the CPU on reads while writes continue;
 - all graphics modes, scrolling, both border flip-flops, sprite priority and collisions;
+- color register writes showing from the second pixel of the cycle they are made in;
 - raster and collision interrupts, and the last fetch left on the data bus.
 
 Not modelled or approximate:
 
-- register changes take effect from the next cycle; finer delays and color-register glitches are not;
-- tricks that depend on mid-cycle register timing (FLI, DMA delay, sprite crunch, sprite stretching);
-- refresh addresses (refresh cycles read `$3FFF`), the light pen, and the 6567R56A and 8565;
+- mode, scroll, priority and memory pointer writes take effect from the next cycle, later than on
+  the chip;
+- FLD by late `$D011` writes, sprite stretching and multiplexing corner cases;
+- refresh addresses (refresh cycles read `$3FFF`), the light pen, the 6567R56A and the 8565/8562;
 - the palette is a fixed table, without PAL color blending.
 
 ## CPU stalls
@@ -41,9 +46,8 @@ the interrupt registers with the line falling a cycle after the flag, the time-o
 alarm, the ports with the keyboard matrix (including ghosting) and joysticks, the VIC bank and the
 serial bus lines.
 
-Approximate or missing: the CNT and FLAG pins (nothing drives them), serial input, the serial output
-pin's waveform, the differences between the 6526 and 6526A, and the read-ICR timing bug. The CIA
-timer test programs (Lorenz) have not been run.
+Approximate or missing: the CNT and FLAG pins (nothing drives them), the serial shift register
+(output only raises its flag after 16 underflows), some time-of-day behavior, and the 6526A.
 
 ## SID
 
@@ -73,4 +77,34 @@ Warp, pause and power off produce nothing.
 
 ## Power on
 
-RAM and color RAM start as zeros. Real chips power on in a pattern; zeros keep runs repeatable.
+RAM starts as alternating runs of 64 bytes of `$00` and `$FF`, color RAM as zeros. Real chips vary;
+a fixed pattern keeps runs repeatable.
+
+## Test programs
+
+`tests/external/testbench.py` runs the programs of the
+[VICE test suite](https://github.com/libsidplayfp/VICE-testprogs) (checkout `e7aa2aa`) that apply
+to a 6569 or 6567R8 and a 6526. Screenshot tests compare every pixel with VICE's reference image.
+The programs are not part of this repository. Results on 2026-12-14:
+
+| Group | Passing |
+|---|---|
+| CIA | 57 / 124 |
+| CPU | 94 / 114 |
+| Interrupts | 14 / 29 |
+| Lorenz 2.15 | 287 / 294 |
+| VIC-II, exit code | 18 / 33 |
+| VIC-II, screenshot | 133 / 199 |
+| **Total** | **603 / 793** |
+
+The largest known causes of failure:
+
+- the CIA serial shift register and time of day;
+- the VIC-II items listed above;
+- JAM opcodes (`cpujam`), whose bus behavior is not modeled;
+- interrupt timing around DMA (`irqdma`), not yet diagnosed.
+
+## Speed
+
+On an Apple M4 Pro the headless release build runs about nine times faster than real time, PAL and
+NTSC, with video and sound.

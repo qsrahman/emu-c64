@@ -184,6 +184,7 @@ final class InputPathTests: XCTestCase {
             try machine.load(image)
         }
         try machine.powerOn()
+        try machine.run(cycles: 100)
         XCTAssertEqual(machine.type(PETSCII.encode("HELLO WORLD!")), 10)
         XCTAssertEqual(machine.type([0x41]), 0)
     }

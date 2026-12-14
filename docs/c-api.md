@@ -23,6 +23,7 @@ These three are safe from any thread and allocate nothing.
 | `c64_machine_get_snapshot` | Copies status into caller storage |
 | `c64_machine_set_frame_exchange` | Borrowed; must outlive the machine |
 | `c64_machine_set_palette` | Changes colors drawn, not emulation |
+| `c64_machine_set_cycle_hook` | Optional observer of every cycle, for debuggers and traces. Runs on the owner's thread, must not call back into the machine |
 
 ## Input
 

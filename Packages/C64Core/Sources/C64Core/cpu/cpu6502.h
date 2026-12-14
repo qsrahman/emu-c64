@@ -70,6 +70,8 @@ void c64_cpu_set_nmi(C64Cpu* cpu, C64LineSource source, bool asserted);
 void c64_cpu_set_rdy_hold(C64Cpu* cpu, C64LineSource source, bool held);
 
 void c64_cpu_get_state(const C64Cpu* cpu, C64CpuState* state);
+/* Cycles of the current instruction or interrupt sequence already run; 0 between two. */
+unsigned c64_cpu_instruction_cycle(const C64Cpu* cpu);
 /* For tests and the debugger. Also abandons any instruction or interrupt in progress. */
 void c64_cpu_set_state(C64Cpu* cpu, const C64CpuState* state);
 

@@ -21,8 +21,13 @@ static C64Byte read_color(void* context, C64Word index) {
     return 1;
 }
 
+static C64Byte read_cpu_bus(void* context) {
+    (void)context;
+    return 0x0A;
+}
+
 static void start(bool ntsc) {
-    const C64VicMemory memory = { read_memory, read_color, NULL };
+    const C64VicMemory memory = { read_memory, read_color, read_cpu_bus, NULL };
     memset(memory_bytes, 0, sizeof memory_bytes);
     c64_vicii_init(&vic, ntsc, &memory);
 }
@@ -104,6 +109,81 @@ static void test_undriven_bus_holds_the_last_fetch(void) {
     TEST_ASSERT_EQUAL_HEX8(0x5E, vic.data_bus);
 }
 
+/* Runs until the chip is at the given cycle of a line; writes made now are that cycle's. */
+static void run_to(unsigned line, unsigned cycle) {
+    for (unsigned i = 0; i < 2 * frame_cycles() && !(vic.line == line && vic.cycle == cycle); i++) {
+        c64_vicii_tick(&vic);
+    }
+    TEST_ASSERT_EQUAL_UINT(line, vic.line);
+    TEST_ASSERT_EQUAL_UINT(cycle, vic.cycle);
+}
+
+static void test_a_color_write_shows_from_the_next_pixel(void) {
+    static uint8_t pixels[C64_VIC_FRAME_WIDTH * 4 * 286];
+
+    start(false);
+    for (uint32_t i = 0; i < 16; i++) {
+        vic.palette[i] = i;
+    }
+    vic.pixels = pixels;
+    run_to(20, 20);
+    c64_vicii_write(&vic, 0x20, 0x05);
+    run_to(20, 23);
+    /* Cycle 20's first pixel is 8 * 19 - 80 = 72 pixels into row 20 - 8. */
+    const uint8_t* row = pixels + (size_t)12 * C64_VIC_FRAME_WIDTH * 4;
+    TEST_ASSERT_EQUAL_UINT8(0, row[72 * 4]);
+    TEST_ASSERT_EQUAL_UINT8(5, row[73 * 4]);
+    TEST_ASSERT_EQUAL_UINT8(5, row[80 * 4]);
+}
+
+static void test_den_counts_in_any_cycle_of_line_48(void) {
+    start(false);
+    run_to(48, 63);
+    c64_vicii_write(&vic, 0x11, 0x1B);
+    run_to(51, 20);
+    TEST_ASSERT_TRUE(vic.bad_line);
+    TEST_ASSERT_TRUE(vic.ba);
+}
+
+/* A bad line forced in mid-line: the bus is not the chip's for three cycles. */
+static void test_a_late_bad_line_reads_ff_at_first(void) {
+    start(false);
+    memory_bytes[0] = 0x07;
+    c64_vicii_write(&vic, 0x11, 0x1B); /* bad lines at 51, 59, ... */
+    run_to(52, 20);
+    c64_vicii_write(&vic, 0x11, 0x1C); /* now line 52 is one too */
+    run_to(52, 24);
+    const unsigned first = vic.vmli - 3u;
+    TEST_ASSERT_EQUAL_HEX16(0x0AFF, vic.matrix[first] & 0x0FFF);
+    TEST_ASSERT_EQUAL_HEX16(0x0AFF, vic.matrix[first + 1] & 0x0FFF);
+    TEST_ASSERT_TRUE((vic.matrix[first + 3] & 0xFF) != 0xFF);
+}
+
+static void test_sprite_crunch_mixes_the_counters(void) {
+    start(false);
+    c64_vicii_write(&vic, 0x17, 0x01);
+    vic.sprites[0].expand_ff = false;
+    vic.sprites[0].mc_base = 0x0F;
+    vic.sprites[0].mc = 0x12;
+    vic.cycle = 15;
+    c64_vicii_write(&vic, 0x17, 0x00);
+    TEST_ASSERT_EQUAL_HEX8((0x2A & (0x0F & 0x12)) | (0x15 & (0x0F | 0x12)), vic.sprites[0].mc);
+}
+
+/* Moving the compare line along with the raster, so that it never stops matching, interrupts
+ * once. */
+static void test_raster_compare_that_keeps_matching_does_not_repeat(void) {
+    start(false);
+    c64_vicii_write(&vic, 0x12, 100);
+    c64_vicii_write(&vic, 0x1A, 0x01);
+    run_to(100, 63);
+    TEST_ASSERT_TRUE(c64_vicii_irq(&vic));
+    c64_vicii_write(&vic, 0x19, 0x01);
+    c64_vicii_write(&vic, 0x12, 101);
+    run_to(101, 10);
+    TEST_ASSERT_FALSE(c64_vicii_irq(&vic));
+}
+
 static void test_frame_exchange(void) {
     C64FrameExchange* frames = NULL;
     C64Error error = { 0 };
@@ -144,5 +224,10 @@ void run_vicii_tests(void) {
     RUN_TEST(test_raster_interrupt);
     RUN_TEST(test_registers_read_back);
     RUN_TEST(test_undriven_bus_holds_the_last_fetch);
+    RUN_TEST(test_a_color_write_shows_from_the_next_pixel);
+    RUN_TEST(test_den_counts_in_any_cycle_of_line_48);
+    RUN_TEST(test_a_late_bad_line_reads_ff_at_first);
+    RUN_TEST(test_sprite_crunch_mixes_the_counters);
+    RUN_TEST(test_raster_compare_that_keeps_matching_does_not_repeat);
     RUN_TEST(test_frame_exchange);
 }

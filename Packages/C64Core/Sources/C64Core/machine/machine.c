@@ -25,6 +25,8 @@
 #define KEY_BUFFER 0x0277u
 #define KEY_COUNT 0x00C6u
 #define KEY_BUFFER_SIZE 10u
+/* A mirror of an unused SID register, where the VICE test programs report their result. */
+#define DEBUG_EXIT_ADDRESS 0xD7FFu
 
 _Static_assert(C64_VIC_FRAME_WIDTH == C64_FRAME_MAX_WIDTH, "the public frame width is the chip's");
 
@@ -36,8 +38,8 @@ typedef struct Profile {
 
 static const Profile profiles[] = {
     /* clock, then where the 320x200 window and the usual border fall in the framebuffer */
-    [C64_VIDEO_PAL] = { 985248, { 48, 43, 320, 200 }, { 16, 7, 384, 272 } },
-    [C64_VIDEO_NTSC] = { 1022727, { 48, 24, 320, 200 }, { 16, 4, 384, 240 } },
+    [C64_VIDEO_PAL] = { 985248, { 48, 43, 320, 200 }, { 16, 8, 384, 272 } },
+    [C64_VIDEO_NTSC] = { 1022727, { 48, 24, 320, 200 }, { 16, 1, 384, 247 } },
 };
 
 /* Sixteen colors as 0xRRGGBB: Pepto's measured PAL palette and the later "colodore" one. */
@@ -58,7 +60,11 @@ struct C64Machine {
     C64VicII vic;
     C64FrameExchange* frames; /* borrowed; may be NULL */
     C64Sid sid;
-    C64Audio* audio; /* borrowed; may be NULL */
+    C64Audio* audio;   /* borrowed; may be NULL */
+    int debug_exit;    /* the last value written to $D7FF, or -1; test programs report there */
+    C64CycleHook hook; /* may be NULL */
+    void* hook_context;
+    C64CycleTrace trace; /* the CPU's access in the current cycle; used only with a hook */
     C64PlaLines lines;
     bool powered;
     C64Cycle cycles;
@@ -157,6 +163,9 @@ static void io_write(C64Machine* m, C64Word address, C64Byte value) {
     if (page < 0x4) {
         c64_vicii_write(&m->vic, address, value);
     } else if (page < 0x8) {
+        if (address == DEBUG_EXIT_ADDRESS) {
+            m->debug_exit = value;
+        }
         c64_sid_write(&m->sid, address, value);
     } else if (page < 0xC) {
         m->color[address & (COLOR_RAM_SIZE - 1u)] = value & 0x0Fu;
@@ -188,9 +197,19 @@ static C64Byte peek_system(const C64Machine* m, C64Word address) {
     return m->vic.data_bus;
 }
 
+static void note_access(C64Machine* m, C64BusAccess access, C64Word address, C64Byte value) {
+    m->trace.access = access;
+    m->trace.address = address;
+    m->trace.value = value;
+}
+
 static C64Byte bus_read(void* context, C64Word address, C64BusSource source) {
     C64Machine* m = context;
     const C64Byte value = peek_system(m, address);
+
+    if (source == C64_BUS_CPU) {
+        note_access(m, C64_BUS_READ, address, value);
+    }
 
     /* A real read of some chip registers clears or latches something. */
     if (source != C64_BUS_DEBUG && address >= 0xD000 && address < 0xE000 &&
@@ -207,7 +226,9 @@ static C64Byte bus_read(void* context, C64Word address, C64BusSource source) {
 static void bus_write(void* context, C64Word address, C64Byte value, C64BusSource source) {
     C64Machine* m = context;
 
-    (void)source;
+    if (source == C64_BUS_CPU) {
+        note_access(m, C64_BUS_WRITE, address, value);
+    }
     switch (c64_pla_cpu_write(&m->lines, address)) {
         case C64_MAP_RAM:
             c64_ram_write(m->ram, address, value);
@@ -242,6 +263,18 @@ static C64Byte vic_read(void* context, C64Word address) {
         default: /* cartridge ROM: none until Phase 7 */
             return 0xFF;
     }
+}
+
+/* Asked for only while the CPU is in the first cycles of a bad line forced on it: the byte at its
+ * program counter stands for the opcode it is about to read. */
+/* The signature is fixed by C64VicMemory, so context cannot be const. */
+// cppcheck-suppress constParameterCallback
+static C64Byte vic_cpu_bus(void* context) {
+    const C64Machine* m = context;
+    C64CpuState state;
+
+    c64_cpu_get_state(m->cpu, &state);
+    return c64_machine_peek(m, state.pc);
 }
 
 // cppcheck-suppress constParameterCallback
@@ -329,7 +362,7 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
     m->lines.game = true;
     m->lines.exrom = true;
     c64_vicii_init(&m->vic, model->video_standard == C64_VIDEO_NTSC,
-                   &(C64VicMemory){ vic_read, vic_color, m });
+                   &(C64VicMemory){ vic_read, vic_color, vic_cpu_bus, m });
     c64_machine_set_palette(m, C64_PALETTE_PEPTO);
     c64_sid_init(&m->sid, model->sid_model == C64_SID_8580,
                  profiles[model->video_standard].clock_hz);
@@ -393,9 +426,16 @@ C64Result c64_machine_load_firmware(C64Machine* machine, C64FirmwareRole role, c
     return C64_RESULT_OK;
 }
 
+/* Real RAM powers on in a pattern that varies from chip to chip, and some software relies on
+ * $3FFF being $FF. This is the common one, 64 bytes of $00 then 64 of $FF, the same every time. */
+static void fill_ram(C64Ram* ram) {
+    for (unsigned address = 0; address < C64_RAM_SIZE; address++) {
+        c64_ram_write(ram, (C64Word)address, (address & 0x40u) ? 0xFFu : 0x00u);
+    }
+}
+
 C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     static const C64CpuState cold = { 0 };
-    static const C64Byte zeros[256];
 
     if (machine == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
@@ -407,10 +447,7 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
         return c64_error_set(error, C64_RESULT_MISSING_FIRMWARE,
                              "BASIC, KERNAL and character ROMs are all required");
     }
-    /* Real RAM powers on in a chip-dependent pattern; zeros keep runs repeatable. */
-    for (unsigned page = 0; page < 256; page++) {
-        (void)c64_ram_load(machine->ram, (C64Word)(page << 8), zeros, sizeof zeros, NULL);
-    }
+    fill_ram(machine->ram);
     memset(machine->color, 0, sizeof machine->color);
     machine->cycles = 0;
     machine->keys = 0;
@@ -439,12 +476,28 @@ void c64_machine_reset(C64Machine* machine) {
     update_banking(machine);
     c64_vicii_reset(&machine->vic);
     c64_sid_reset(&machine->sid);
+    machine->debug_exit = -1;
     c64_cia_reset(&machine->cia[0]);
     c64_cia_reset(&machine->cia[1]);
     c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, false);
     c64_cpu_set_irq(machine->cpu, C64_LINE_CIA1, false);
     c64_cpu_set_nmi(machine->cpu, C64_LINE_CIA2, false);
     c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, false);
+}
+
+static void report_cycle(C64Machine* m, C64Cycle cycle) {
+    C64CpuState state;
+
+    c64_cpu_get_state(m->cpu, &state);
+    m->trace.cycle = cycle;
+    m->trace.raster_line = (C64Word)m->vic.line;
+    m->trace.raster_cycle = (C64Byte)m->vic.cycle;
+    m->trace.cpu_cycle = (C64Byte)c64_cpu_instruction_cycle(m->cpu);
+    m->trace.pc = state.pc;
+    m->trace.ba = m->vic.ba;
+    m->trace.irq = m->cia[0].irq || c64_vicii_irq(&m->vic);
+    m->trace.nmi = m->cia[1].irq || m->restore;
+    m->hook(m->hook_context, &m->trace);
 }
 
 C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* error) {
@@ -464,7 +517,11 @@ C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* 
         c64_cpu_set_nmi(machine->cpu, C64_LINE_CIA2, machine->cia[1].irq);
         c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, c64_vicii_irq(&machine->vic));
         c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, machine->vic.ba);
+        machine->trace.access = C64_BUS_NONE;
         c64_cpu_tick(machine->cpu);
+        if (machine->hook != NULL) {
+            report_cycle(machine, machine->cycles + i);
+        }
         update_banking(machine); /* the next access sees a changed mapping */
         int16_t sample;
         if (c64_sid_tick(&machine->sid, &sample) && machine->audio != NULL) {
@@ -533,6 +590,17 @@ void c64_machine_get_snapshot(const C64Machine* machine, C64MachineSnapshot* out
         .p = cpu.p,
         .raster_line = (C64Word)machine->vic.line,
     };
+}
+
+void c64_machine_set_cycle_hook(C64Machine* machine, C64CycleHook hook, void* context) {
+    if (machine != NULL) {
+        machine->hook = hook;
+        machine->hook_context = context;
+    }
+}
+
+int c64_machine_debug_exit(const C64Machine* machine) {
+    return machine->debug_exit;
 }
 
 C64Byte c64_machine_peek(const C64Machine* machine, C64Word address) {

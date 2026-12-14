@@ -197,6 +197,36 @@ typedef struct C64MachineSnapshot {
     C64Word raster_line;
 } C64MachineSnapshot;
 
+/* ---- cycle trace ----
+ *
+ * An optional observer of every master cycle, for debuggers and regression traces. */
+
+typedef enum C64BusAccess {
+    C64_BUS_NONE, /* the CPU was held by BA, or worked on its own registers */
+    C64_BUS_READ,
+    C64_BUS_WRITE
+} C64BusAccess;
+
+/* One master cycle as it ran. */
+typedef struct C64CycleTrace {
+    C64Cycle cycle; /* since power on; the first is 0 */
+    C64Word raster_line;
+    C64Byte raster_cycle; /* 1 to 63 (PAL) or 65 (NTSC) */
+    C64Byte cpu_cycle;    /* cycles of the current instruction run so far; 0 between two */
+    C64Word pc;
+    /* The CPU's access to the system bus. The processor port at $0000 and $0001 is inside the CPU
+     * and does not show. */
+    C64BusAccess access;
+    C64Word address;
+    C64Byte value;
+    bool ba; /* the VIC-II holds BA low */
+    bool irq, nmi;
+} C64CycleTrace;
+
+/* Called on the owner's thread after each cycle. It must not block or call back into the machine.
+ * trace is valid only during the call. */
+typedef void (*C64CycleHook)(void* context, const C64CycleTrace* trace);
+
 /* Creates a powered-off machine with no firmware. On success *out owns it and must be passed to
  * c64_machine_destroy; on failure *out is NULL. */
 C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64Error* error);
@@ -238,6 +268,9 @@ void c64_machine_set_palette(C64Machine* machine, C64Palette palette);
 
 /* Runs exactly count CPU cycles. Fails if the machine is off. Never allocates. */
 C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* error);
+
+/* NULL removes the hook. */
+void c64_machine_set_cycle_hook(C64Machine* machine, C64CycleHook hook, void* context);
 
 void c64_machine_get_snapshot(const C64Machine* machine, C64MachineSnapshot* out);
 

@@ -34,6 +34,7 @@ struct C64Cpu {
     C64Byte pointer;      /* zero page pointer */
     C64Byte data;
     bool jammed;
+    bool held; /* RDY stopped the CPU just before the cycle now running */
 
     /* Interrupts are polled one cycle late, as on the chip: the prev_ copies hold the state at
      * the end of the second to last cycle of an instruction. */
@@ -46,6 +47,10 @@ struct C64Cpu {
     bool irq_ready;
     bool prev_irq_ready;
 };
+
+/* ANE and LXA mix A with a value set by the chip's analog behavior. It varies between chips and
+ * with temperature; $EE is what most C64s show and what the test suites expect. */
+#define ANE_MAGIC 0xEEu
 
 /* ---- memory access ---- */
 
@@ -255,7 +260,13 @@ static void execute_read(C64Cpu* cpu, C64Byte value) {
             r->x = set_nz(cpu, both - value);
             break;
         }
-        default: /* NOP and the unmodeled unstable opcodes */
+        case C64_OP_ANE:
+            r->a = set_nz(cpu, (r->a | ANE_MAGIC) & r->x & value);
+            break;
+        case C64_OP_LXA:
+            r->a = r->x = set_nz(cpu, (r->a | ANE_MAGIC) & value);
+            break;
+        default: /* NOP */
             break;
     }
 }
@@ -314,7 +325,21 @@ static C64Byte execute_modify(C64Cpu* cpu, C64Byte value) {
     return result;
 }
 
-static C64Byte store_value(const C64Cpu* cpu) {
+/* SHA, SHX, SHY and TAS store a register ANDed with one more than the high byte of the address
+ * before indexing, because the chip is still adding to it when it drives the bus. A crossed page
+ * takes the result as its high byte too. A DMA just before the write lets the addition settle, and
+ * the value goes out whole. */
+static C64Byte high_byte_store(C64Cpu* cpu, C64Byte value) {
+    const C64Byte masked = (C64Byte)(value & ((cpu->base >> 8) + 1u));
+    const bool delayed = cpu->data != 0; /* noted by indexed_cycle */
+
+    if (((cpu->address ^ cpu->base) & 0xFF00u) != 0) {
+        cpu->address = (C64Word)((cpu->address & 0x00FFu) | ((unsigned)masked << 8));
+    }
+    return delayed ? value : masked;
+}
+
+static C64Byte store_value(C64Cpu* cpu) {
     switch (cpu->opcode.mnemonic) {
         case C64_OP_STX:
             return cpu->r.x;
@@ -322,6 +347,15 @@ static C64Byte store_value(const C64Cpu* cpu) {
             return cpu->r.y;
         case C64_OP_SAX:
             return (C64Byte)(cpu->r.a & cpu->r.x);
+        case C64_OP_SHA:
+            return high_byte_store(cpu, (C64Byte)(cpu->r.a & cpu->r.x));
+        case C64_OP_SHX:
+            return high_byte_store(cpu, cpu->r.x);
+        case C64_OP_SHY:
+            return high_byte_store(cpu, cpu->r.y);
+        case C64_OP_TAS:
+            cpu->r.sp = (C64Byte)(cpu->r.a & cpu->r.x);
+            return high_byte_store(cpu, cpu->r.sp);
         default:
             return cpu->r.a;
     }
@@ -393,6 +427,10 @@ static Access access_of(C64Mnemonic mnemonic) {
         case C64_OP_STX:
         case C64_OP_STY:
         case C64_OP_SAX:
+        case C64_OP_SHA:
+        case C64_OP_SHX:
+        case C64_OP_SHY:
+        case C64_OP_TAS:
             return ACCESS_WRITE;
         case C64_OP_ASL:
         case C64_OP_LSR:
@@ -442,9 +480,11 @@ static bool access_cycle(C64Cpu* cpu) {
         case ACCESS_READ:
             execute_read(cpu, read_byte(cpu, cpu->address));
             return true;
-        case ACCESS_WRITE:
-            write_byte(cpu, cpu->address, store_value(cpu));
+        case ACCESS_WRITE: {
+            const C64Byte value = store_value(cpu); /* may change the address */
+            write_byte(cpu, cpu->address, value);
             return true;
+        }
         case ACCESS_MODIFY:
             break;
     }
@@ -466,10 +506,10 @@ static bool indexed_cycle(C64Cpu* cpu) {
     const C64Word partial = (C64Word)((cpu->base & 0xFF00u) | (cpu->address & 0x00FFu));
 
     cpu->accessing = true;
-    if (partial == cpu->address && access_of(cpu->opcode.mnemonic) == ACCESS_READ &&
-        !c64_opcode_is_unstable(cpu->opcode_value)) {
+    if (partial == cpu->address && access_of(cpu->opcode.mnemonic) == ACCESS_READ) {
         return access_cycle(cpu);
     }
+    cpu->data = cpu->held;
     (void)read_byte(cpu, partial);
     return false;
 }
@@ -832,6 +872,7 @@ static void restart_sequencer(C64Cpu* cpu, Sequence sequence) {
     cpu->sequence = sequence;
     cpu->step = 0;
     cpu->jammed = false;
+    cpu->held = false;
     cpu->nmi_pending = false;
     cpu->prev_nmi_pending = false;
     cpu->irq_ready = false;
@@ -869,6 +910,7 @@ void c64_cpu_tick(C64Cpu* cpu) {
 
     if (cpu->rdy_holds != 0 && !next_cycle_writes(cpu)) {
         detect_nmi_edge(cpu); /* the edge detector keeps running while the CPU waits */
+        cpu->held = true;
         cpu->cycles++;
         return;
     }
@@ -896,6 +938,7 @@ void c64_cpu_tick(C64Cpu* cpu) {
             cpu->sequence = SEQ_INSTRUCTION;
         }
     }
+    cpu->held = false;
     sample_interrupts(cpu);
     /* Reset, BRK, IRQ and NMI do not poll: the handler's first instruction always runs. A
      * latched NMI stays pending until that instruction polls it. */
@@ -945,6 +988,10 @@ void c64_cpu_set_rdy_hold(C64Cpu* cpu, C64LineSource source, bool held) {
 
 void c64_cpu_get_state(const C64Cpu* cpu, C64CpuState* state) {
     *state = cpu->r;
+}
+
+unsigned c64_cpu_instruction_cycle(const C64Cpu* cpu) {
+    return cpu->step;
 }
 
 void c64_cpu_set_state(C64Cpu* cpu, const C64CpuState* state) {

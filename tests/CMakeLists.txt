@@ -89,3 +89,9 @@ target_link_libraries(c64_audio_stress PRIVATE c64_core Threads::Threads)
 target_include_directories(c64_audio_stress PRIVATE ${C64_CORE_DIR})
 c64_target_defaults(c64_audio_stress)
 add_test(NAME audio_stress COMMAND c64_audio_stress)
+
+# Runs single programs of the VICE test suite for testbench.py.
+add_executable(c64_testbench external/testbench.c)
+target_link_libraries(c64_testbench PRIVATE c64_core)
+target_include_directories(c64_testbench PRIVATE ${C64_CORE_DIR})
+c64_target_defaults(c64_testbench)
