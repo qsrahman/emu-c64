@@ -145,7 +145,7 @@ The implementation must not label a functional or frame-based implementation as 
 ### 4.4 Platform baseline
 
 - Current product target: macOS only.
-- Build for Apple Silicon (`arm64`) and Intel (`x86_64`) where the selected Xcode/macOS deployment target supports both. The exact deployment target must be selected and documented in Phase 0; do not silently increase it later.
+- Build for Apple Silicon (`arm64`) only. Intel Macs are not supported. The exact deployment target must be selected and documented in Phase 0; do not silently increase it later.
 - Use the current supported Xcode toolchain at implementation time and record its version in developer documentation.
 - The C core should remain portable C17 and should not use Apple-specific facilities. Additional frontends for Windows/Linux are future work.
 

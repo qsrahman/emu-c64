@@ -5,6 +5,7 @@
 | Decision | Choice |
 |---|---|
 | Deployment target | macOS 14.0 |
+| Architectures | `arm64` only (decided 2026-12-14; Intel dropped) |
 | Toolchain | Xcode 27.2, Apple clang 21, Swift 6.4 (language mode 6) |
 | Distribution | Direct, **not sandboxed**, hardened runtime, no entitlements. Signed to run locally; Developer ID and notarization are Phase 10. |
 | Machine profile | PAL, VIC-II 6569, SID 6581 |

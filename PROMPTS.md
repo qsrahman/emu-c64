@@ -94,7 +94,7 @@ TESTING AND DOCUMENTATION
 20. Add C Unity smoke tests and prove `c64_core` compiles without Apple framework dependencies.
 21. Decide and record the initial distribution/sandbox policy, entitlements, and effective Application Support location. If sandboxed, test container paths and reject inaccessible `EMU_C64_HOME` overrides with a useful message.
 22. Add README.md with exact verified configure/build/test/open commands, required Xcode/CMake versions, project layout, ROM paths, distribution/sandbox behavior, and known limitations.
-23. Add CI for CMake/Unity and Xcode/XCTest on available macOS runners. Do not claim Intel/Apple Silicon coverage unless each architecture is built.
+23. Add CI for CMake/Unity and Xcode/XCTest on available macOS runners. The app targets Apple Silicon only.
 
 CONSTRAINTS
 - No C++/Objective-C++/`.mm` source.

@@ -8,7 +8,7 @@ and use joysticks. There is **no sound** (Phase 5) and no disk, tape or cartridg
 
 ## Requirements
 
-- macOS 14 or later
+- macOS 14 or later, on Apple silicon
 - Xcode 16 or later (developed with Xcode 27.2). Recent versions need the Metal Toolchain component:
   `xcodebuild -downloadComponent MetalToolchain`
 - CMake 3.21 or later, for the core alone
@@ -58,7 +58,7 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 - Keyboard and joystick details are in [docs/input.md](docs/input.md).
 - CPU limitations and validation are listed in [docs/cpu-6510.md](docs/cpu-6510.md).
 - No ROM revision is recognized yet: every correctly sized image is used and labelled unrecognized.
-- Built and tested on Apple silicon. `x86_64` has been compiled but never run.
+- Apple silicon only. Intel Macs are not supported.
 
 ## License
 

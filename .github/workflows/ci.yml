@@ -38,7 +38,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version
-      # The runner is Apple silicon: x86_64 is compiled below but never run.
       - run: >
           xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -configuration Debug
           -destination 'platform=macOS' test
