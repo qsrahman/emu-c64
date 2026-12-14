@@ -1,0 +1,676 @@
+# Emu C64 — Phased Development Plan
+
+**Product target:** Native macOS Commodore 64 emulator  
+**Frontend:** Swift + SwiftUI  
+**Emulation core:** ISO C17  
+**Graphics:** Metal + MetalKit  
+**Audio:** AVFoundation / AVAudioEngine  
+**Build/test:** Xcode + local Swift package; CMake + Unity
+
+This plan is the implementation sequence for `SPECS.md`. The matching Claude Code execution prompts are in `PROMPTS.md`; persistent coding-agent requirements are in `AGENTS.md`.
+
+## 1. Delivery strategy
+
+Build a usable but progressively more accurate emulator. Establish the native application and the independent C core first, then implement hardware in dependency order. Do not delay the first bootable machine until every peripheral exists. At each phase, preserve a buildable/testable repository and a clear acceptance gate.
+
+The project has two parallel but tightly coordinated codebases:
+
+- **C17 core:** owns emulated hardware, deterministic timing, media interpretation, frame/audio production, and state serialization.
+- **SwiftUI application:** owns macOS application behavior, filesystem access, firmware/media selection, emulation worker orchestration, Metal presentation, audio-device integration, input capture, and user experience.
+
+The two halves meet only at the documented public C API. The C core must remain usable without the macOS app.
+
+## 2. Phase dependency map
+
+```text
+Phase 0  Repository + C17 package + SwiftUI shell + data paths
+   |
+   v
+Phase 1  CPU + base memory/bus
+   |
+   v
+Phase 2  PLA + firmware + machine reset + BASIC boot
+   |
+   v
+Phase 3  VIC-II functional video + Metal presentation
+   |
+   v
+Phase 4  CIA + keyboard + joystick
+   |
+   v
+Phase 5  SID + AVFoundation audio
+   |
+   v
+Phase 6  Master-cycle timing + CPU/VIC-II arbitration
+   |
+   v
+Phase 7  PRG + D64 + TAP + CRT media support
+   |
+   v
+Phase 8  Save states + native debugger
+   |
+   v
+Phase 9  Full 1541 drive computer + IEC bus
+   |
+   v
+Phase 10 Accuracy + macOS polish + release hardening
+```
+
+Some work can be developed in parallel only when interfaces are already agreed and the phase gate is not weakened. Examples: SwiftUI settings shell can be built while C CPU tests are in progress; synthetic Metal frame upload can be developed before VIC-II output exists; media UI layout can be developed before parsers. Do not parallelize work that changes the same C API, machine ownership, timing model, or threading contract without coordination.
+
+## 3. Global engineering gates
+
+Every phase must preserve these properties:
+
+1. C17 is enforced for every first-party C compilation.
+2. No C++ or Objective-C++ enters the repository.
+3. No raylib, raygui, SDL, Dear ImGui, or rlImGui dependency is introduced.
+4. Apple frameworks remain in the Swift frontend; the C core is framework-independent.
+5. The C core does not access the filesystem. Swift reads bytes and passes them to C APIs.
+6. The emulator worker is the sole owner of mutable machine state.
+7. Audio callbacks and video frame publication are bounded and have explicit ownership/lifetime rules.
+8. No ROM image is bundled, downloaded, fabricated, or modified.
+9. Every phase adds tests and updates relevant documentation.
+10. Completion reports describe actual commands/results, not assumed success.
+
+## 4. Phase 0 — Repository, C17 core package, and native macOS shell
+
+### Objective
+
+Create the complete development foundation: CMake C17 core, Unity tests, Swift package integration, native SwiftUI app, initial Metal view shell, CI, and application-data/ROM-directory services.
+
+### Work packages
+
+**0.1 Repository and build foundation**
+
+- Establish the repository structure from `SPECS.md`.
+- Add top-level CMake project with `LANGUAGES C`, C17 required, extensions disabled, and Debug/Release presets.
+- Create `c64_core` static-library target and `c64_core_tests` Unity executable.
+- Pin Unity and document its license.
+- Add compiler warnings, formatting, static analysis, and sanitizer options.
+- Create the local `Packages/C64Core` Swift package with a C target and public module/header.
+- Ensure the app's SwiftPM target and CMake target compile the same C source tree with the same public headers and C17 standard.
+- Add a verification script/test to detect source or compile-setting drift.
+
+**0.2 Native application shell**
+
+- Create the Xcode macOS app project and `EmuC64` scheme.
+- Add SwiftUI app entry, main window, app model, and emulator-controller placeholder.
+- Import `C64Core` from the local package and verify a C API call from Swift.
+- Implement native menu/command structure and a resizable main window.
+- Add the `NSViewRepresentable`/`MTKView` shell with a Metal clear/present path.
+- Do not implement C64 hardware in this phase.
+
+**0.3 App data and configuration**
+
+- Resolve Foundation Application Support directory.
+- Implement absolute `EMU_C64_HOME` override and fallback diagnostics.
+- Create `roms/c64`, `roms/drive1541`, `media`, `states`, `screenshots`, and `logs` directories idempotently.
+- Implement versioned Codable config and path resolution for ROM root/per-ROM values.
+- Decide and document direct-distribution versus App Sandbox behavior, entitlements, and the effective Application Support location. Validate EMU_C64_HOME accessibility under the chosen policy.
+- Do not create firmware files.
+
+**0.4 Quality workflow**
+
+- Add XCTest path/config tests and C Unity smoke tests.
+- Add CI for the available macOS/Xcode runners.
+- Document setup/build/test commands and current platform/architecture coverage.
+
+### Deliverables
+
+- CMake project and presets.
+- Unity test target.
+- Local `C64Core` Swift package and public C module.
+- Xcode SwiftUI app shell with native window/menu and Metal view placeholder.
+- Foundation path service and configuration model.
+- `docs/roms.md`, README, CI, formatting/static analysis configuration.
+
+### Acceptance gate
+
+- C17 core configures/builds/tests independently.
+- SwiftUI app launches and imports/calls the C API.
+- Metal view displays a clear color and tears down safely.
+- Data directories are created at the correct location.
+- Absolute/relative/invalid `EMU_C64_HOME` cases are tested.
+- No hardware feature is falsely claimed.
+
+### Exit risks
+
+- Xcode/SwiftPM cannot import the local C module cleanly.
+- CMake and SwiftPM compile different source sets or standards.
+- Data paths are derived from current working directory or bundle.
+
+Do not proceed until all are resolved or explicitly documented as blockers.
+
+## 5. Phase 1 — Core types, bus, memory, and 6510 CPU
+
+### Objective
+
+Implement the 6510 CPU and minimal memory/bus foundation with comprehensive tests.
+
+### Work packages
+
+**1.1 Core contracts**
+
+- Define public result/error types, machine configuration structures, address/cycle types, and opaque machine/component handles.
+- Document ownership, pointer lifetime, error behavior, and thread-safety.
+- Design CPU/bus representation to support future bus-cycle execution.
+
+**1.2 Memory and bus**
+
+- Implement 64 KiB base RAM for isolated CPU tests.
+- Implement source-aware bus read/write operations.
+- Establish I/O and external memory-view interfaces without implementing device behavior.
+- Add boundary and mirroring test scaffolding.
+
+**1.3 6510 CPU**
+
+- Implement A/X/Y/PC/SP/P registers.
+- Implement official NMOS 6510/6502 instructions and addressing modes.
+- Implement flags, stack, branches, page crossing, decimal arithmetic, reset, IRQ, and NMI.
+- Implement `$0000/$0001` processor port registers and pin/DDR semantics.
+- Define deterministic handling for all opcode bytes; document undocumented/unstable cases.
+- Add minimal disassembly and instruction/bus tracing.
+
+### Deliverables
+
+- CPU module and public/private interfaces.
+- Memory/bus module.
+- CPU trace/disassembler foundation.
+- Unit tests for each official opcode/addressing mode and important edge cases.
+- CPU behavior/limitations documentation.
+
+### Acceptance gate
+
+- Official CPU functional tests pass to the declared level.
+- Decimal mode, interrupts, stack, branch timing, and processor port are tested.
+- C core builds/tests without the macOS app.
+- No C undefined behavior is detected by available sanitizers.
+
+### Exit risks
+
+- CPU implementation cannot later model bus-cycle arbitration.
+- Functional tests omit important flags/addressing edge cases.
+- Undocumented opcode support is misrepresented.
+
+## 6. Phase 2 — PLA, ROM management, machine reset, and BASIC boot
+
+### Objective
+
+Assemble CPU, memory, PLA, and user firmware into a bootable C64 machine.
+
+### Work packages
+
+**2.1 Machine profile and PLA**
+
+- Define C64 machine profiles and PAL/NTSC profile data.
+- Implement processor-port-driven PLA mapping.
+- Implement BASIC/KERNAL/character ROM overlays, RAM visibility, I/O decode, cartridge-line inputs, and documented open-bus behavior.
+- Separate CPU memory view from VIC-II memory access.
+
+**2.2 Firmware pipeline**
+
+- Implement Swift firmware discovery and path overrides.
+- Validate BASIC 8 KiB, KERNAL 8 KiB, character ROM 4 KiB, and profile-dependent 1541 firmware sizes.
+- Compute SHA-256 in Swift through CryptoKit.
+- Pass firmware bytes and fingerprints into the C API; C validates and copies them.
+- Add native Firmware Manager view with statuses, paths, browse buttons, and diagnostics.
+
+**2.3 Machine lifecycle**
+
+- Implement machine create/configure/power-on/reset/power-off.
+- Implement reset vector and processor-port initial state.
+- Add machine-level tests using synthetic ROM fixtures.
+- Verify BASIC boot with lawfully obtained user firmware when available.
+
+### Deliverables
+
+- PLA and memory mapping implementation.
+- Firmware loading C API.
+- Swift ROM path/validation/manager services.
+- Machine lifecycle and reset.
+- `docs/roms.md` and troubleshooting instructions.
+
+### Acceptance gate
+
+- Banking and ROM mapping tests pass.
+- ROM path overrides and validation are correct.
+- App starts without ROMs and provides actionable instructions.
+- With user-supplied compatible ROMs, C64 reaches BASIC READY and executes simple BASIC commands.
+
+### Exit risks
+
+- ROM files are found through implicit/brittle paths.
+- C core retains pointers into temporary Swift `Data` memory.
+- Unknown ROM hashes are incorrectly identified as a known revision.
+
+## 7. Phase 3 — VIC-II functional video and Metal presentation
+
+### Objective
+
+Generate C64 video frames in C and present them efficiently through a native Metal display view.
+
+### Work packages
+
+**3.1 VIC-II functional model**
+
+- Implement register access, basic raster progression, and interrupts.
+- Implement text, multicolor text, bitmap, multicolor bitmap, and extended-color text modes.
+- Implement palette, border, background, scrolling, and video matrix/character fetches.
+- Implement eight sprites, expansion, multicolor, priority, and collision flags at functional accuracy.
+- Implement VIC-specific memory view and bank mapping.
+
+**3.2 Frame publication**
+
+- Define packed framebuffer format, dimensions, stride, visible area, sequence number, and palette contract.
+- Implement bounded triple-buffer/lease exchange.
+- Ensure the emulation producer never blocks on renderer consumption.
+- Add deterministic frame fixtures and hashes.
+
+**3.3 Metal renderer**
+
+- Complete `MTKView` integration through `NSViewRepresentable`.
+- Acquire frame, copy into renderer-owned upload memory, release frame lease, update Metal texture, and draw.
+- Implement aspect-preserving and integer scaling.
+- Add display settings and optional Metal shader hooks.
+
+### Deliverables
+
+- VIC-II functional implementation.
+- Frame lease API and tests.
+- Metal renderer and display settings.
+- Video test fixtures and compatibility notes.
+
+### Acceptance gate
+
+- BASIC and video test programs render.
+- Sprite modes and key collision cases pass tests.
+- Resize/fullscreen/scaling do not alter emulated resolution.
+- Frame exchange does not block or race.
+
+### Exit risks
+
+- Renderer reads a reused C buffer after lease release.
+- VIC-II rendering is incorrectly coupled to SwiftUI/Metal.
+- Functional raster model is advertised as cycle exact.
+
+## 8. Phase 4 — CIA, keyboard, and joystick
+
+### Objective
+
+Implement CIA hardware and a robust native input path for typing and joystick control.
+
+### Work packages
+
+**4.1 CIA devices**
+
+- Implement CIA 1/CIA 2 registers, ports, DD registers, timers, interrupts, serial/TOD foundations.
+- Implement keyboard matrix scanning and active-low joystick lines.
+- Implement CIA 2 VIC bank bits and IEC endpoints.
+- Implement Restore/NMI behavior.
+
+**4.2 AppKit keyboard integration**
+
+- Implement focusable AppKit display view.
+- Capture keyDown/keyUp and modifier transitions.
+- Add physical-key-to-C64-key mapping profiles.
+- Implement Run/Stop, Restore, Commodore, function keys, modifier combinations, and key-repeat policy.
+- Release stuck keys on focus/window/app deactivation.
+
+**4.3 GameController integration**
+
+- Discover controllers and track connection lifecycle.
+- Map d-pad, sticks, and buttons to joystick ports.
+- Add dead-zone and mapping configuration.
+- Release all lines on disconnect.
+
+### Deliverables
+
+- CIA 1/CIA 2 modules and tests.
+- Keyboard matrix and Restore path.
+- AppKit keyboard adapter and mapping model.
+- GameController adapter and settings.
+
+### Acceptance gate
+
+- User can type in BASIC.
+- Modifier and special-key mappings match the documented default profile.
+- Joystick test program receives configured active-low signals.
+- Focus loss and disconnect do not leave stuck inputs.
+
+### Exit risks
+
+- SwiftUI focus handling drops key-up events.
+- Restore incorrectly behaves as an ordinary matrix key.
+- AppKit/GameController identifiers leak into C core.
+
+## 9. Phase 5 — SID audio and AVFoundation output
+
+### Objective
+
+Generate SID PCM in C based on emulated time and play it through a safe native macOS audio path.
+
+### Work packages
+
+**5.1 SID functional model**
+
+- Implement register map and mirrors.
+- Implement three oscillators and triangle/saw/pulse/noise waveforms.
+- Implement phase, frequency, pulse width, sync, ring modulation, ADSR, global volume, and first-pass filter model.
+- Add 6581 and 8580 profiles.
+- Implement sample-rate phase accumulator tied to master cycles.
+
+**5.2 Bounded audio transport**
+
+- Implement preallocated SPSC ring buffer.
+- Define producer/consumer contract, atomics, capacity, overflow, and underrun behavior.
+- Expose a non-blocking C audio read function and diagnostics.
+
+**5.3 AVFoundation output**
+
+- Configure AVAudioEngine and AVAudioSourceNode (or a justified Audio Unit equivalent).
+- Read samples directly from C ring in the render callback.
+- Handle sample rate, channel layout, volume, mute, interruption, and silent fallback.
+- Ensure callback is allocation-free, bounded, non-blocking, and free from UI/actor/file/logging access.
+
+### Deliverables
+
+- SID core and tests.
+- Audio ring and stress tests.
+- AVFoundation audio service and settings.
+- SID test program/fixture and audio diagnostics.
+
+### Acceptance gate
+
+- Synthetic and software fixtures produce deterministic sample output.
+- Audible output is stable at supported rates.
+- Underrun fills silence, not stale/invalid memory.
+- Audio failure or disable does not stop emulation.
+
+### Exit risks
+
+- SID timing depends on render callback frequency.
+- Callback blocks on worker/UI state.
+- Producer/consumer race or ring overflow corrupts PCM.
+
+## 10. Phase 6 — CPU/VIC-II timing and compatibility
+
+### Objective
+
+Upgrade CPU and VIC-II cooperation to master-cycle and bus-cycle accuracy for documented behavior.
+
+### Work packages
+
+**6.1 CPU bus-cycle execution**
+
+- Refactor CPU into micro-operations or equivalent bus-cycle state machine.
+- Make every CPU read/write occur on a defined emulated cycle.
+- Preserve mid-instruction state for debugger and save-state phases.
+
+**6.2 VIC-II raster scheduling**
+
+- Implement cycle-positioned memory fetches.
+- Implement badlines, sprite DMA, BA/AEC, and CPU bus arbitration.
+- Correctly model relevant read/write cycle behavior under bus stalls.
+
+**6.3 System synchronization**
+
+- Advance CIA/SID/interrupt logic from master time.
+- Validate PAL/NTSC profile counts and phase relationships.
+- Keep Swift host pacing outside the C core.
+- Add trace hooks and performance instrumentation without hot-path allocations.
+
+### Deliverables
+
+- Cycle-aware CPU.
+- Timing-aware VIC-II and arbitration.
+- Master-cycle scheduler tests.
+- `docs/timing.md` with validated behavior and known approximations.
+
+### Acceptance gate
+
+- CPU bus traces and VIC-II DMA/arbitration tests pass for declared cases.
+- Timing-sensitive software/test suites provide documented evidence.
+- Real-time performance is measured on target Mac hardware.
+- Accuracy claims are bounded by actual test coverage.
+
+### Exit risks
+
+- CPU refactor destabilizes functional correctness.
+- Audio/video drift due to independent clocks.
+- Scheduler complexity creates nondeterministic state.
+
+## 11. Phase 7 — PRG, D64, TAP, and CRT media support
+
+### Objective
+
+Implement robust byte-buffer media parsers and native media import workflows.
+
+### Work packages
+
+**7.1 C media parsing**
+
+- Implement PRG loader.
+- Implement D64 35-track parser, BAM/directory traversal, file extraction, optional error table, and write-protection state.
+- Implement TAP validation, pulse stream, datasette motor/transport behavior.
+- Implement CRT validation, chip packets, cartridge type profiles, and supported bank mappings.
+- Harden parser integer arithmetic, offsets, sizes, and allocation limits.
+
+**7.2 Swift media services/UI**
+
+- Add native fileImporter/open panels and security-scoped URL handling when needed.
+- Add Media Manager view for disk/tape/cartridge mount/eject and status.
+- Implement recent media with valid bookmark/security-scope policy.
+- Show structured parse errors.
+
+**7.3 Compatibility boundaries**
+
+- Document D64 host parsing versus actual 1541 drive emulation.
+- Do not claim custom-loader/protection support from sector parsing.
+- Keep all media bytes inside owned C media objects after mount.
+
+### Deliverables
+
+- PRG/D64/TAP/CRT parser modules and fixtures.
+- Media mount/eject C API.
+- Swift import/management services and UI.
+- Parser fuzz targets and format documentation.
+
+### Acceptance gate
+
+- Valid supported media mounts and operates.
+- Malformed/oversized/truncated media is rejected safely.
+- D64 file browsing works without 1541 firmware.
+- Media ownership survives the caller releasing its original buffer.
+
+### Exit risks
+
+- Malformed images cause integer overflow or out-of-bounds reads.
+- File URLs stop working because security scope was not retained.
+- D64 parser is mistaken for full drive emulation.
+
+## 12. Phase 8 — Save states and debugger
+
+### Objective
+
+Implement portable state serialization and a useful native debugger without exposing internal machine state to SwiftUI.
+
+### Work packages
+
+**8.1 C state serialization**
+
+- Define versioned container and section format.
+- Serialize each component field-by-field.
+- Include mid-cycle CPU/scheduler state, video/audio chip state, memory, media/drive state, machine profile, and firmware/media fingerprints.
+- Validate all metadata and lengths before committing a load.
+- Implement transactional state restore and safe output-buffer ownership.
+
+**8.2 Swift save-state service**
+
+- Write/read state files under `states/`.
+- Add save slots, quick save/load, metadata, and optional thumbnails.
+- Restore only at a safe worker boundary.
+- Clear/resynchronize audio/video output after restore.
+
+**8.3 Debugger UI/API**
+
+- Add CPU registers, disassembly, memory, breakpoints, trace, VIC-II, CIA, SID, and bus views.
+- Add pause, continue, step, and breakpoint commands.
+- Use copied snapshots and worker-serialized APIs only.
+
+### Deliverables
+
+- Versioned C state serializer/deserializer.
+- Save-state compatibility/error tests.
+- Native save/load UI and persistence service.
+- Native debugger windows and controller commands.
+
+### Acceptance gate
+
+- State round-trip restores equivalent emulated state.
+- Corrupt/incompatible states are rejected without damaging current machine.
+- Debugger commands do not race with worker execution.
+
+### Exit risks
+
+- Hidden internal timing state is omitted.
+- State load partially mutates machine before failure.
+- Swift debugger reads mutable C memory directly.
+
+## 13. Phase 9 — Full 1541 drive emulation
+
+### Objective
+
+Emulate the disk drive as a separate computer and communicate with the C64 through a modeled IEC bus.
+
+### Work packages
+
+**9.1 Drive hardware**
+
+- Add drive machine object, CPU, RAM, ROM mapping, and clock profile.
+- Implement VIA 6522 devices, ports, timers, and interrupts.
+- Add Swift firmware discovery/validation for the user-supplied drive ROM.
+
+**9.2 IEC bus**
+
+- Implement shared open-collector line state.
+- Connect C64 CIA 2 and drive VIA pins.
+- Test line direction/observation and protocol timing.
+
+**9.3 Drive DOS and disk behavior**
+
+- Boot drive firmware.
+- Implement D64-backed sector access and standard DOS protocol behavior.
+- Add write support and write protection.
+- Improve to track/GCR/rotational mechanics as supported software requires.
+- Integrate drive state into save states and UI.
+
+### Deliverables
+
+- Drive CPU, memory, VIA, ROM loading, IEC bus, and disk subsystem.
+- Drive diagnostics and Swift media UI integration.
+- Drive/save-state tests and compatibility matrix.
+
+### Acceptance gate
+
+- Drive firmware executes.
+- Standard DOS operations work through IEC for a documented test set.
+- Limitations for custom loaders and copy protection are explicit.
+
+### Exit risks
+
+- Drive is implemented as a host-side file shortcut rather than a computer.
+- IEC signaling is bypassed or timing-insensitive.
+- Drive ROM profile/size is assumed rather than validated.
+
+## 14. Phase 10 — Accuracy, polish, and release hardening
+
+### Objective
+
+Improve accuracy where evidence justifies it, finish the macOS experience, and make a releasable application.
+
+### Work packages
+
+**10.1 Hardware accuracy**
+
+- Improve VIC-II revision differences and undocumented behavior.
+- Improve SID model differences, filters, combined waveforms, and nonlinear behavior.
+- Expand cartridge profiles and drive GCR behavior where required.
+- Add regressions before behavior changes and update test evidence.
+
+**10.2 macOS application polish**
+
+- Refine native menus, commands, toolbar, settings, media/ROM managers, debugger, and save-state UI.
+- Improve keyboard mappings/profile editor and controller preferences.
+- Improve Metal scaling, shaders, fullscreen, high-DPI behavior, and resource lifecycle.
+- Improve audio interruption, mute/volume, and diagnostics.
+- Add accessibility, keyboard navigation, error messaging, and first-run setup polish.
+
+**10.3 Hardening and release**
+
+- Run C and Swift static analysis, sanitizers, fuzzers, and long-duration stability tests.
+- Verify CMake/SwiftPM source/standard alignment.
+- Build Debug/Release on every claimed macOS architecture.
+- Measure PAL/NTSC speed, audio underruns, frame drops, and resource use on named test hardware.
+- Review entitlements, sandbox, security-scoped URL lifecycle, signing, and notarization readiness.
+- Generate third-party notices; ensure no ROM/game binaries are bundled without rights.
+- Finalize install, firmware setup, troubleshooting, supported formats, and compatibility documentation.
+
+### Deliverables
+
+- Release candidate app.
+- Compatibility matrix and known-issues list.
+- Performance/stability report.
+- Packaging and legal/dependency notices.
+
+### Acceptance gate
+
+- All release-blocking tests pass.
+- Supported architectures/deployment target are actually built and tested.
+- Firmware/media setup and clean shutdown work.
+- No known critical memory-safety or data-corruption defect remains open.
+- No false universal-compatibility claim is made.
+
+## 15. Cross-phase workstreams
+
+These activities continue throughout development and are not separate phases.
+
+### 15.1 Documentation
+
+Keep architecture, C API, ROM setup, timing, media formats, compatibility, and developer workflow documentation current. Every new module must document its contract and tests.
+
+### 15.2 Compatibility evidence
+
+Maintain a table recording test name/software, source/provenance/license, machine profile, firmware fingerprints (when applicable), expected behavior, actual result, and known caveats.
+
+### 15.3 Build reproducibility
+
+Pin dependencies and toolchain expectations. Record Xcode, Swift, CMake, compiler, and SDK versions for release builds. Keep CMake and SwiftPM compiling the same C source set as strict C17.
+
+### 15.4 Performance
+
+Measure rather than assume. Track emulation speed, worker time, renderer frame drops, audio underruns, and memory. Do not sacrifice emulated cycles to hit a UI frame-rate target.
+
+### 15.5 Legal and security
+
+Do not distribute proprietary ROMs or games without rights. Treat all ROM/media/state files as untrusted data. Keep user data outside the app bundle and preserve it across upgrades.
+
+## 16. Project-level release checklist
+
+- [ ] C core builds as strict C17 with CMake.
+- [ ] SwiftPM C target exposes the same C API/source set and is aligned with CMake.
+- [ ] Xcode app builds and runs on each claimed architecture.
+- [ ] All Unity and XCTest suites pass.
+- [ ] Sanitizers/static analysis/fuzzing have been run and results recorded.
+- [ ] App launches without ROMs and shows correct firmware setup guidance.
+- [ ] User ROM paths and SHA-256 metadata are correct.
+- [ ] BASIC boot tested with lawful user-supplied ROMs.
+- [ ] Keyboard, joystick, video, and audio paths pass their acceptance tests.
+- [ ] Supported PRG/D64/TAP/CRT operations are tested and documented.
+- [ ] Save-state validation and round-trip tests pass.
+- [ ] 1541 features are described according to actual drive-test evidence.
+- [ ] Clean shutdown stops worker/audio/frame leases and releases resources.
+- [ ] User data survives upgrades and is never stored inside the app bundle.
+- [ ] Third-party licenses are included.
+- [ ] No proprietary firmware or software is bundled without documented permission.
+- [ ] Release notes state tested macOS versions, architectures, and compatibility limitations.

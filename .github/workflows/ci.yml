@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [macos-debug, macos-release, macos-asan]
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/test-core.sh ${{ matrix.preset }}
+
+  analysis:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install cppcheck
+      - run: scripts/validate-build-configs.sh
+      - run: scripts/build-core.sh macos-debug
+      - run: cmake --build --preset macos-debug --target format-check analyze cppcheck
+
+  app:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      # The runner is Apple silicon: x86_64 is compiled below but never run.
+      - run: >
+          xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -configuration Debug
+          -destination 'platform=macOS' test
+      - run: >
+          xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -configuration Release
+          -destination 'generic/platform=macOS' build

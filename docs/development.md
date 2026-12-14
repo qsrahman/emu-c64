@@ -1,0 +1,48 @@
+# Development
+
+## Phase 0 decisions (SPECS.md section 31)
+
+| Decision | Choice |
+|---|---|
+| Deployment target | macOS 14.0 |
+| Toolchain | Xcode 27.2, Apple clang 21, Swift 6.4 (language mode 6) |
+| Distribution | Direct, **not sandboxed**, hardened runtime, no entitlements. Signed to run locally; Developer ID and notarization are Phase 10. |
+| Machine profile | PAL, VIC-II 6569, SID 6581 |
+| Renderer pixel format | BGRA8 only |
+| Source manifest | Every `.c` under `Packages/C64Core/Sources/C64Core`, for both builds |
+| Audio (Phase 5) | `AVAudioSourceNode` |
+| Keyboard (Phase 4) | Positional mapping by key code, US ANSI layout first |
+| Emulator worker (Phase 2) | A dedicated `Thread` |
+
+## Adding a C source file
+
+Put it under `Packages/C64Core/Sources/C64Core/<module>/`. Both builds pick it up. Public headers
+go in `include/` and are included from `C64Core.h`; private headers stay in their module and are
+included as `"module/name.h"`. Then run:
+
+```bash
+scripts/validate-build-configs.sh
+```
+
+It asks SwiftPM and CMake what they build, and fails if the C standard, header search path or
+source set differ. `core/version.c` also fails to compile unless the core is built as strict C17.
+
+Swift files need no project edits: `macos/EmuC64` and `macos/EmuC64Tests` are folder references.
+
+## Checks
+
+```bash
+cmake --preset macos-debug
+```
+
+```bash
+cmake --build --preset macos-debug --target format-check analyze cppcheck
+```
+
+`format` rewrites C files in place. The `core_boundary` test rejects Apple headers, filesystem
+access and other languages in the core.
+
+## Tests and your data
+
+The scheme's test action sets `EMU_C64_HOME` to a folder in the build products, because the app
+under test prepares a data directory on launch.

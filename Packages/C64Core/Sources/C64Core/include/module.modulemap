@@ -1,0 +1,4 @@
+module C64Core {
+    umbrella header "C64Core.h"
+    export *
+}
