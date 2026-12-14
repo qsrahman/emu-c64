@@ -9,6 +9,15 @@ final class AppModel {
     let emulator: EmulatorController
     let input: InputController
     private(set) var inputSettings = InputSettings()
+    private(set) var audioSettings = AudioSettings()
+    /// Why there is no sound, if there should be.
+    private(set) var audioProblem: String?
+    /// Voices silenced for listening to the others; not saved.
+    private(set) var mutedVoices: UInt32 = 0
+
+    let audioBuffer: AudioBuffer
+    private let audioOutput: AudioOutput
+    private let playsAudio: Bool
 
     private(set) var dataDirectory: URL?
     private(set) var configuration = Configuration.default
@@ -26,16 +35,22 @@ final class AppModel {
     /// app always opens.
     init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        applicationSupport: URL = .applicationSupportDirectory
+        applicationSupport: URL = .applicationSupportDirectory,
+        playsAudio: Bool = true
     ) {
+        self.playsAudio = playsAudio
         let frames: FrameExchange
+        let samples: AudioBuffer
         do {
             frames = try FrameExchange()
+            samples = try AudioBuffer()
         } catch {
             // A few hundred kilobytes at launch: without them nothing can run.
-            fatalError("could not allocate frame buffers: \(error.localizedDescription)")
+            fatalError("could not allocate frame and audio buffers: \(error.localizedDescription)")
         }
-        emulator = EmulatorController(frames: frames)
+        audioBuffer = samples
+        audioOutput = AudioOutput(buffer: samples)
+        emulator = EmulatorController(frames: frames, audio: samples)
         renderer = DisplayRenderer(frames: frames)
         input = InputController { [emulator] state in emulator.setInput(state) }
         do {
@@ -57,6 +72,12 @@ final class AppModel {
         inputSettings = InputSettings(configuration.input)
         input.apply(inputSettings)
         input.startControllerDiscovery()
+        audioSettings = AudioSettings(configuration.audio)
+        audioOutput.onRateChange = { [weak self] rate in
+            self?.emulator.setSampleRate(rate)
+            self?.audioProblem = self?.audioOutput.problem
+        }
+        applyAudio()
         refreshFirmware()
         showingSetup = dataDirectory != nil && !missingFirmware.isEmpty
     }
@@ -83,6 +104,47 @@ final class AppModel {
         configuration.video = new.configuration
         save { try ConfigurationStore.save(video: new.configuration, to: $0) }
         applySettings()
+    }
+
+    func setAudioSettings(_ new: AudioSettings) {
+        audioSettings = new
+        configuration.audio = new.configuration
+        applyAudio()
+        save { try ConfigurationStore.save(audio: new.configuration, to: $0) }
+    }
+
+    func toggleMute() {
+        var settings = audioSettings
+        settings.muted.toggle()
+        setAudioSettings(settings)
+    }
+
+    func setVoice(_ voice: Int, muted: Bool) {
+        if muted {
+            mutedVoices |= 1 << voice
+        } else {
+            mutedVoices &= ~(1 << voice)
+        }
+        emulator.setVoiceMute(mutedVoices)
+    }
+
+    /// Starts or stops the device, and tells the emulator what to produce.
+    private func applyAudio() {
+        audioOutput.setGain(audioSettings.gain)
+        let wanted = playsAudio && audioSettings.enabled
+        if wanted && audioOutput.sampleRate == 0 {
+            audioOutput.start()
+        } else if !wanted {
+            audioOutput.stop()
+        }
+        audioProblem = audioOutput.problem
+        emulator.setSampleRate(audioOutput.sampleRate)
+    }
+
+    /// Ends playback and the emulator thread before the app goes.
+    func shutdown() {
+        audioOutput.stop()
+        emulator.shutdown()
     }
 
     func setInputSettings(_ new: InputSettings) {

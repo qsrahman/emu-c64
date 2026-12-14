@@ -6,6 +6,7 @@ void run_pla_tests(void);
 void run_machine_tests(void);
 void run_vicii_tests(void);
 void run_cia_tests(void);
+void run_sid_tests(void);
 void run_video_tests(void);
 void run_cpu_opcode_tests(void);
 void run_cpu_behavior_tests(void);

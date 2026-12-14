@@ -3,8 +3,8 @@
 A Commodore 64 emulator for macOS: an ISO C17 core and a SwiftUI frontend. See [SPECS.md](SPECS.md)
 and [PLAN.md](PLAN.md).
 
-**Status: Phase 4 (input).** With your own ROMs the machine boots to BASIC, shows it, and you can type
-and use joysticks. There is **no sound** (Phase 5) and no disk, tape or cartridge support (Phase 7).
+**Status: Phase 5 (sound).** With your own ROMs the machine boots to BASIC, shows it, takes keyboard
+and joystick input and plays SID sound. There is **no disk, tape or cartridge support** yet (Phase 7).
 
 ## Requirements
 
@@ -53,7 +53,8 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 
 ## Known limitations
 
-- No sound or media.
+- No disk, tape, cartridge or PRG loading from the app.
+- The SID is a digital approximation, the 6581 filter especially; see [docs/timing.md](docs/timing.md).
 - The VIC-II and CIAs are not proven cycle-exact; see [docs/timing.md](docs/timing.md).
 - Keyboard and joystick details are in [docs/input.md](docs/input.md).
 - CPU limitations and validation are listed in [docs/cpu-6510.md](docs/cpu-6510.md).

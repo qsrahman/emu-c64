@@ -28,7 +28,7 @@ typedef struct C64Error {
 typedef enum C64VideoStandard { C64_VIDEO_PAL, C64_VIDEO_NTSC } C64VideoStandard;
 typedef enum C64SidModel { C64_SID_6581, C64_SID_8580 } C64SidModel;
 
-/* Which machine to emulate. The SID model is recorded but unused until Phase 5. */
+/* Which machine to emulate. */
 typedef struct C64MachineModel {
     C64VideoStandard video_standard;
     C64SidModel sid_model;

@@ -1,0 +1,356 @@
+#include "audio/sid.h"
+
+#include <math.h>
+#include <string.h>
+
+enum {
+    CTRL_GATE = 0x01,
+    CTRL_SYNC = 0x02,
+    CTRL_RING = 0x04,
+    CTRL_TEST = 0x08,
+    CTRL_TRIANGLE = 0x10,
+    CTRL_SAWTOOTH = 0x20,
+    CTRL_PULSE = 0x40,
+    CTRL_NOISE = 0x80
+};
+
+enum { MODE_LOW = 0x10, MODE_BAND = 0x20, MODE_HIGH = 0x40, MODE_VOICE3_OFF = 0x80 };
+
+#define PHASE_MASK 0xFFFFFFu
+#define NOISE_RESET 0x7FFFF8u
+#define PI 3.14159265358979323846f
+
+/* Cycles between envelope steps for each of the sixteen rates. */
+static const uint16_t rate_periods[16] = { 9,   32,  63,   95,   149,  220,   267,   313,
+                                           392, 977, 1954, 3126, 3907, 11720, 19532, 31251 };
+
+/* The fall from the peak is piecewise exponential: each step takes this many rate periods. */
+static void update_exp_period(C64SidVoice* voice) {
+    switch (voice->level) {
+        case 0xFF:
+            voice->exp_period = 1;
+            break;
+        case 0x5D:
+            voice->exp_period = 2;
+            break;
+        case 0x36:
+            voice->exp_period = 4;
+            break;
+        case 0x1A:
+            voice->exp_period = 8;
+            break;
+        case 0x0E:
+            voice->exp_period = 16;
+            break;
+        case 0x06:
+            voice->exp_period = 30;
+            break;
+        case 0x00:
+            voice->exp_period = 1;
+            voice->hold_zero = true;
+            break;
+        default:
+            break;
+    }
+}
+
+static void envelope_tick(C64SidVoice* voice) {
+    unsigned rate;
+
+    switch (voice->state) {
+        case C64_ENV_ATTACK:
+            rate = voice->attack_decay >> 4;
+            break;
+        case C64_ENV_DECAY_SUSTAIN:
+            rate = voice->attack_decay & 0x0Fu;
+            break;
+        default:
+            rate = voice->sustain_release & 0x0Fu;
+            break;
+    }
+    /* The counter is only compared for equality. Lowering the rate below its current value makes
+     * it run all the way round first: the chip's well-known envelope delay. */
+    voice->rate_count = (uint16_t)((voice->rate_count + 1u) & 0x7FFFu);
+    if (voice->rate_count != rate_periods[rate]) {
+        return;
+    }
+    voice->rate_count = 0;
+    if (voice->state != C64_ENV_ATTACK && ++voice->exp_count < voice->exp_period) {
+        return;
+    }
+    voice->exp_count = 0;
+    if (voice->hold_zero) {
+        return;
+    }
+    if (voice->state == C64_ENV_ATTACK) {
+        if (++voice->level == 0xFF) {
+            voice->state = C64_ENV_DECAY_SUSTAIN;
+        }
+    } else if (voice->state == C64_ENV_RELEASE ||
+               voice->level != (voice->sustain_release >> 4) * 0x11u) {
+        voice->level--;
+    }
+    update_exp_period(voice);
+}
+
+static void oscillator_tick(C64SidVoice* voice) {
+    const uint32_t previous = voice->phase;
+
+    voice->msb_rose = false;
+    if (voice->control & CTRL_TEST) {
+        voice->phase = 0;
+        return;
+    }
+    voice->phase = (previous + voice->frequency) & PHASE_MASK;
+    voice->msb_rose = !(previous & 0x800000u) && (voice->phase & 0x800000u);
+    /* The noise register shifts when accumulator bit 19 rises. */
+    if (!(previous & 0x080000u) && (voice->phase & 0x080000u)) {
+        const uint32_t bit = ((voice->noise >> 22) ^ (voice->noise >> 17)) & 1u;
+        voice->noise = ((voice->noise << 1) | bit) & 0x7FFFFFu;
+    }
+}
+
+/* The voice's 12-bit waveform. source is the voice that syncs and ring-modulates this one. */
+static unsigned waveform(const C64SidVoice* voice, const C64SidVoice* source) {
+    unsigned output = 0xFFF;
+
+    if ((voice->control & (CTRL_TRIANGLE | CTRL_SAWTOOTH | CTRL_PULSE | CTRL_NOISE)) == 0) {
+        return 0x800; /* nothing selected: the middle of the range */
+    }
+    /* Selecting several waveforms roughly ANDs them; the real chip is analog and messier. */
+    if (voice->control & CTRL_TRIANGLE) {
+        /* The top bit folds the ramp back down; ring modulation flips it with the source's. */
+        const uint32_t top =
+            (voice->control & CTRL_RING) ? voice->phase ^ source->phase : voice->phase;
+        const uint32_t folded = (top & 0x800000u) ? ~voice->phase : voice->phase;
+        output &= (folded >> 11) & 0xFFFu;
+    }
+    if (voice->control & CTRL_SAWTOOTH) {
+        output &= voice->phase >> 12;
+    }
+    if (voice->control & CTRL_PULSE) {
+        const bool high =
+            (voice->control & CTRL_TEST) || (voice->phase >> 12) >= voice->pulse_width;
+        output &= high ? 0xFFFu : 0u;
+    }
+    if (voice->control & CTRL_NOISE) {
+        const uint32_t n = voice->noise;
+        const unsigned byte = ((n >> 13) & 0x80u) | ((n >> 12) & 0x40u) | ((n >> 9) & 0x20u) |
+                              ((n >> 7) & 0x10u) | ((n >> 6) & 0x08u) | ((n >> 3) & 0x04u) |
+                              ((n >> 1) & 0x02u) | (n & 0x01u);
+        output &= byte << 4;
+    }
+    return output;
+}
+
+/* The cutoff frequency for the 11-bit register. The 8580 is close to linear. The 6581 barely
+ * moves at the low end and rises steeply in the middle; its real curve differs chip to chip. */
+static float cutoff_hz(const C64Sid* sid) {
+    const float x = (float)sid->cutoff / 2047.0f;
+
+    if (sid->is_8580) {
+        return 30.0f + x * 12000.0f;
+    }
+    return 220.0f + 17000.0f / (1.0f + expf(-9.0f * (x - 0.6f)));
+}
+
+static void update_filter(C64Sid* sid) {
+    const float resonance = (float)(sid->routing >> 4) / 15.0f;
+
+    sid->cutoff_step = 2.0f * sinf(PI * cutoff_hz(sid) / (float)sid->clock_hz);
+    sid->damping = 1.0f / (0.7f + resonance * (sid->is_8580 ? 5.0f : 2.0f));
+}
+
+void c64_sid_init(C64Sid* sid, bool is_8580, uint32_t clock_hz) {
+    memset(sid, 0, sizeof *sid);
+    sid->is_8580 = is_8580;
+    sid->clock_hz = clock_hz;
+    c64_sid_reset(sid);
+}
+
+void c64_sid_reset(C64Sid* sid) {
+    const bool is_8580 = sid->is_8580;
+    const uint32_t clock_hz = sid->clock_hz;
+    const uint32_t sample_rate = sid->sample_rate;
+    const unsigned muted = sid->muted;
+
+    memset(sid, 0, sizeof *sid);
+    sid->is_8580 = is_8580;
+    sid->clock_hz = clock_hz;
+    sid->muted = muted;
+    for (unsigned i = 0; i < 3; i++) {
+        sid->voices[i].noise = NOISE_RESET;
+        sid->voices[i].state = C64_ENV_RELEASE;
+        sid->voices[i].hold_zero = true;
+        sid->voices[i].exp_period = 1;
+    }
+    update_filter(sid);
+    c64_sid_set_sample_rate(sid, sample_rate);
+}
+
+void c64_sid_set_sample_rate(C64Sid* sid, uint32_t sample_rate) {
+    sid->sample_rate = sample_rate;
+    if (sample_rate != 0) {
+        /* Two one-pole stages near the top of hearing limit what folds back when sampling. */
+        const float corner = 0.45f * (float)sample_rate;
+        sid->smoothing = 1.0f - expf(-2.0f * PI * corner / (float)sid->clock_hz);
+    }
+}
+
+/* The three voices mixed through the filter: about -1 to 1 at full volume. */
+static float mix(C64Sid* sid) {
+    /* The 6581's voices sit on a constant offset, which is why writing the volume register is
+     * audible and can play samples. The 8580 has almost none. */
+    const float offset = sid->is_8580 ? 0.02f : 0.35f;
+    float direct = 0.0f;
+    float filtered = 0.0f;
+    float out;
+
+    for (unsigned i = 0; i < 3; i++) {
+        const C64SidVoice* voice = &sid->voices[i];
+        float value = 0.0f;
+
+        if ((sid->muted & (1u << i)) == 0) {
+            const int wave = (int)waveform(voice, &sid->voices[(i + 2) % 3]) - 0x800;
+            value = (float)wave * (float)voice->level / (2048.0f * 255.0f);
+        }
+        value += offset;
+        if (sid->routing & (1u << i)) {
+            filtered += value;
+        } else if (i != 2 || (sid->mode & MODE_VOICE3_OFF) == 0) {
+            direct += value;
+        }
+    }
+
+    /* A state-variable filter, stable at these step sizes. */
+    sid->low += sid->cutoff_step * sid->band;
+    const float high = filtered - sid->low - sid->damping * sid->band;
+    sid->band += sid->cutoff_step * high;
+
+    out = direct;
+    if (sid->mode & MODE_LOW) {
+        out += sid->low;
+    }
+    if (sid->mode & MODE_BAND) {
+        out += sid->band;
+    }
+    if (sid->mode & MODE_HIGH) {
+        out += high;
+    }
+    return out * (float)(sid->mode & 0x0Fu) / (15.0f * 3.0f);
+}
+
+bool c64_sid_tick(C64Sid* sid, int16_t* sample) {
+    for (unsigned i = 0; i < 3; i++) {
+        oscillator_tick(&sid->voices[i]);
+        envelope_tick(&sid->voices[i]);
+    }
+    /* Hard sync happens after every oscillator has moved, so the order does not matter. */
+    for (unsigned i = 0; i < 3; i++) {
+        if ((sid->voices[i].control & CTRL_SYNC) && sid->voices[(i + 2) % 3].msb_rose) {
+            sid->voices[i].phase = 0;
+        }
+    }
+    const float output = mix(sid);
+
+    if (sid->sample_rate == 0) {
+        return false;
+    }
+    sid->smooth1 += sid->smoothing * (output - sid->smooth1);
+    sid->smooth2 += sid->smoothing * (sid->smooth1 - sid->smooth2);
+    sid->sample_phase += sid->sample_rate;
+    if (sid->sample_phase < sid->clock_hz) {
+        return false;
+    }
+    sid->sample_phase -= sid->clock_hz;
+
+    /* A first-order high-pass at a few hertz. */
+    sid->blocker_output = sid->smooth2 - sid->blocker_input + 0.999f * sid->blocker_output;
+    sid->blocker_input = sid->smooth2;
+    float scaled = sid->blocker_output * 24000.0f;
+    if (scaled > 32767.0f) {
+        scaled = 32767.0f;
+    } else if (scaled < -32768.0f) {
+        scaled = -32768.0f;
+    }
+    *sample = (int16_t)scaled;
+    return true;
+}
+
+C64Byte c64_sid_read(const C64Sid* sid, unsigned reg) {
+    switch (reg & 0x1Fu) {
+        case 0x19:
+        case 0x1A:
+            return 0xFF; /* no paddles */
+        case 0x1B:
+            return (C64Byte)(waveform(&sid->voices[2], &sid->voices[1]) >> 4);
+        case 0x1C:
+            return sid->voices[2].level;
+        default:
+            return sid->bus;
+    }
+}
+
+static void write_voice(C64SidVoice* voice, unsigned reg, C64Byte value) {
+    switch (reg) {
+        case 0:
+            voice->frequency = (uint16_t)((voice->frequency & 0xFF00u) | value);
+            break;
+        case 1:
+            voice->frequency = (uint16_t)((voice->frequency & 0x00FFu) | ((unsigned)value << 8));
+            break;
+        case 2:
+            voice->pulse_width = (uint16_t)((voice->pulse_width & 0x0F00u) | value);
+            break;
+        case 3:
+            voice->pulse_width =
+                (uint16_t)((voice->pulse_width & 0x00FFu) | ((value & 0x0Fu) << 8));
+            break;
+        case 4:
+            if ((value & CTRL_GATE) && !(voice->control & CTRL_GATE)) {
+                voice->state = C64_ENV_ATTACK;
+                voice->hold_zero = false;
+            } else if (!(value & CTRL_GATE) && (voice->control & CTRL_GATE)) {
+                voice->state = C64_ENV_RELEASE;
+            }
+            if (value & CTRL_TEST) {
+                voice->noise = NOISE_RESET;
+            }
+            voice->control = value;
+            break;
+        case 5:
+            voice->attack_decay = value;
+            break;
+        default:
+            voice->sustain_release = value;
+            break;
+    }
+}
+
+void c64_sid_write(C64Sid* sid, unsigned reg, C64Byte value) {
+    reg &= 0x1Fu;
+    sid->bus = value;
+    if (reg < 21) {
+        write_voice(&sid->voices[reg / 7], reg % 7, value);
+        return;
+    }
+    switch (reg) {
+        case 0x15:
+            sid->cutoff = (uint16_t)((sid->cutoff & 0x7F8u) | (value & 0x07u));
+            update_filter(sid);
+            break;
+        case 0x16:
+            sid->cutoff = (uint16_t)((sid->cutoff & 0x007u) | ((unsigned)value << 3));
+            update_filter(sid);
+            break;
+        case 0x17:
+            sid->routing = value;
+            update_filter(sid);
+            break;
+        case 0x18:
+            sid->mode = value;
+            break;
+        default:
+            break;
+    }
+}

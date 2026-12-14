@@ -26,6 +26,11 @@ file(GLOB_RECURSE C64_CORE_SOURCES CONFIGURE_DEPENDS ${C64_CORE_DIR}/*.c)
 add_library(c64_core STATIC ${C64_CORE_SOURCES})
 target_include_directories(c64_core PUBLIC ${C64_CORE_DIR}/include PRIVATE ${C64_CORE_DIR})
 c64_target_defaults(c64_core)
+# The SID uses the math library, which is separate on some systems.
+find_library(C64_LIBM m)
+if(C64_LIBM)
+    target_link_libraries(c64_core PUBLIC ${C64_LIBM})
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

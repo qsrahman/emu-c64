@@ -62,11 +62,22 @@ struct Configuration: Codable, Equatable {
         }
     }
 
+    struct Audio: Codable, Equatable {
+        var enabled: Bool?
+        var muted: Bool?
+        var volume: Double?
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case enabled, muted, volume
+        }
+    }
+
     var schemaVersion: Int
     var paths: Paths?
     var machine: Machine?
     var video: Video?
     var input: Input?
+    var audio: Audio?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
@@ -74,6 +85,7 @@ struct Configuration: Codable, Equatable {
         case machine
         case video
         case input
+        case audio
     }
 
     static let `default` = Configuration(
@@ -86,5 +98,6 @@ struct Configuration: Codable, Equatable {
             drive1541ROM: FirmwareRole.drive1541.defaultRelativePath),
         machine: Machine(videoStandard: "PAL", sidModel: "6581"),
         video: DisplaySettings().configuration,
-        input: InputSettings().configuration)
+        input: InputSettings().configuration,
+        audio: AudioSettings().configuration)
 }

@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audio/ring.h"
+#include "audio/sid.h"
 #include "core/bus.h"
 #include "core/error.h"
 #include "cpu/cpu6502.h"
@@ -55,6 +57,8 @@ struct C64Machine {
     C64Ram* ram;
     C64VicII vic;
     C64FrameExchange* frames; /* borrowed; may be NULL */
+    C64Sid sid;
+    C64Audio* audio; /* borrowed; may be NULL */
     C64PlaLines lines;
     bool powered;
     C64Cycle cycles;
@@ -133,7 +137,7 @@ static C64Byte io_peek(const C64Machine* m, C64Word address) {
         return c64_vicii_peek(&m->vic, address);
     }
     if (page < 0x8) {
-        return open; /* SID: not until Phase 5 */
+        return c64_sid_read(&m->sid, address);
     }
     if (page < 0xC) {
         return (C64Byte)((open & 0xF0u) | m->color[address & (COLOR_RAM_SIZE - 1u)]);
@@ -152,7 +156,9 @@ static void io_write(C64Machine* m, C64Word address, C64Byte value) {
 
     if (page < 0x4) {
         c64_vicii_write(&m->vic, address, value);
-    } else if (page >= 0x8 && page < 0xC) {
+    } else if (page < 0x8) {
+        c64_sid_write(&m->sid, address, value);
+    } else if (page < 0xC) {
         m->color[address & (COLOR_RAM_SIZE - 1u)] = value & 0x0Fu;
     } else if (page == 0xC || page == 0xD) {
         c64_cia_write(&m->cia[page - 0xC], address, value);
@@ -277,6 +283,19 @@ void c64_machine_set_frame_exchange(C64Machine* machine, C64FrameExchange* frame
     }
 }
 
+void c64_machine_set_audio(C64Machine* machine, C64Audio* audio, uint32_t sample_rate) {
+    if (machine != NULL) {
+        machine->audio = audio;
+        c64_sid_set_sample_rate(&machine->sid, audio != NULL ? sample_rate : 0);
+    }
+}
+
+void c64_machine_set_voice_mute(C64Machine* machine, unsigned voices) {
+    if (machine != NULL) {
+        machine->sid.muted = voices & 7u;
+    }
+}
+
 void c64_machine_set_palette(C64Machine* machine, C64Palette palette) {
     if (machine == NULL || (unsigned)palette >= C64_PALETTE_COUNT) {
         return;
@@ -312,6 +331,8 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
     c64_vicii_init(&m->vic, model->video_standard == C64_VIDEO_NTSC,
                    &(C64VicMemory){ vic_read, vic_color, m });
     c64_machine_set_palette(m, C64_PALETTE_PEPTO);
+    c64_sid_init(&m->sid, model->sid_model == C64_SID_8580,
+                 profiles[model->video_standard].clock_hz);
     /* The time of day counts mains cycles. */
     for (unsigned i = 0; i < 2; i++) {
         c64_cia_init(&m->cia[i], profiles[model->video_standard].clock_hz /
@@ -417,6 +438,7 @@ void c64_machine_reset(C64Machine* machine) {
     c64_port_reset(machine->port);
     update_banking(machine);
     c64_vicii_reset(&machine->vic);
+    c64_sid_reset(&machine->sid);
     c64_cia_reset(&machine->cia[0]);
     c64_cia_reset(&machine->cia[1]);
     c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, false);
@@ -444,6 +466,10 @@ C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* 
         c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, machine->vic.ba);
         c64_cpu_tick(machine->cpu);
         update_banking(machine); /* the next access sees a changed mapping */
+        int16_t sample;
+        if (c64_sid_tick(&machine->sid, &sample) && machine->audio != NULL) {
+            c64_audio_write(machine->audio, sample);
+        }
         if (machine->vic.frame_done) {
             finish_frame(machine);
         }

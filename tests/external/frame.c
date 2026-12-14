@@ -2,7 +2,7 @@
  * machine-code PRG, and captures what is on screen.
  *
  * usage: c64_frame ROM_DIRECTORY [--prg FILE] [--cycles N] [--ntsc] [--bmp FILE]
- *                  [--expect HASH]
+ *                  [--wav FILE] [--expect HASH]
  *
  * It prints a hash of the bordered picture; with --expect it fails when the hash differs. */
 #include <stdio.h>
@@ -52,6 +52,58 @@ static int run_prg(C64Machine* machine, const char* path) {
     }
     c64_machine_poke(machine, KEY_COUNT, (C64Byte)(sizeof command - 1));
     return 1;
+}
+
+#define SAMPLE_RATE 48000u
+
+static void put16(FILE* file, unsigned value) {
+    const uint8_t bytes[2] = { (uint8_t)value, (uint8_t)(value >> 8) };
+    (void)fwrite(bytes, 1, sizeof bytes, file);
+}
+
+static void put32(FILE* file, uint32_t value);
+
+/* A 16-bit mono WAV of count samples. */
+static int write_wav(const char* path, const int16_t* samples, size_t count) {
+    FILE* file = fopen(path, "wb");
+
+    if (file == NULL) {
+        return 0;
+    }
+    (void)fputs("RIFF", file);
+    put32(file, (uint32_t)(36 + 2 * count));
+    (void)fputs("WAVEfmt ", file);
+    put32(file, 16);
+    put16(file, 1); /* PCM */
+    put16(file, 1); /* mono */
+    put32(file, SAMPLE_RATE);
+    put32(file, 2 * SAMPLE_RATE);
+    put16(file, 2);
+    put16(file, 16);
+    (void)fputs("data", file);
+    put32(file, (uint32_t)(2 * count));
+    for (size_t i = 0; i < count; i++) {
+        put16(file, (unsigned)(uint16_t)samples[i]);
+    }
+    return fclose(file) == 0;
+}
+
+/* Runs cycles in slices, draining the ring so that nothing is dropped. */
+static size_t run_recording(C64Machine* machine, C64Audio* audio, unsigned long cycles,
+                            int16_t* out, size_t capacity) {
+    C64Error error = { 0 };
+    size_t count = 0;
+
+    while (cycles > 0) {
+        const unsigned long slice = cycles < 100000 ? cycles : 100000;
+        (void)c64_machine_run_cycles(machine, slice, &error);
+        cycles -= slice;
+        const size_t ready = c64_audio_available(audio);
+        if (count + ready <= capacity) {
+            count += c64_audio_read(audio, out + count, ready);
+        }
+    }
+    return count;
 }
 
 /* FNV-1a over the bordered picture. */
@@ -107,6 +159,10 @@ int main(int argc, char** argv) {
     const char* prg = NULL;
     const char* bmp = NULL;
     const char* expected = NULL;
+    const char* wav = NULL;
+    static int16_t samples[SAMPLE_RATE * 120];
+    C64Audio* audio = NULL;
+    size_t sample_count = 0;
     unsigned long cycles = 3000000ul;
     C64Machine* machine = NULL;
     C64FrameExchange* frames = NULL;
@@ -122,6 +178,8 @@ int main(int argc, char** argv) {
             prg = argv[++i];
         } else if (value != NULL && strcmp(argv[i], "--bmp") == 0) {
             bmp = argv[++i];
+        } else if (value != NULL && strcmp(argv[i], "--wav") == 0) {
+            wav = argv[++i];
         } else if (value != NULL && strcmp(argv[i], "--expect") == 0) {
             expected = argv[++i];
         } else if (value != NULL && strcmp(argv[i], "--cycles") == 0) {
@@ -137,18 +195,23 @@ int main(int argc, char** argv) {
     }
 
     if (c64_machine_create(&model, &machine, &error) == C64_RESULT_OK &&
-        c64_frames_create(&frames, &error) == C64_RESULT_OK && load_roms(machine, argv[1]) &&
-        c64_machine_power_on(machine, &error) == C64_RESULT_OK) {
+        c64_frames_create(&frames, &error) == C64_RESULT_OK &&
+        c64_audio_create(1u << 16, &audio, &error) == C64_RESULT_OK &&
+        load_roms(machine, argv[1]) && c64_machine_power_on(machine, &error) == C64_RESULT_OK) {
         c64_machine_set_frame_exchange(machine, frames);
         (void)c64_machine_run_cycles(machine, BOOT_CYCLES, &error);
         if (prg == NULL || run_prg(machine, prg)) {
-            (void)c64_machine_run_cycles(machine, cycles, &error);
+            /* Sound is recorded from when the program starts. */
+            c64_machine_set_audio(machine, audio, SAMPLE_RATE);
+            sample_count =
+                run_recording(machine, audio, cycles, samples, sizeof samples / sizeof samples[0]);
             if (c64_frames_acquire(frames, &frame)) {
                 char hash[24];
                 (void)snprintf(hash, sizeof hash, "%016llx", hash_of(&frame));
                 (void)printf("frame %ux%u hash %s\n", frame.bordered.width, frame.bordered.height,
                              hash);
                 status = (bmp == NULL || write_bmp(bmp, &frame)) &&
+                                 (wav == NULL || write_wav(wav, samples, sample_count)) &&
                                  (expected == NULL || strcmp(expected, hash) == 0)
                              ? EXIT_SUCCESS
                              : EXIT_FAILURE;
@@ -160,5 +223,6 @@ int main(int argc, char** argv) {
     }
     c64_machine_destroy(machine);
     c64_frames_destroy(frames);
+    c64_audio_destroy(audio);
     return status;
 }

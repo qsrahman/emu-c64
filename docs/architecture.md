@@ -1,6 +1,6 @@
 # Architecture
 
-[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 4.
+[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 5.
 
 ```text
 EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePaths, FirmwareInspector
@@ -27,6 +27,9 @@ EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePath
 - `InputController` combines the Mac keyboard, the on-screen keyboard and controllers into one
   `InputState` and posts it to the worker on change. AppKit and GameController types stop there;
   the core sees C64 keys and joystick switches.
+- Sound passes through a `C64Audio` ring: the worker's machine writes, the `AVAudioSourceNode`
+  render block reads. The block only copies and converts, through memory allocated once. The ring
+  outlives any machine. If the engine cannot start, emulation runs silently.
 
 ## Core
 
@@ -35,7 +38,8 @@ VIC-II ──▶ bank (CIA 2) ──▶ PLA view ──▶ RAM or character ROM,
    │ BA, IRQ
    ▼
 CPU ──▶ 6510 port ──▶ PLA decode ──▶ RAM, BASIC, KERNAL, character ROM, or I/O
-                                      I/O: VIC-II, color RAM, CIA 1 and 2
+                                      I/O: VIC-II, SID, color RAM, CIA 1 and 2
+SID ── samples ─▶ C64Audio ring ─▶ host
 CIA 1 ◀─ keyboard matrix, joysticks ── IRQ ─▶ CPU
 CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 ```
@@ -48,6 +52,7 @@ CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 | `memory/` | RAM |
 | `hardware/` | PLA address decoding |
 | `io/` | CIA 6526 |
+| `audio/` | SID and the sample ring |
 | `video/` | VIC-II and frame exchange |
 | `machine/` | The machine: wiring, firmware, profiles |
 

@@ -14,7 +14,8 @@ add_executable(c64_core_tests
     unit/test_machine.c
     unit/test_vicii.c
     unit/test_video.c
-    unit/test_cia.c)
+    unit/test_cia.c
+    unit/test_sid.c)
 target_link_libraries(c64_core_tests PRIVATE c64_core c64_unity)
 # The tests reach past the public API into the component headers.
 target_include_directories(c64_core_tests PRIVATE ${C64_CORE_DIR})
@@ -81,3 +82,10 @@ target_link_libraries(c64_frames_stress PRIVATE c64_core Threads::Threads)
 target_include_directories(c64_frames_stress PRIVATE ${C64_CORE_DIR})
 c64_target_defaults(c64_frames_stress)
 add_test(NAME frames_stress COMMAND c64_frames_stress)
+
+# The audio sample ring under two threads.
+add_executable(c64_audio_stress external/audio_stress.c)
+target_link_libraries(c64_audio_stress PRIVATE c64_core Threads::Threads)
+target_include_directories(c64_audio_stress PRIVATE ${C64_CORE_DIR})
+c64_target_defaults(c64_audio_stress)
+add_test(NAME audio_stress COMMAND c64_audio_stress)

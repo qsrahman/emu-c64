@@ -141,6 +141,33 @@ typedef enum C64Key {
 #define C64_JOY_RIGHT 0x08u
 #define C64_JOY_FIRE 0x10u
 
+/* ---- audio samples ----
+ *
+ * The SID's output passes to the host through a C64Audio: a preallocated ring of signed 16-bit
+ * mono samples with one producer (the machine's owner) and one consumer (the audio callback).
+ * Neither blocks or allocates. Like the frame exchange it can outlive the machine. */
+
+typedef struct C64Audio C64Audio;
+
+typedef struct C64AudioStats {
+    uint64_t underruns; /* reads that had to be padded with silence */
+    uint64_t overruns;  /* samples dropped because the ring was full */
+} C64AudioStats;
+
+/* capacity is in samples and must be a power of two. */
+C64Result c64_audio_create(size_t capacity, C64Audio** out, C64Error* error);
+void c64_audio_destroy(C64Audio* audio); /* neither side may be using it; NULL is allowed */
+/* Consumer. Fills all count samples, with silence where there are none, and returns how many were
+ * real. Safe on a real-time thread. */
+size_t c64_audio_read(C64Audio* audio, int16_t* destination, size_t count);
+/* Producer: everything written so far is skipped by the next read. */
+void c64_audio_flush(C64Audio* audio);
+/* Producer: a cushion, so playback does not start on the edge of running dry. */
+void c64_audio_write_silence(C64Audio* audio, size_t count);
+/* Samples waiting to be read. Either side. */
+size_t c64_audio_available(const C64Audio* audio);
+C64AudioStats c64_audio_stats(const C64Audio* audio);
+
 /* ---- machine ----
  *
  * A machine is not thread-safe: give it one owner, which makes every call. Nothing here touches
@@ -200,6 +227,12 @@ size_t c64_machine_type_text(C64Machine* machine, const uint8_t* petscii, size_t
 /* Publishes each completed frame to frames, which is borrowed and must outlive the machine or be
  * replaced first. NULL stops publishing. */
 void c64_machine_set_frame_exchange(C64Machine* machine, C64FrameExchange* frames);
+/* Writes the SID's output to audio at sample_rate samples per emulated second. audio is borrowed
+ * and must outlive the machine or be replaced first; NULL or a rate of 0 stops output. The rate may
+ * be changed at any time, for instance slightly, to track the audio device's clock. */
+void c64_machine_set_audio(C64Machine* machine, C64Audio* audio, uint32_t sample_rate);
+/* Silences voices (bits 0 to 2) in what is heard. Programs cannot tell. */
+void c64_machine_set_voice_mute(C64Machine* machine, unsigned voices);
 /* Which colors the sixteen C64 colors are drawn with. Emulation is unaffected. */
 void c64_machine_set_palette(C64Machine* machine, C64Palette palette);
 

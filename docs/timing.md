@@ -47,7 +47,29 @@ timer test programs (Lorenz) have not been run.
 
 ## SID
 
-Reads return open bus and writes are ignored until Phase 5.
+`audio/sid.c`, clocked once per CPU cycle. It was written from published descriptions of the chip,
+not from another emulator, and is an approximation.
+
+Modelled: the three oscillators with triangle, sawtooth, pulse and noise, sync and ring modulation,
+the test bit, the envelopes with their exponential fall and the rate-counter delay bug, the
+low/band/high-pass filter with resonance and routing, voice 3 off, volume (audible as samples on the
+6581), and reading voice 3's oscillator and envelope.
+
+Approximate or missing:
+
+- **Filter:** a digital state-variable filter. The 6581 cutoff curve is a smooth stand-in; real chips
+  differ from each other and distort.
+- **Combined waveforms** are the AND of the selected ones.
+- **Noise** does not decay or lock up as the real register can.
+- **Waveform 0** outputs the midpoint instead of holding the last value and fading.
+- No external input or paddles.
+
+### Sample generation
+
+Samples come from emulated time: one every `clock / rate` cycles, after two low-pass stages and a
+high-pass that removes the constant offset. The same machine and writes give the same samples. The
+app nudges the rate by up to 0.5% to keep about 50 ms buffered against the audio device's clock.
+Warp, pause and power off produce nothing.
 
 ## Power on
 

@@ -12,6 +12,7 @@ int main(void) {
     run_machine_tests();
     run_vicii_tests();
     run_cia_tests();
+    run_sid_tests();
     run_video_tests();
     run_cpu_opcode_tests();
     run_cpu_behavior_tests();

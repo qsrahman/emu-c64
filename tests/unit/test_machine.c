@@ -239,6 +239,40 @@ static void test_interrupt_wiring(void) {
     }
 }
 
+/* A program on the machine makes a sound and the samples arrive. */
+static void test_sid_is_wired_to_the_bus_and_the_ring(void) {
+    static const struct {
+        C64Word address;
+        C64Byte value;
+    } writes[] = { { 0xD400, 0x45 }, { 0xD401, 0x1D }, { 0xD405, 0x00 }, { 0xD406, 0xF0 },
+                   { 0xD418, 0x0F }, { 0xD404, 0x21 }, { 0xD40F, 0x40 }, { 0xD412, 0x21 } };
+    C64Audio* audio = NULL;
+    int16_t samples[512];
+    bool heard = false;
+
+    start(C64_VIDEO_PAL);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_audio_create(4096, &audio, &error));
+    c64_machine_set_audio(machine, audio, 48000);
+    power_on();
+    for (size_t i = 0; i < sizeof writes / sizeof writes[0]; i++) {
+        c64_machine_poke(machine, writes[i].address, writes[i].value);
+    }
+    run(985248 / 100); /* 10 ms */
+    TEST_ASSERT_UINT_WITHIN(1, 480, c64_audio_available(audio));
+    (void)c64_audio_read(audio, samples, 479);
+    for (int i = 0; i < 479; i++) {
+        heard = heard || samples[i] > 1000 || samples[i] < -1000;
+    }
+    TEST_ASSERT_TRUE(heard);
+    TEST_ASSERT_NOT_EQUAL(0, c64_machine_peek(machine, 0xD41B)); /* voice 3 is moving */
+
+    c64_machine_set_audio(machine, NULL, 0);
+    c64_audio_flush(audio);
+    run(985248 / 100);
+    TEST_ASSERT_EQUAL_size_t(0, c64_audio_available(audio));
+    c64_audio_destroy(audio);
+}
+
 static void test_serial_bus_lines_read_back(void) {
     start(C64_VIDEO_PAL);
     power_on();
@@ -306,6 +340,7 @@ void run_machine_tests(void) {
     RUN_TEST(test_keyboard_matrix);
     RUN_TEST(test_joysticks_share_the_lines);
     RUN_TEST(test_interrupt_wiring);
+    RUN_TEST(test_sid_is_wired_to_the_bus_and_the_ring);
     RUN_TEST(test_serial_bus_lines_read_back);
     RUN_TEST(test_typed_text_goes_to_the_kernal_buffer);
     RUN_TEST(test_reset_keeps_memory_and_power_off_clears_it);

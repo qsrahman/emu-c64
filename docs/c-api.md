@@ -34,6 +34,20 @@ These three are safe from any thread and allocate nothing.
 
 A soft reset keeps held keys and switches; power on releases them.
 
+## Sound
+
+| Function | Notes |
+|---|---|
+| `c64_machine_set_audio` | Ring and sample rate; borrowed. NULL or 0 stops output |
+| `c64_machine_set_voice_mute` | Silences voices in the output only |
+| `c64_audio_create` / `_destroy` | Capacity a power of two; destroy when both sides are done |
+| `c64_audio_read` | Consumer. Real-time safe; pads with silence and counts an underrun |
+| `c64_audio_flush` / `_write_silence` | Producer: drop stale samples, add a cushion |
+| `c64_audio_available` / `_stats` | Either side |
+
+One producer and one consumer. The write and read counts are published with release and read with
+acquire ordering. A full ring drops new samples and counts an overrun.
+
 ## Video frames
 
 | Function | Notes |
@@ -56,7 +70,7 @@ and `C64MachineModel`.
 
 ## Internal components
 
-The CPU, processor port, RAM, PLA, VIC-II, CIA, `video/frames.h` and `machine/machine.h` headers are private to the core and
+The CPU, processor port, RAM, PLA, VIC-II, CIA, SID, `audio/ring.h`, `video/frames.h` and `machine/machine.h` headers are private to the core and
 its tests. Their rules:
 
 - Each `create` returns an object the caller frees with the matching `destroy`; NULL is allowed.

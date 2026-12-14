@@ -11,7 +11,7 @@ struct EmuC64App: App {
                     NotificationCenter.default.publisher(
                         for: NSApplication.willTerminateNotification)
                 ) { _ in
-                    model.emulator.shutdown()
+                    model.shutdown()
                 }
         }
         .commands {

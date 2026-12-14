@@ -34,6 +34,7 @@ final class Machine {
     private let handle: OpaquePointer
     /// Held so that it outlives the C machine that writes into it.
     private let frames: FrameExchange
+    private var audio: AudioBuffer?
 
     init(model: MachineModel, frames: FrameExchange) throws {
         self.frames = frames
@@ -77,6 +78,16 @@ final class Machine {
     func powerOn() throws {
         var error = C64Error()
         guard c64_machine_power_on(handle, &error) == C64_RESULT_OK else { throw CoreError(error) }
+    }
+
+    /// Holds the buffer so that it outlives the C machine that writes into it. nil stops output.
+    func setAudio(_ buffer: AudioBuffer?, sampleRate: UInt32) {
+        audio = buffer
+        c64_machine_set_audio(handle, buffer?.handle, buffer == nil ? 0 : sampleRate)
+    }
+
+    func setVoiceMute(_ voices: UInt32) {
+        c64_machine_set_voice_mute(handle, voices)
     }
 
     func setPalette(_ palette: PaletteChoice) {

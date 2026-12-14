@@ -26,6 +26,9 @@ enum MachineCommand: Sendable {
     case setInput(InputState)
     /// PETSCII to type, a keyboard buffer at a time.
     case type([UInt8])
+    /// The audio device's sample rate; 0 when nothing is playing.
+    case setSampleRate(UInt32)
+    case setVoiceMute(UInt32)
 }
 
 /// The thread that owns the machine. Everything that touches it happens there; other threads only
@@ -49,6 +52,7 @@ final class EmulatorWorker: @unchecked Sendable {
     private let finished = DispatchSemaphore(value: 0)
     private let onStatus: @Sendable (MachineStatus) -> Void
     private let frames: FrameExchange
+    private let audio: AudioBuffer
     private var queue: [Request] = []
     private var stopping = false
 
@@ -59,6 +63,8 @@ final class EmulatorWorker: @unchecked Sendable {
     private var palette = PaletteChoice.pepto
     private var input = InputState()
     private var keys = KeyPacer()
+    private var sampleRate: UInt32 = 0
+    private var voiceMute: UInt32 = 0
     private var typing: ArraySlice<UInt8> = []
     private var pacing = PacingAccumulator()
     private var lastTick = ContinuousClock.now
@@ -66,8 +72,12 @@ final class EmulatorWorker: @unchecked Sendable {
     private var cyclesAtLastStatus: UInt64 = 0
     private var catchUps = 0
 
-    init(frames: FrameExchange, onStatus: @escaping @Sendable (MachineStatus) -> Void) {
+    init(
+        frames: FrameExchange, audio: AudioBuffer,
+        onStatus: @escaping @Sendable (MachineStatus) -> Void
+    ) {
         self.frames = frames
+        self.audio = audio
         self.onStatus = onStatus
         let thread = Thread { [self] in run() }
         thread.name = "emulator"
@@ -149,6 +159,7 @@ final class EmulatorWorker: @unchecked Sendable {
         case .powerOn(let model, let images):
             let new = try Machine(model: model, frames: frames)
             new.setPalette(palette)
+            new.setVoiceMute(voiceMute)
             for image in images {
                 try new.load(image)
             }
@@ -160,22 +171,34 @@ final class EmulatorWorker: @unchecked Sendable {
             machine = new
             paused = false
             catchUps = 0
+            warp = false
             cyclesAtLastStatus = 0
+            restartSound()
             restartClock()
         case .powerOff:
             typing = []
             machine = nil
+            audio.restart(cushion: 0)
             paused = false
             cyclesAtLastStatus = 0
         case .reset:
             typing = []
             machine?.reset()
+            restartSound()
         case .setPaused(let value):
             paused = value && machine != nil
+            restartSound()
             restartClock()
         case .setWarp(let value):
             warp = value
+            restartSound()
             restartClock()
+        case .setSampleRate(let value):
+            sampleRate = value
+            restartSound()
+        case .setVoiceMute(let value):
+            voiceMute = value
+            machine?.setVoiceMute(value)
         case .setInput(let value):
             input = value
             // Joysticks act at once; keys are paced.
@@ -189,6 +212,15 @@ final class EmulatorWorker: @unchecked Sendable {
             palette = value
             machine?.setPalette(value)
         }
+    }
+
+    /// Drops samples that are now stale and connects the SID, unless there is nothing to hear:
+    /// no device, paused, or running faster than real time.
+    private func restartSound() {
+        guard let machine else { return }
+        let audible = sampleRate > 0 && !paused && !warp
+        machine.setAudio(audible ? audio : nil, sampleRate: sampleRate)
+        audio.restart(cushion: audible ? AudioPacing.targetFill(sampleRate: sampleRate) : 0)
     }
 
     private func restartClock() {
@@ -209,6 +241,11 @@ final class EmulatorWorker: @unchecked Sendable {
             }
         }
         lastTick = now
+        if sampleRate > 0 && !warp {
+            machine.setAudio(
+                audio,
+                sampleRate: AudioPacing.correctedRate(sampleRate: sampleRate, fill: audio.available))
+        }
         if !keys.isIdle, let next = keys.next(at: machine.snapshot.cycles) {
             machine.setKeys(next)
         }

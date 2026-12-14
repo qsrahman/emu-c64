@@ -68,7 +68,7 @@ cmake --preset macos-debug -DC64_ROM_DIR="$HOME/Library/Application Support/emu-
 ```
 
 It prints a hash of the bordered picture; `--expect HASH` makes it fail on a difference, and
-`--ntsc` selects the other machine. Screens captured from real ROMs are not committed. The committed
+`--ntsc` selects the other machine. `--wav FILE` records the sound from when the program starts. Screens captured from real ROMs are not committed. The committed
 regression fixture is `test_composed_frame_is_unchanged`, which uses synthetic ROMs.
 
 ## External CPU suites

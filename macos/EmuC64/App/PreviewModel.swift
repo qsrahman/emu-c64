@@ -7,7 +7,8 @@
         static func preview() -> AppModel {
             let model = AppModel(
                 environment: [:],
-                applicationSupport: URL.temporaryDirectory.appending(path: "emu-c64-previews"))
+                applicationSupport: URL.temporaryDirectory.appending(path: "emu-c64-previews"),
+                playsAudio: false)
             model.showingSetup = false
             return model
         }

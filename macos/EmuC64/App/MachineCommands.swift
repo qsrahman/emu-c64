@@ -31,6 +31,11 @@ struct MachineCommands: View {
             isOn: Binding(get: { status.warp }, set: { _ in Task { await model.toggleWarp() } })
         )
         .keyboardShortcut("w", modifiers: [.command, .control])
+        Toggle(
+            "Mute",
+            isOn: Binding(get: { model.audioSettings.muted }, set: { _ in model.toggleMute() })
+        )
+        .keyboardShortcut("m", modifiers: [.command, .control])
         Divider()
         Button("Type Clipboard Text") {
             if let text = NSPasteboard.general.string(forType: .string) {

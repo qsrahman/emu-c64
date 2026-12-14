@@ -10,6 +10,8 @@ struct SettingsView: View {
                 .tabItem { Label("Machine", systemImage: "cpu") }
             VideoSettingsView(model: model)
                 .tabItem { Label("Video", systemImage: "display") }
+            AudioSettingsView(model: model)
+                .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
             InputSettingsView(model: model)
                 .tabItem { Label("Input", systemImage: "gamecontroller") }
             FirmwareManagerView(model: model)
@@ -35,7 +37,7 @@ private struct MachineSettingsView: View {
                 Text("6581").tag(false)
                 Text("8580").tag(true)
             }
-            Text("These apply at the next power on. There is no sound until Phase 5.")
+            Text("These apply at the next power on.")
                 .foregroundStyle(.secondary)
             Button("Power Cycle Now") {
                 Task { await model.powerCycle() }
@@ -83,6 +85,43 @@ private struct VideoSettingsView: View {
                 var settings = model.settings
                 settings[keyPath: path] = value
                 model.setSettings(settings)
+            })
+    }
+}
+
+private struct AudioSettingsView: View {
+    let model: AppModel
+
+    var body: some View {
+        Form {
+            Toggle("Sound", isOn: binding(\.enabled))
+            Toggle("Mute", isOn: binding(\.muted))
+            Slider(value: binding(\.volume), in: 0...1) {
+                Text("Volume")
+            }
+            if let problem = model.audioProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+            }
+            Section("Listen to voices") {
+                ForEach(0..<3, id: \.self) { voice in
+                    Toggle(
+                        "Voice \(voice + 1)",
+                        isOn: Binding(
+                            get: { model.mutedVoices & (1 << voice) == 0 },
+                            set: { model.setVoice(voice, muted: !$0) }))
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func binding<Value>(_ path: WritableKeyPath<AudioSettings, Value>) -> Binding<Value> {
+        Binding(
+            get: { model.audioSettings[keyPath: path] },
+            set: { value in
+                var settings = model.audioSettings
+                settings[keyPath: path] = value
+                model.setAudioSettings(settings)
             })
     }
 }
@@ -139,6 +178,9 @@ private struct DiagnosticsView: View {
             LabeledContent("Program counter", value: String(format: "$%04X", status.pc))
             LabeledContent("Cycles", value: status.cycles.formatted())
             LabeledContent("Times fell behind", value: status.catchUps.formatted())
+            LabeledContent("Audio underruns", value: model.audioBuffer.stats.underruns.formatted())
+            LabeledContent("Audio overruns", value: model.audioBuffer.stats.overruns.formatted())
+            LabeledContent("Audio samples waiting", value: model.audioBuffer.available.formatted())
         }
         .formStyle(.grouped)
         .textSelection(.enabled)

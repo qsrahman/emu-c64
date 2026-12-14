@@ -219,4 +219,19 @@ final class KeyPacerTests: XCTestCase {
         pacer.restart()  // the cycle count starts again
         XCTAssertEqual(pacer.next(at: 0), [.a])
     }
+
+    func testAFastBurstOfTypingLosesNothing() {
+        var pacer = KeyPacer()
+        for _ in 0..<200 {
+            pacer.push([.a])
+            pacer.push([])
+        }
+        var presses = 0
+        var cycles: UInt64 = 0
+        while !pacer.isIdle {
+            if pacer.next(at: cycles) == [.a] { presses += 1 }
+            cycles += KeyPacer.holdCycles
+        }
+        XCTAssertEqual(presses, 200)
+    }
 }

@@ -4,8 +4,9 @@
 struct KeyPacer {
     /// Cycles each state is held: a little over the KERNAL's scan interval of about 16,400.
     static let holdCycles: UInt64 = 20_000
-    /// More waiting states than any typist produces; beyond it only the newest is kept.
-    private static let limit = 64
+    /// About 500 characters typed faster than they can be delivered, far beyond any typist. Past it
+    /// only the newest state is kept, so that a runaway source cannot grow the queue for ever.
+    private static let limit = 1024
 
     private var waiting: [Set<C64KeyID>] = []
     private var latest: Set<C64KeyID> = []

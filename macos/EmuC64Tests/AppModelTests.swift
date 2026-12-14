@@ -7,7 +7,7 @@ final class AppModelTests: TemporaryDirectoryTestCase {
     private var data: URL { temporary.appending(path: "emu-c64") }
 
     private func makeModel() -> AppModel {
-        AppModel(environment: [:], applicationSupport: temporary)
+        AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
     }
 
     private func writeROMs(under root: URL) throws {

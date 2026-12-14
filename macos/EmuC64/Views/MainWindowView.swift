@@ -40,6 +40,9 @@ struct MainWindowView: View {
 
     private var problems: [String] {
         var problems = model.diagnostics
+        if let audio = model.audioProblem {
+            problems.append(audio)
+        }
         if let error = model.actionError {
             problems.append(error)
         } else if !model.missingFirmware.isEmpty {

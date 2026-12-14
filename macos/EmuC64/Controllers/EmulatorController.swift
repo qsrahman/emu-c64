@@ -10,8 +10,8 @@ final class EmulatorController {
 
     @ObservationIgnored private var worker: EmulatorWorker!
 
-    init(frames: FrameExchange) {
-        worker = EmulatorWorker(frames: frames) { [weak self] status in
+    init(frames: FrameExchange, audio: AudioBuffer) {
+        worker = EmulatorWorker(frames: frames, audio: audio) { [weak self] status in
             // The main queue keeps the order the worker published in.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.status = status }
@@ -49,6 +49,14 @@ final class EmulatorController {
 
     func type(_ petscii: [UInt8]) {
         worker.post(.type(petscii))
+    }
+
+    func setSampleRate(_ rate: UInt32) {
+        worker.post(.setSampleRate(rate))
+    }
+
+    func setVoiceMute(_ voices: UInt32) {
+        worker.post(.setVoiceMute(voices))
     }
 
     func shutdown() {
