@@ -183,6 +183,49 @@ static void test_nmi_hijacks_brk(void) {
     TEST_ASSERT_EQUAL_HEX8(0x30, peek_ram(0x01FB)); /* B still set */
 }
 
+/* Reset, BRK, IRQ and NMI do not poll, so an NMI arriving after the vector is chosen waits for
+ * the first instruction of the handler. */
+static void expect_one_handler_instruction_before_nmi(C64Word handler) {
+    TEST_ASSERT_EQUAL_UINT(2, step());
+    TEST_ASSERT_EQUAL_HEX16(handler + 1, regs().pc);
+    TEST_ASSERT_EQUAL_UINT(7, step());
+    TEST_ASSERT_EQUAL_HEX16(0x0500, regs().pc);
+}
+
+static void test_nmi_late_in_a_sequence_waits_one_instruction(void) {
+    for (int cycle = 5; cycle <= 7; cycle++) {
+        interrupt_setup(0x20);
+        poke(PROGRAM, 0x00); /* BRK */
+        for (int i = 1; i <= 7; i++) {
+            if (i == cycle) {
+                c64_cpu_set_nmi(cpu, true);
+            }
+            c64_cpu_tick(cpu);
+        }
+        expect_one_handler_instruction_before_nmi(0x0400);
+
+        interrupt_setup(0x20);
+        c64_cpu_set_irq(cpu, true);
+        (void)step(); /* the NOP that polls the IRQ */
+        for (int i = 1; i <= 7; i++) {
+            if (i == cycle) {
+                c64_cpu_set_nmi(cpu, true);
+            }
+            c64_cpu_tick(cpu);
+        }
+        expect_one_handler_instruction_before_nmi(0x0400);
+    }
+
+    interrupt_setup(0x20);
+    poke(0xFFFC, 0x00);
+    poke(0xFFFD, 0x04);
+    c64_cpu_reset(cpu);
+    c64_cpu_tick(cpu);
+    c64_cpu_set_nmi(cpu, true);
+    (void)step(); /* the rest of reset */
+    expect_one_handler_instruction_before_nmi(0x0400);
+}
+
 static void test_taken_branch_delays_a_late_irq(void) {
     interrupt_setup(0x20);
     poke(PROGRAM, 0xD0); /* BNE +0, taken */
@@ -459,6 +502,7 @@ void run_cpu_behavior_tests(void) {
     RUN_TEST(test_nmi_is_edge_triggered_and_ignores_i);
     RUN_TEST(test_nmi_wins_over_irq);
     RUN_TEST(test_nmi_hijacks_brk);
+    RUN_TEST(test_nmi_late_in_a_sequence_waits_one_instruction);
     RUN_TEST(test_taken_branch_delays_a_late_irq);
     RUN_TEST(test_dummy_accesses);
     RUN_TEST(test_cycle_counter_and_boundaries);

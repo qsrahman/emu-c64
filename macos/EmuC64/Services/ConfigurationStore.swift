@@ -15,7 +15,9 @@ enum ConfigurationStore {
     static func load(from dataDirectory: URL, fileManager: FileManager = .default) -> Loaded {
         let url = dataDirectory.appending(path: "config.json")
         do {
-            guard fileManager.fileExists(atPath: url.path) else {
+            // attributesOfItem does not follow a symlink, so a link whose target is missing
+            // still counts as present and is never replaced.
+            guard (try? fileManager.attributesOfItem(atPath: url.path)) != nil else {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
                 try encoder.encode(Configuration.default).write(to: url, options: .atomic)
@@ -31,14 +33,30 @@ enum ConfigurationStore {
                     diagnostic: "config.json: unsupported schema_version \(version); "
                         + "using defaults")
             }
+            let configuration = try decoder.decode(Configuration.self, from: data)
             return Loaded(
-                configuration: try decoder.decode(Configuration.self, from: data),
-                diagnostic: nil)
+                configuration: configuration,
+                diagnostic: tildeDiagnostic(configuration.paths))
         } catch {
             return Loaded(
                 configuration: .default,
                 diagnostic: "config.json could not be used (\(error.localizedDescription)); "
                     + "using defaults")
         }
+    }
+
+    /// Paths are used as written. A leading `~` would silently name a folder called "~".
+    private static func tildeDiagnostic(_ paths: Configuration.Paths?) -> String? {
+        guard let paths else { return nil }
+        let values: [(Configuration.Paths.CodingKeys, String?)] = [
+            (.romDirectory, paths.romDirectory), (.basicROM, paths.basicROM),
+            (.kernalROM, paths.kernalROM), (.chargenROM, paths.chargenROM),
+            (.drive1541ROM, paths.drive1541ROM),
+        ]
+        let keys = values.filter { $0.1?.hasPrefix("~") == true }.map(\.0.rawValue)
+        return keys.isEmpty
+            ? nil
+            : "config.json: \"~\" is not expanded in \(keys.joined(separator: ", ")); "
+                + "use an absolute path"
     }
 }

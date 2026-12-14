@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct EmulatorDisplayContainer: View {
-    @State private var renderer = DisplayRenderer()
+    let renderer: DisplayRenderer?
 
     var body: some View {
         ZStack {

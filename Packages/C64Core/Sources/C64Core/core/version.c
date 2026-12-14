@@ -13,7 +13,7 @@ uint32_t c64_core_api_version(void) {
 }
 
 const char* c64_core_version_string(void) {
-    return "0.1.0";
+    return C64_CORE_VERSION;
 }
 
 long c64_core_c_standard(void) {

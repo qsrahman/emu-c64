@@ -17,7 +17,7 @@ if(NOT SOURCE)
     set(SOURCE ${OUTPUT}/6502_interrupt_test.a65)
     file(DOWNLOAD
         https://raw.githubusercontent.com/Klaus2m5/6502_65C02_functional_tests/7954e2dbb49c469ea286070bf46cdd71aeb29e4b/6502_interrupt_test.a65
-        ${SOURCE} EXPECTED_HASH SHA256=${sha256} STATUS status)
+        ${SOURCE} EXPECTED_HASH SHA256=${sha256} TLS_VERIFY ON STATUS status)
     list(GET status 0 code)
     if(NOT code EQUAL 0)
         message(FATAL_ERROR "download failed: ${status}")

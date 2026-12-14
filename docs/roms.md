@@ -9,6 +9,7 @@ your own images, and use only ones you are legally entitled to use.
 ([development.md](development.md)), so this is the real path, not a container.
 
 `EMU_C64_HOME` replaces it when it is a non-empty absolute path that can be created and written.
+`roms/` alone may be read-only, to protect your firmware.
 Otherwise the app shows why it was ignored and uses the default. `~` is not expanded. An app
 opened from Finder does not see variables set in your shell.
 
@@ -44,7 +45,9 @@ In `config.json`:
 - An empty or missing value means the default.
 - A relative `rom_directory` is under the data directory; a relative ROM file is under the ROM
   root. Absolute paths are used as written. Nothing is resolved against the working directory.
-- A file that cannot be parsed, or has another `schema_version`, is reported and left as it is.
+- `~` is not expanded. A path starting with it is reported.
+- A file that cannot be read or parsed, or has another `schema_version`, is reported and left as
+  it is. That includes a symlink whose target is missing.
 
 ## Not implemented yet
 

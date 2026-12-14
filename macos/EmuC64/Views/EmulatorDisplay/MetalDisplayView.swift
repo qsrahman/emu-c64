@@ -10,7 +10,7 @@ struct MetalDisplayView: NSViewRepresentable {
         view.colorPixelFormat = DisplayRenderer.pixelFormat
         view.isPaused = true
         view.enableSetNeedsDisplay = true
-        view.delegate = renderer  // weak; the parent view owns the renderer
+        view.delegate = renderer  // weak; AppModel owns the renderer
         return view
     }
 

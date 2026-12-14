@@ -10,7 +10,7 @@ static void test_library_matches_header_api_version(void) {
 }
 
 static void test_version_string(void) {
-    TEST_ASSERT_EQUAL_STRING("0.1.0", c64_core_version_string());
+    TEST_ASSERT_EQUAL_STRING(C64_CORE_VERSION, c64_core_version_string());
 }
 
 static void test_core_was_built_as_c17(void) {

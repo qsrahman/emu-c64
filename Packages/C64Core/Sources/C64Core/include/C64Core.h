@@ -11,6 +11,10 @@
 /* Bumped on every incompatible change to this header. */
 #define C64_CORE_API_VERSION 1u
 
+/* The project's version. CMake reads it from here; scripts/validate-build-configs.sh checks that
+ * the app's MARKETING_VERSION matches. */
+#define C64_CORE_VERSION "0.1.0"
+
 /* The API version the library was built with. Safe to call from any thread. */
 uint32_t c64_core_api_version(void);
 

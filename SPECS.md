@@ -1024,6 +1024,7 @@ emu-c64/
 │               │   ├── C64Core.h
 │               │   └── module.modulemap
 │               ├── core/
+│               ├── machine/
 │               ├── cpu/
 │               ├── memory/
 │               ├── video/
@@ -1086,7 +1087,8 @@ emu-c64/
 
 **C core modules**
 
-- `core/`: machine lifecycle, clock, scheduler, machine profiles, shared types.
+- `core/`: shared types, the bus interface and error helpers that every component may include.
+- `machine/`: machine lifecycle, clock, scheduler and machine profiles; wires the components together.
 - `cpu/`: 6510 execution, addressing, disassembly, trace.
 - `memory/`: RAM, color RAM, ROM banks, CPU/VIC memory views.
 - `video/`: VIC-II registers, raster pipeline, frame generation, frame exchange.

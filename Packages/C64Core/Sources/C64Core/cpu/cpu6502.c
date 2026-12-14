@@ -614,8 +614,6 @@ static bool interrupt_cycle(C64Cpu* cpu, bool from_brk) {
             return false;
         default:
             cpu->r.pc = (C64Word)(cpu->data | ((unsigned)read_byte(cpu, cpu->address + 1u) << 8));
-            /* The first handler instruction always runs before another NMI. */
-            cpu->prev_nmi_pending = false;
             return true;
     }
 }
@@ -828,6 +826,8 @@ void c64_cpu_reset(C64Cpu* cpu) {
 }
 
 void c64_cpu_tick(C64Cpu* cpu) {
+    bool entered_handler = false;
+
     if (cpu->step == 0) {
         first_cycle(cpu);
     } else {
@@ -847,10 +847,17 @@ void c64_cpu_tick(C64Cpu* cpu) {
         /* Held at 2 while jammed so the counter cannot wrap back to a boundary. */
         cpu->step = done ? 0 : (cpu->jammed ? 2 : cpu->step + 1);
         if (done) {
+            entered_handler =
+                cpu->sequence != SEQ_INSTRUCTION || cpu->opcode.mnemonic == C64_OP_BRK;
             cpu->sequence = SEQ_INSTRUCTION;
         }
     }
     sample_interrupts(cpu);
+    /* Reset, BRK, IRQ and NMI do not poll: the handler's first instruction always runs. A
+     * latched NMI stays pending until that instruction polls it. */
+    if (entered_handler) {
+        cpu->prev_nmi_pending = false;
+    }
     cpu->cycles++;
 }
 

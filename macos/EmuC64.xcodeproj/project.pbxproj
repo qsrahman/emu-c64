@@ -7,7 +7,7 @@
 	objects = {
 		E64C0000000000000000000A = {isa = PBXBuildFile; productRef = E64C0000000000000000000B; };
 		E64C0000000000000000000C = {isa = PBXContainerItemProxy; containerPortal = E64C0000000000000000000D; proxyType = 1; remoteGlobalIDString = E64C0000000000000000000E; remoteInfo = EmuC64; };
-		E64C0000000000000000000F = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EmuC64.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E64C0000000000000000000F = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Emu C64.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E64C00000000000000000010 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EmuC64Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E64C00000000000000000011 = {isa = PBXFileSystemSynchronizedRootGroup; path = EmuC64; sourceTree = "<group>"; };
 		E64C00000000000000000012 = {isa = PBXFileSystemSynchronizedRootGroup; path = EmuC64Tests; sourceTree = "<group>"; };
@@ -72,7 +72,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", );
 				PRODUCT_BUNDLE_IDENTIFIER = dev.qsami.EmuC64;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = EmuC64;
+				PRODUCT_NAME = "Emu C64";
 			};
 			name = Debug;
 		};
@@ -91,7 +92,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", );
 				PRODUCT_BUNDLE_IDENTIFIER = dev.qsami.EmuC64;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = EmuC64;
+				PRODUCT_NAME = "Emu C64";
 			};
 			name = Release;
 		};
@@ -104,7 +106,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.qsami.EmuC64Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/EmuC64.app/Contents/MacOS/EmuC64";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Emu C64.app/Contents/MacOS/Emu C64";
 			};
 			name = Debug;
 		};
@@ -117,7 +119,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.qsami.EmuC64Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/EmuC64.app/Contents/MacOS/EmuC64";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Emu C64.app/Contents/MacOS/Emu C64";
 			};
 			name = Release;
 		};

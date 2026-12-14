@@ -57,4 +57,7 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 - ROM files are not read or validated, and there is no Firmware Manager (Phase 2).
 - Only `schema_version` and `paths` are read from `config.json`.
 - Built and tested on Apple silicon. `x86_64` has been compiled but never run.
-- No license has been chosen for the project yet.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Vendored code keeps its own license ([third_party/README.md](third_party/README.md)).

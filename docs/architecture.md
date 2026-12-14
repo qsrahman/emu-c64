@@ -13,6 +13,15 @@ EmuC64App ─ AppModel ─ EmulatorController ─ CoreInfo ──▶ C64Core (C1
 - `EmulatorController` is a placeholder. It owns no machine and no worker thread.
 - `DisplayRenderer` clears the view. It draws only when the view is invalidated.
 
+## Wiring the machine (Phase 2)
+
+- The machine lives in its own `machine/` directory, the one place components are combined; list it
+  in `may_combine` in `tests/check_core_boundary.cmake`. `core/` stays what every component may
+  include, so it cannot also include the components.
+- The PLA does not know about the processor port. It takes the banking lines (LORAM, HIRAM,
+  CHAREN, later GAME and EXROM) as inputs, and the machine copies `c64_port_pins` into them after
+  every CPU tick. A tick is one bus access, so the next access already sees the new mapping.
+
 ## Core
 
 ```text

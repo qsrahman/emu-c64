@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
-project(emu-c64-core VERSION 0.1.0 LANGUAGES C)
+# The version has one home, the public header.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/Packages/C64Core/Sources/C64Core/include/C64Core.h
+    version_line REGEX "^#define C64_CORE_VERSION ")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" C64_VERSION "${version_line}")
+project(emu-c64-core VERSION ${C64_VERSION} LANGUAGES C)
 
 option(C64_WARNINGS_AS_ERRORS "Treat warnings in first-party code as errors" OFF)
 option(C64_SANITIZE "Build with AddressSanitizer and UBSan" OFF)

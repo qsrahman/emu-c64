@@ -38,4 +38,21 @@ final class ConfigurationTests: TemporaryDirectoryTestCase {
             XCTAssertNotNil(loaded.diagnostic, json)
         }
     }
+
+    func testDanglingSymlinkIsReportedAndKept() throws {
+        let target = temporary.appending(path: "missing/config.json").path
+        try FileManager.default.createSymbolicLink(atPath: file.path, withDestinationPath: target)
+        let loaded = ConfigurationStore.load(from: temporary)
+        XCTAssertEqual(loaded.configuration, .default)
+        XCTAssertNotNil(loaded.diagnostic)
+        XCTAssertEqual(
+            try FileManager.default.destinationOfSymbolicLink(atPath: file.path), target)
+    }
+
+    func testTildeInAPathIsReported() throws {
+        for key in ["rom_directory", "basic_rom", "drive1541_rom"] {
+            let loaded = try load(#"{"schema_version": 1, "paths": {"\#(key)": "~/roms"}}"#)
+            XCTAssertEqual(loaded.diagnostic?.contains(key), true, key)
+        }
+    }
 }

@@ -5,6 +5,8 @@ import Observation
 @Observable
 final class AppModel {
     let core: CoreInfo
+    /// nil without Metal. Owned here so it is created once, however often views are rebuilt.
+    let renderer = DisplayRenderer()
     private(set) var dataDirectory: URL?
     private(set) var romDirectory: URL?
     private(set) var diagnostics: [String] = []

@@ -5,7 +5,7 @@ struct MainWindowView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            EmulatorDisplayContainer()
+            EmulatorDisplayContainer(renderer: model.renderer)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.black)
 

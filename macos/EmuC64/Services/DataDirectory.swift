@@ -27,6 +27,7 @@ struct DataDirectory: Equatable {
                 let url = URL(fileURLWithPath: override, isDirectory: true)
                 do {
                     try createLayout(at: url, fileManager: fileManager)
+                    try checkWritable(url, fileManager: fileManager)
                     return DataDirectory(url: url, usingOverride: true, diagnostics: [])
                 } catch {
                     diagnostics.append(
@@ -53,7 +54,18 @@ struct DataDirectory: Equatable {
         }
         let note = root.appending(path: "roms/README.txt")
         if !fileManager.fileExists(atPath: note.path) {
-            try Data(romNote.utf8).write(to: note, options: .atomic)
+            // Only a hint. Users may make roms/ read-only to protect their firmware.
+            try? Data(romNote.utf8).write(to: note, options: .atomic)
+        }
+    }
+
+    /// Existing folders satisfy `createLayout` even when nothing can be written to them. The app
+    /// writes to the root and these folders, never to roms/.
+    private static func checkWritable(_ root: URL, fileManager: FileManager) throws {
+        let written = subdirectories.filter { !$0.hasPrefix("roms/") }
+        for path in [root.path] + written.map({ root.appending(path: $0).path })
+        where !fileManager.isWritableFile(atPath: path) {
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: path])
         }
     }
 

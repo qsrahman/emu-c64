@@ -60,4 +60,34 @@ final class DataDirectoryTests: TemporaryDirectoryTestCase {
         try Data().write(to: support)
         XCTAssertThrowsError(try prepare())
     }
+
+    private func setPermissions(_ permissions: Int, _ url: URL) throws {
+        try FileManager.default.setAttributes(
+            [.posixPermissions: permissions], ofItemAtPath: url.path)
+    }
+
+    func testReadOnlyOverrideWithItsFoldersFallsBack() throws {
+        let home = temporary.appending(path: "home")
+        let environment = [DataDirectory.overrideVariable: home.path]
+        _ = try prepare(environment)
+        try setPermissions(0o555, home)
+        defer { try? setPermissions(0o755, home) }
+
+        let directory = try prepare(environment)
+        XCTAssertFalse(directory.usingOverride)
+        XCTAssertEqual(directory.diagnostics.count, 1)
+    }
+
+    func testReadOnlyROMFolderWithoutTheNoteIsAccepted() throws {
+        let home = temporary.appending(path: "home")
+        let environment = [DataDirectory.overrideVariable: home.path]
+        _ = try prepare(environment)
+        let roms = home.appending(path: "roms")
+        try FileManager.default.removeItem(at: roms.appending(path: "README.txt"))
+        try setPermissions(0o555, roms)
+        defer { try? setPermissions(0o755, roms) }
+
+        XCTAssertTrue(try prepare(environment).usingOverride)
+        XCTAssertNoThrow(try prepare())
+    }
 }

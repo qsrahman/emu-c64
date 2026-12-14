@@ -24,7 +24,7 @@ included as `"module/name.h"`. Then run:
 scripts/validate-build-configs.sh
 ```
 
-It asks SwiftPM and CMake what they build, and fails if the C standard, header search path or
+It asks SwiftPM and CMake what they build, and fails if the C standard, defines, include paths or
 source set differ. `core/version.c` also fails to compile unless the core is built as strict C17.
 
 Swift files need no project edits: `macos/EmuC64` and `macos/EmuC64Tests` are folder references.
@@ -39,8 +39,9 @@ cmake --preset macos-debug
 cmake --build --preset macos-debug --target format-check analyze cppcheck
 ```
 
-`format` rewrites C files in place. The `core_boundary` test rejects Apple headers, filesystem
-access and other languages in the core.
+`format` rewrites C files in place. The `core_boundary` test rejects, in the core, headers outside
+ISO C, filesystem and environment calls, other languages, and one component including another. A
+module that combines components must be listed in `may_combine` in `tests/check_core_boundary.cmake`.
 
 ## Tests and your data
 

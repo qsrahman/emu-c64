@@ -20,7 +20,7 @@ function(fetch name)
     endif()
     foreach(attempt RANGE 1 4)
         file(DOWNLOAD ${base}/${name} ${OUTPUT}/${name}.part
-            RANGE_START 0 RANGE_END ${last} INACTIVITY_TIMEOUT 30 STATUS status)
+            RANGE_START 0 RANGE_END ${last} INACTIVITY_TIMEOUT 30 TLS_VERIFY ON STATUS status)
         list(GET status 0 code)
         if(code EQUAL 0)
             file(RENAME ${OUTPUT}/${name}.part ${OUTPUT}/${name})
