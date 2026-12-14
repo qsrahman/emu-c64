@@ -224,12 +224,12 @@ Do not proceed to Phase 3. Finish with the required completion report and machin
 ```text
 Implement Phase 3 — VIC-II functional video and Metal presentation — from SPECS.md and PLAN.md.
 
-Inspect the current C machine/memory contracts and Swift display shell. Keep VIC-II behavior in C. Metal is a presentation layer only. Do not implement final cycle-exact arbitration yet; that belongs to Phase 6.
+Inspect the current C machine/memory contracts and Swift display shell. Keep VIC-II behavior in C. Metal is a presentation layer only. Build the VIC-II on a per-cycle sequencer with badline and sprite stalls; proving cycle accuracy belongs to Phase 6.
 
 C CORE
-1. Implement VIC-II register storage, readable/writable masks, mirrors, raster counters, frame/line tracking, interrupts, and initial functional timing.
+1. Implement VIC-II register storage, readable/writable masks, mirrors, raster counters, frame/line tracking, and interrupts, all driven by a per-cycle table for each chip model. Add the CPU's RDY input and per-source IRQ and NMI lines, and return the VIC-II's last first-half fetch on open bus.
 2. Implement standard text, multicolor text, high-resolution bitmap, multicolor bitmap, and extended-color text modes.
-3. Implement border/background colors, scrolling, character/screen fetches, and all eight sprites including positioning, expansion, multicolor, priority, and collisions to the functional accuracy level.
+3. Implement border/background colors, scrolling, character/screen fetches, and all eight sprites including positioning, expansion, multicolor, priority, and collisions.
 4. Implement VIC-II-specific memory access and 16 KiB bank selection through CIA 2 interface hooks.
 5. Produce a documented RGBA8 or BGRA8 framebuffer with width, height, stride, visible area, sequence number, and selected palette.
 6. Implement bounded frame publication with leases. The producer must never wait for the Metal renderer. Define ownership and release semantics precisely; if all frame slots are held, drop a presentation frame only.
@@ -243,6 +243,10 @@ SWIFT / METAL FRONTEND
 12. Add palette selection and a basic optional shader pipeline. CRT effects remain optional and cannot alter C core pixels.
 13. Ensure Metal work/resources are managed on the correct frontend thread/actor. No Metal types cross into C.
 14. Handle no-frame-yet, machine paused, renderer teardown, and app window close safely.
+
+APPLICATION EXPERIENCE
+15. Add a Settings window, a first-run setup screen with drag-and-drop for ROMs, warp mode, separate soft reset and power cycle, border modes, scalers and screenshots. Move paths and the program counter out of the main window.
+16. Add a headless runner that loads a program, runs it and compares the frame with a stored one.
 
 TESTING
 - Test VIC register reads/writes, all implemented display modes, palette indexing, sprite positioning/expansion/priority/collisions, raster interrupts, and framebuffer bounds.
@@ -268,7 +272,7 @@ Implement Phase 4 — CIA, keyboard, and joystick — from SPECS.md and PLAN.md.
 Inspect the Phase 0 AppKit input shell, Phase 2 machine interfaces, and Phase 3 VIC/Metal integration. Keep input semantics and CIA hardware in C; AppKit/GameController capture and mapping in Swift. Do not implement SID audio or IEC drive communication in this phase.
 
 C CORE
-1. Implement CIA 1 and CIA 2 register maps, port data and direction registers, timers A/B, underflow behavior, interrupt masks/status, serial shift-register foundations, and TOD behavior to the selected accuracy.
+1. Implement CIA 1 and CIA 2 register maps, port data and direction registers, timers A/B with their start, reload and underflow delays as pipeline stages, interrupt masks/status, serial shift-register foundations, and TOD behavior to the selected accuracy.
 2. Implement port pin resolution and active-low input semantics.
 3. Implement the 8x8 keyboard matrix scanning and CIA 1 joystick line integration.
 4. Implement CIA 2 port A VIC-II bank selection and expose IEC pin state endpoints for Phase 9.
@@ -277,7 +281,7 @@ C CORE
 
 SWIFT INPUT
 7. Implement a custom keyboard-capable AppKit NSView hosted via NSViewRepresentable. Ensure it can become first responder and capture keyDown/keyUp/modifier transitions.
-8. Map physical macOS key codes to abstract C64 key identifiers. Keep mappings in a testable value type and persist the selected profile.
+8. Map physical macOS key codes to abstract C64 key identifiers. Provide a symbolic profile (default) and a positional one, keep mappings in a testable value type and persist the selected profile. Add paste-as-typing and joystick port swap.
 9. Define key-repeat behavior and handling for Shift, Control, Commodore, Run/Stop, Restore, and function keys.
 10. Release all pressed keys on focus loss, window deactivation, or app deactivation.
 11. Integrate GameController discovery, connect/disconnect, d-pad, thumbstick dead zones, and configurable buttons for joystick ports 1 and 2.
@@ -315,6 +319,7 @@ C CORE
 6. Implement a preallocated bounded SPSC PCM ring buffer. Producer is the emulation worker; consumer is the audio render callback. Define atomics/memory ordering, wraparound, capacity, overflow, and underrun behavior.
 7. Expose a non-blocking C audio read function. On underrun, fill the requested remainder with silence. Expose lock-free diagnostic counters.
 8. Flush/reset output buffering safely on pause/resume/reset/state restore and sample-rate reconfiguration.
+   Nudge the sample rate from the ring's fill level to absorb drift against the audio device.
 
 SWIFT / AVFOUNDATION
 9. Build an AVAudioEngine output path using AVAudioSourceNode (or a justified Audio Unit alternative) that reads directly from the C audio ring.
@@ -344,12 +349,12 @@ Do not claim analog-perfect SID emulation. Do not start Phase 6. Finish with com
 ```text
 Implement Phase 6 — CPU/VIC-II timing and compatibility — from SPECS.md and PLAN.md.
 
-This is a high-risk architectural phase. First inspect existing CPU execution, bus calls, VIC pipeline, CIA/SID clocking, and tests. Before large changes, write a short design note explaining the chosen micro-operation/bus-cycle model and migration plan. Do not replace components wholesale unless the design proves it necessary.
+This is a high-risk architectural phase. First inspect existing CPU execution, bus calls, VIC pipeline, CIA/SID clocking, and tests. Before large changes, write a short design note listing the timing gaps that remain after Phase 3 and how each will be closed and tested. Do not replace components wholesale unless the design proves it necessary.
 
 IMPLEMENT
 1. Establish a single master-cycle counter and data-driven PAL/NTSC timing profiles.
-2. Refactor 6510 execution into a bus-cycle/micro-operation state machine (or a demonstrably equivalent design). Each memory read/write must occur on the intended emulated cycle.
-3. Schedule VIC-II memory fetches, raster phases, badlines, sprite DMA, BA/AEC behavior, and CPU bus availability.
+2. The 6510 already performs one bus access per cycle and Phase 3 drives the VIC-II per cycle. Verify both rather than replacing them.
+3. Close the gaps in VIC-II fetches, badlines, sprite DMA, BA/AEC behavior and CPU bus availability.
 4. Implement CPU/VIC shared-bus arbitration, including cases where CPU read/write cycles are treated differently.
 5. Synchronize CIA timers, SID oscillator/envelope/filter progression, and interrupt lines to master time.
 6. Preserve mid-instruction state and bus cycle for save-state/debugger work in Phase 8.
@@ -381,6 +386,8 @@ Do not call the whole emulator cycle-accurate unless the full relevant behavior 
 Implement Phase 7 — PRG, D64, TAP, and CRT media support — from SPECS.md and PLAN.md.
 
 Inspect C parser/module interfaces and Swift file/ROM services. File URLs and Data objects remain in Swift; C receives validated byte buffers and copies retained media data. Treat every imported file as untrusted.
+
+Also let a PRG be loaded straight into memory, by drag and drop or from recent files.
 
 C CORE
 1. Implement PRG parsing/loading: two-byte load address, payload validation, address overflow checks, and explicit behavior for protected/overlaid ranges.
@@ -423,7 +430,7 @@ Implement Phase 8 — Save states and debugger — from SPECS.md and PLAN.md.
 Inspect all current hardware components, mid-cycle CPU state, scheduler timing, media state, and the public C API. Write a state-format design before serializing components. Do not serialize native structs or Swift/frontend objects.
 
 C CORE STATE FORMAT
-1. Define a versioned binary container with magic, version, machine profile, section directory, length fields, firmware fingerprints, mounted-media identity, and checksums.
+1. Define a versioned binary container with magic, version, machine profile, section directory, length fields, firmware fingerprints, mounted-media identity, and checksums, with a separate version for each section.
 2. Serialize each hardware component explicitly field-by-field. Exclude pointers, padding, atomics, mutexes, frame/audio buffers, host handles, Metal resources, and AVFoundation resources.
 3. Include CPU micro-operation/bus-cycle state, master clock, raster phase, CIA timers/interrupt state, SID oscillators/envelopes/filter/sample phase, memory, PLA, cartridge, drive/datasette state, and relevant mounted-media state.
 4. Support size query + caller-provided output buffer, or another explicit memory ownership API.
@@ -436,7 +443,7 @@ SWIFT PERSISTENCE/UI
 9. Implement save/load file services in Swift using the app `states/` directory and native save/open panels.
 10. Add named save slots, quick save/load, metadata, optional frontend screenshot thumbnail, and clear incompatibility errors.
 11. Implement debugger windows in SwiftUI: CPU registers, disassembly, memory viewer, breakpoint list, VIC-II raster/register state, CIA state, SID state, and machine status.
-12. Use copied C snapshots and typed controller commands. Do not allow debugger views to read mutable C internals.
+12. Use copied C snapshots and typed controller commands. Do not allow debugger views to read mutable C internals. Add a bus and DMA overlay on the display.
 13. Implement pause, resume, single-step, breakpoints, and memory inspection/editing only through worker-serialized APIs.
 14. Ensure UI remains responsive with large state files and never performs file I/O on the emulation worker.
 

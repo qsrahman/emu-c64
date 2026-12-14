@@ -320,6 +320,12 @@ These are nominal profiles. Exact chip revisions can differ. Timing constants mu
 
 ### 7.3 CPU/VIC-II arbitration
 
+The VIC-II is driven from the start by a per-cycle sequencer: a table per chip model giving what the
+chip does in each half of every cycle of a raster line. Do not build a line or frame renderer to be
+replaced later. The CPU has an RDY input that several sources can hold, and it stalls on reads while
+RDY is low. IRQ and NMI are likewise tracked per source and combined by the CPU, so that no caller
+has to merge them.
+
 The timing-aware implementation must model the VIC-II's access to shared memory and its effect on CPU execution. The scheduler must represent relevant BA/AEC behavior, badline fetches, sprite DMA, and stolen CPU cycles.
 
 A design in which the CPU runs one whole instruction and the VIC-II is updated afterward is not acceptable for the timing-aware compatibility level. Implement the CPU as a bus-cycle/micro-operation state machine, or use another demonstrably equivalent approach that permits VIC-II arbitration at the required granularity.
@@ -425,6 +431,9 @@ The PLA implementation must evaluate relevant processor-port bits and cartridge 
 
 Register mirroring and readback behavior must follow the relevant hardware model. Unmapped or partially driven bus reads must use a documented open-bus policy, not arbitrary zero values.
 
+Once the VIC-II fetches memory, an undriven read returns the last byte it fetched in the first half
+of the cycle, not the CPU's last byte.
+
 ### 9.4 VIC-II memory view
 
 VIC-II memory access is not identical to CPU memory access. The VIC-II uses a 16 KiB bank selected through CIA 2 port A, with screen, character, bitmap, and sprite data locations selected by VIC-II registers and memory-layout rules. Provide a VIC-II-specific memory access path that honors the selected bank and visibility rules.
@@ -486,6 +495,9 @@ The core must use preallocated frame buffers. Prefer a bounded triple-buffer or 
 - Implement sprite DMA and relevant CPU stalls.
 - Preserve mid-frame register changes so software using raster effects can display correctly.
 - Model collision flags and their read/clear behavior.
+
+Mid-line effects such as delayed register changes and the border flip-flops are part of the
+sequencer's state, not corrections applied after a line is drawn.
 
 ### 10.5 Color palette
 
@@ -549,6 +561,7 @@ Each CIA must implement:
 - Timer start/stop and operating modes.
 - Interrupt control and interrupt status.
 - Time-of-day clock behavior to the selected accuracy level.
+- Timer start, reload and underflow delays modelled as explicit pipeline stages, not as a plain countdown.
 - Serial shift register behavior.
 - Port input/output pin resolution.
 - Register read/write semantics.
@@ -587,6 +600,8 @@ The Swift frontend translates physical keyboard/game-controller events into abst
 - Provide a configurable macOS-to-C64 mapping profile.
 - Support Shift, Control, Commodore, Run/Stop, Restore, and function keys.
 - Support key-down and key-up transitions, including key repeat policy.
+- Provide a symbolic profile (the character typed on the Mac is the character typed on the C64) as the default, and a positional profile (keys in their C64 positions) as an option.
+- Provide swapping of joystick ports 1 and 2.
 - Handle modifier changes through AppKit modifier events.
 - Release all held C64 keys when the display loses focus or the application is deactivated, unless a user preference explicitly requests another behavior.
 - Provide an optional virtual keyboard view for keys that do not map naturally to a modern keyboard.
@@ -714,6 +729,9 @@ The primary SwiftUI window must provide:
 - Status indicators for machine state, PAL/NTSC, drive/tape activity, and optional performance metrics.
 - Access to Settings, Firmware/ROM Manager, Media Manager, and Debugger.
 - Native macOS resizing and fullscreen behavior.
+- Warp (unthrottled) mode, and separate soft reset and power cycle commands.
+- A first-run setup screen when required firmware is missing, accepting ROM files by drag and drop.
+- Developer details such as file paths and the program counter belong in Settings or the debugger, not the main window.
 - A layout that keeps the emulated display visually central and does not make utility panels obscure it unnecessarily.
 
 The UI should feel like a macOS application, not a raygui or game-engine menu. Use native SwiftUI controls, navigation, sheets, inspectors, commands, menu items, and file panels. The emulator display is the exception: it is a specialized Metal-backed view hosted inside SwiftUI.
@@ -807,6 +825,7 @@ macOS audio device
 - Handle pause, resume, reset, state load, sample-rate change, and audio-device interruption without long bursts of stale samples.
 - Expose mute and volume controls. Apply host volume without changing SID register state.
 - Report audio underruns/overruns and ring fill level in diagnostics.
+- Correct drift between emulated time and the audio device by adjusting the sample rate slightly from the ring's fill level, keeping it near half full.
 
 ### 19.3 Real-time callback restrictions
 
@@ -894,6 +913,7 @@ A complete save state must include:
 
 - Use a versioned, explicitly serialized binary container.
 - Include magic bytes, format version, machine profile, section identifiers, section sizes, and checksums.
+- Give each section its own version number, so one chip's state can change without invalidating the others.
 - Do not serialize pointers, native C struct layout/padding, atomics, synchronization primitives, Swift objects, Metal resources, audio engine objects, or host file handles.
 - Reject truncated, malformed, unsupported-version, and incompatible-firmware states safely.
 - Allow future optional sections without corrupting older supported state readers.
@@ -1225,6 +1245,8 @@ Test complete machine behavior:
 Use legally obtained test ROMs and public test suites. Record source, license, expected environment, and test result. Suitable reference resources include:
 
 - [VICE source code](https://github.com/VICE-Team/svn-mirror) as a behavioral reference only, not as an implementation dependency.
+- [VirtualC64](https://github.com/dirkwhoffmann/virtualc64), likewise as a behavioral reference only.
+- Do not copy code from either into this MIT project: VICE, reSID and the VirtualC64 application are GPL, and the VirtualC64 core is MPL-2.0.
 - [Klaus 6502/65C02 functional tests](https://github.com/Klaus2m5/6502_65C02_functional_tests).
 - [SingleStepTests 65x02](https://github.com/SingleStepTests/65x02).
 - [Commodore 64 technical resources](https://ist.uwaterloo.ca/~schepers/MJK/).
@@ -1382,7 +1404,8 @@ Phases are ordered by dependency. Each phase must end with a working, testable d
 
 ### Phase 3 — VIC-II functional video and Metal presentation
 
-- Implement functional VIC-II registers and modes, sprites, palette, raster output, and initial timing.
+- Implement VIC-II registers and modes, sprites, palette and raster output on a per-cycle sequencer, with badline and sprite bus stalls.
+- Add the CPU's RDY input and per-source IRQ and NMI lines.
 - Implement the C frame publication API and Swift Metal/MTKView renderer.
 
 **Gate:** BASIC display and supported text/bitmap/sprite test programs render in the SwiftUI window with stable aspect ratio and scaling.
@@ -1404,8 +1427,8 @@ Phases are ordered by dependency. Each phase must end with a working, testable d
 
 ### Phase 6 — CPU/VIC-II timing and compatibility
 
-- Convert CPU to bus-cycle/micro-operation execution.
-- Implement VIC-II fetches, badlines, sprite DMA, and arbitration.
+- Close the timing gaps left by Phase 3's sequencer: arbitration edge cases and chip-revision differences. (The CPU already executes one bus cycle at a time.)
+- Schedule or sleep idle chips only if measurements show it is needed.
 - Validate PAL/NTSC profiles and timing-sensitive tests.
 
 **Gate:** Cycle-level behavior is demonstrated by automated tests; only validated behavior is described as cycle-accurate.

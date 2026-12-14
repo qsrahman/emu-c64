@@ -252,12 +252,15 @@ Generate C64 video frames in C and present them efficiently through a native Met
 
 ### Work packages
 
-**3.1 VIC-II functional model**
+**3.1 VIC-II model**
 
-- Implement register access, basic raster progression, and interrupts.
+- Drive the chip from a per-cycle table, one per chip model; no line or frame renderer.
+- Add the CPU's RDY input and per-source IRQ and NMI lines, and stall the CPU for badlines and sprite fetches.
+- Return the VIC-II's last first-half fetch on open bus.
+- Implement register access, raster progression, and interrupts.
 - Implement text, multicolor text, bitmap, multicolor bitmap, and extended-color text modes.
 - Implement palette, border, background, scrolling, and video matrix/character fetches.
-- Implement eight sprites, expansion, multicolor, priority, and collision flags at functional accuracy.
+- Implement eight sprites, expansion, multicolor, priority, and collision flags.
 - Implement VIC-specific memory view and bank mapping.
 
 **3.2 Frame publication**
@@ -274,9 +277,17 @@ Generate C64 video frames in C and present them efficiently through a native Met
 - Implement aspect-preserving and integer scaling.
 - Add display settings and optional Metal shader hooks.
 
+**3.4 Application experience**
+
+- Add a Settings window (⌘,) covering machine type, SID model, video and ROMs.
+- Add a first-run setup screen and drag-and-drop for ROM files.
+- Add warp mode, and separate soft reset from power cycle.
+- Move file paths and the program counter out of the main window.
+- Add border display modes, scalers and scanlines, and screenshots.
+
 ### Deliverables
 
-- VIC-II functional implementation.
+- VIC-II implementation on a per-cycle sequencer.
 - Frame lease API and tests.
 - Metal renderer and display settings.
 - Video test fixtures and compatibility notes.
@@ -287,12 +298,13 @@ Generate C64 video frames in C and present them efficiently through a native Met
 - Sprite modes and key collision cases pass tests.
 - Resize/fullscreen/scaling do not alter emulated resolution.
 - Frame exchange does not block or race.
+- A headless runner loads a program, runs it and compares the frame with a stored one.
 
 ### Exit risks
 
 - Renderer reads a reused C buffer after lease release.
 - VIC-II rendering is incorrectly coupled to SwiftUI/Metal.
-- Functional raster model is advertised as cycle exact.
+- A per-cycle sequencer is advertised as cycle exact before timing tests show it.
 
 ## 8. Phase 4 — CIA, keyboard, and joystick
 
@@ -305,6 +317,7 @@ Implement CIA hardware and a robust native input path for typing and joystick co
 **4.1 CIA devices**
 
 - Implement CIA 1/CIA 2 registers, ports, DD registers, timers, interrupts, serial/TOD foundations.
+- Model timer start, reload and underflow delays as pipeline stages.
 - Implement keyboard matrix scanning and active-low joystick lines.
 - Implement CIA 2 VIC bank bits and IEC endpoints.
 - Implement Restore/NMI behavior.
@@ -313,7 +326,8 @@ Implement CIA hardware and a robust native input path for typing and joystick co
 
 - Implement focusable AppKit display view.
 - Capture keyDown/keyUp and modifier transitions.
-- Add physical-key-to-C64-key mapping profiles.
+- Add mapping profiles: symbolic (default) and positional.
+- Add paste-as-typing, a virtual keyboard, joystick port swap and a keyboard joystick.
 - Implement Run/Stop, Restore, Commodore, function keys, modifier combinations, and key-repeat policy.
 - Release stuck keys on focus/window/app deactivation.
 
@@ -359,6 +373,7 @@ Generate SID PCM in C based on emulated time and play it through a safe native m
 - Implement phase, frequency, pulse width, sync, ring modulation, ADSR, global volume, and first-pass filter model.
 - Add 6581 and 8580 profiles.
 - Implement sample-rate phase accumulator tied to master cycles.
+- Nudge the sample rate from the ring's fill level to absorb drift against the audio device.
 
 **5.2 Bounded audio transport**
 
@@ -403,14 +418,12 @@ Upgrade CPU and VIC-II cooperation to master-cycle and bus-cycle accuracy for do
 
 **6.1 CPU bus-cycle execution**
 
-- Refactor CPU into micro-operations or equivalent bus-cycle state machine.
-- Make every CPU read/write occur on a defined emulated cycle.
-- Preserve mid-instruction state for debugger and save-state phases.
+- Confirm the CPU's existing one-access-per-cycle execution against the RDY cases.
+- Expose mid-instruction state for the debugger and save-state phases.
 
 **6.2 VIC-II raster scheduling**
 
-- Implement cycle-positioned memory fetches.
-- Implement badlines, sprite DMA, BA/AEC, and CPU bus arbitration.
+- Close the gaps in Phase 3's sequencer: BA/AEC edge cases, delayed register effects and chip revisions.
 - Correctly model relevant read/write cycle behavior under bus stalls.
 
 **6.3 System synchronization**
@@ -419,10 +432,11 @@ Upgrade CPU and VIC-II cooperation to master-cycle and bus-cycle accuracy for do
 - Validate PAL/NTSC profile counts and phase relationships.
 - Keep Swift host pacing outside the C core.
 - Add trace hooks and performance instrumentation without hot-path allocations.
+- Sleep or schedule idle chips only if measurements show it is needed.
 
 ### Deliverables
 
-- Cycle-aware CPU.
+- CPU verified against VIC-II bus stalls.
 - Timing-aware VIC-II and arbitration.
 - Master-cycle scheduler tests.
 - `docs/timing.md` with validated behavior and known approximations.
@@ -436,7 +450,7 @@ Upgrade CPU and VIC-II cooperation to master-cycle and bus-cycle accuracy for do
 
 ### Exit risks
 
-- CPU refactor destabilizes functional correctness.
+- Timing changes destabilize functional correctness.
 - Audio/video drift due to independent clocks.
 - Scheduler complexity creates nondeterministic state.
 
@@ -451,6 +465,7 @@ Implement robust byte-buffer media parsers and native media import workflows.
 **7.1 C media parsing**
 
 - Implement PRG loader.
+- Load a PRG straight into memory, by drag and drop or from recent files.
 - Implement D64 35-track parser, BAM/directory traversal, file extraction, optional error table, and write-protection state.
 - Implement TAP validation, pulse stream, datasette motor/transport behavior.
 - Implement CRT validation, chip packets, cartridge type profiles, and supported bank mappings.
@@ -500,6 +515,7 @@ Implement portable state serialization and a useful native debugger without expo
 **8.1 C state serialization**
 
 - Define versioned container and section format.
+- Version each component's section separately.
 - Serialize each component field-by-field.
 - Include mid-cycle CPU/scheduler state, video/audio chip state, memory, media/drive state, machine profile, and firmware/media fingerprints.
 - Validate all metadata and lengths before committing a load.
@@ -515,6 +531,7 @@ Implement portable state serialization and a useful native debugger without expo
 **8.3 Debugger UI/API**
 
 - Add CPU registers, disassembly, memory, breakpoints, trace, VIC-II, CIA, SID, and bus views.
+- Add a bus and DMA overlay on the display.
 - Add pause, continue, step, and breakpoint commands.
 - Use copied snapshots and worker-serialized APIs only.
 

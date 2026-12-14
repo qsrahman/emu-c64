@@ -11,7 +11,7 @@
 | Renderer pixel format | BGRA8 only |
 | Source manifest | Every `.c` under `Packages/C64Core/Sources/C64Core`, for both builds |
 | Audio (Phase 5) | `AVAudioSourceNode` |
-| Keyboard (Phase 4) | Positional mapping by key code, US ANSI layout first |
+| Keyboard (Phase 4) | Symbolic mapping by default, positional as an option, US ANSI layout first. Revised 2026-12-14 from positional only. |
 | Emulator worker (Phase 2) | A dedicated `Thread` |
 
 ## Adding a C source file
