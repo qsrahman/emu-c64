@@ -1419,7 +1419,7 @@ The project must not distribute proprietary Commodore firmware or commercial gam
 
 **Gate:** SID test programs play stable audio; mute/output failure does not stop emulation; callback remains bounded and non-blocking.
 
-### Phase 6 — CPU/VIC-II timing and compatibility
+### Phase 6 — CPU/VIC-II timing and compatibility ✅ Done
 
 - Close the timing gaps left by Phase 3's sequencer: arbitration edge cases and chip-revision differences. (The CPU already executes one bus cycle at a time.)
 - Schedule or sleep idle chips only if measurements show it is needed.

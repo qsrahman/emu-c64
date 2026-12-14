@@ -3,8 +3,10 @@
 A Commodore 64 emulator for macOS: an ISO C17 core and a SwiftUI frontend. See [SPECS.md](SPECS.md)
 and [PLAN.md](PLAN.md).
 
-**Status: Phase 5 (sound).** With your own ROMs the machine boots to BASIC, shows it, takes keyboard
-and joystick input and plays SID sound. There is **no disk, tape or cartridge support** yet (Phase 7).
+**Status: Phase 6 (timing).** With your own ROMs the machine boots to BASIC, shows it, takes keyboard
+and joystick input and plays SID sound. Video and CPU timing are checked against
+[VICE's test programs](docs/timing.md#test-programs) but are not cycle-accurate. There is **no disk,
+tape or cartridge support** yet (Phase 7).
 
 ## Requirements
 

@@ -41,7 +41,7 @@ Phase 4  CIA + keyboard + joystick  ✅
 Phase 5  SID + AVFoundation audio  ✅
    |
    v
-Phase 6  Master-cycle timing + CPU/VIC-II arbitration
+Phase 6  Master-cycle timing + CPU/VIC-II arbitration  ✅
    |
    v
 Phase 7  PRG + D64 + TAP + CRT media support
@@ -420,7 +420,9 @@ Generate SID PCM in C based on emulated time and play it through a safe native m
 - Callback blocks on worker/UI state.
 - Producer/consumer race or ring overflow corrupts PCM.
 
-## 10. Phase 6 — CPU/VIC-II timing and compatibility
+## 10. Phase 6 — CPU/VIC-II timing and compatibility ✅ Done
+
+**Status (2026-12-14): ✅ done.** 603 of 793 applicable VICE test programs pass; the emulator is not cycle-accurate ([docs/timing.md](docs/timing.md)). Mode and pointer write delays, FLD, interrupt timing around DMA and the CIA serial port and time of day remain open. Mid-instruction state can be observed but not restored, which is left to Phase 8.
 
 ### Objective
 
@@ -428,17 +430,17 @@ Upgrade CPU and VIC-II cooperation to master-cycle and bus-cycle accuracy for do
 
 ### Work packages
 
-**6.1 CPU bus-cycle execution**
+**6.1 CPU bus-cycle execution** ✅
 
 - Confirm the CPU's existing one-access-per-cycle execution against the RDY cases.
 - Expose mid-instruction state for the debugger and save-state phases.
 
-**6.2 VIC-II raster scheduling**
+**6.2 VIC-II raster scheduling** ✅
 
 - Close the gaps in Phase 3's sequencer: BA/AEC edge cases, delayed register effects and chip revisions.
 - Correctly model relevant read/write cycle behavior under bus stalls.
 
-**6.3 System synchronization**
+**6.3 System synchronization** ✅
 
 - Advance CIA/SID/interrupt logic from master time.
 - Validate PAL/NTSC profile counts and phase relationships.
