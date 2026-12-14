@@ -144,3 +144,9 @@ private struct DiagnosticsView: View {
         .textSelection(.enabled)
     }
 }
+
+#if DEBUG
+    #Preview("Settings") {
+        SettingsView(model: .preview())
+    }
+#endif

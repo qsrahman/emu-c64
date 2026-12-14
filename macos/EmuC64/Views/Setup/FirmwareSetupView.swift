@@ -68,3 +68,9 @@ struct FirmwareSetupView: View {
         }
     }
 }
+
+#if DEBUG
+    #Preview("Firmware setup") {
+        FirmwareSetupView(model: .preview())
+    }
+#endif

@@ -238,6 +238,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Emu C64";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
@@ -246,7 +247,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.qsami.EmuC64;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.qsrahman.EmuC64;
 				PRODUCT_MODULE_NAME = EmuC64;
 				PRODUCT_NAME = "Emu C64";
 			};
@@ -269,7 +270,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.qsami.EmuC64;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.qsrahman.EmuC64;
 				PRODUCT_MODULE_NAME = EmuC64;
 				PRODUCT_NAME = "Emu C64";
 			};
@@ -282,7 +283,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.qsami.EmuC64Tests;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.qsrahman.EmuC64Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Emu C64.app/Contents/MacOS/Emu C64";
 			};
@@ -295,7 +296,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.qsami.EmuC64Tests;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.qsrahman.EmuC64Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Emu C64.app/Contents/MacOS/Emu C64";
 			};

@@ -94,3 +94,9 @@ struct MainWindowView: View {
         }
     }
 }
+
+#if DEBUG
+    #Preview("Main window") {
+        MainWindowView(model: .preview())
+    }
+#endif

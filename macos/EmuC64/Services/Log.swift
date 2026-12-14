@@ -1,5 +1,5 @@
 import OSLog
 
 enum Log {
-    static let app = Logger(subsystem: "dev.qsami.EmuC64", category: "app")
+    static let app = Logger(subsystem: "dev.qsrahman.EmuC64", category: "app")
 }

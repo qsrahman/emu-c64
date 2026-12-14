@@ -39,3 +39,10 @@ struct EmulatorDisplayContainer: View {
         }
     }
 }
+
+#if DEBUG
+    #Preview("Display, powered off") {
+        EmulatorDisplayContainer(model: .preview())
+            .frame(width: 640, height: 440)
+    }
+#endif

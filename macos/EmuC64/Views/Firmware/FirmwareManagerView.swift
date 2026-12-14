@@ -95,3 +95,10 @@ struct FirmwareManagerView: View {
         }
     }
 }
+
+#if DEBUG
+    #Preview("Firmware") {
+        FirmwareManagerView(model: .preview())
+            .frame(width: 680, height: 560)
+    }
+#endif

@@ -103,3 +103,9 @@ struct VirtualKeyboardView: View {
         }
     }
 }
+
+#if DEBUG
+    #Preview("Keyboard") {
+        VirtualKeyboardView(input: AppModel.preview().input)
+    }
+#endif
