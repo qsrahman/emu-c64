@@ -38,7 +38,7 @@ Phase 3  VIC-II functional video + Metal presentation  ✅
 Phase 4  CIA + keyboard + joystick  ✅
    |
    v
-Phase 5  SID + AVFoundation audio
+Phase 5  SID + AVFoundation audio  ✅
    |
    v
 Phase 6  Master-cycle timing + CPU/VIC-II arbitration
@@ -368,7 +368,9 @@ Implement CIA hardware and a robust native input path for typing and joystick co
 - Restore incorrectly behaves as an ordinary matrix key.
 - AppKit/GameController identifiers leak into C core.
 
-## 9. Phase 5 — SID audio and AVFoundation output
+## 9. Phase 5 — SID audio and AVFoundation output ✅ Done
+
+**Status (2026-12-14): ✅ done.** The SID is an approximation, the 6581 filter and combined waveforms especially ([docs/timing.md](docs/timing.md)). Audio device changes are handled but have not been tried, and the output always uses the device's sample rate.
 
 ### Objective
 
@@ -376,7 +378,7 @@ Generate SID PCM in C based on emulated time and play it through a safe native m
 
 ### Work packages
 
-**5.1 SID functional model**
+**5.1 SID functional model** ✅
 
 - Implement register map and mirrors.
 - Implement three oscillators and triangle/saw/pulse/noise waveforms.
@@ -385,13 +387,13 @@ Generate SID PCM in C based on emulated time and play it through a safe native m
 - Implement sample-rate phase accumulator tied to master cycles.
 - Nudge the sample rate from the ring's fill level to absorb drift against the audio device.
 
-**5.2 Bounded audio transport**
+**5.2 Bounded audio transport** ✅
 
 - Implement preallocated SPSC ring buffer.
 - Define producer/consumer contract, atomics, capacity, overflow, and underrun behavior.
 - Expose a non-blocking C audio read function and diagnostics.
 
-**5.3 AVFoundation output**
+**5.3 AVFoundation output** ✅
 
 - Configure AVAudioEngine and AVAudioSourceNode (or a justified Audio Unit equivalent).
 - Read samples directly from C ring in the render callback.
