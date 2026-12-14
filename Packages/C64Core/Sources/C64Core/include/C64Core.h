@@ -1,9 +1,12 @@
 #ifndef C64_CORE_PUBLIC_H
 #define C64_CORE_PUBLIC_H
 
-/* Public C API of the emulation core. So far it only identifies the build: there is no machine. */
+/* Public C API of the emulation core: shared types and build identification. The CPU and memory
+ * are internal; a machine handle that owns them arrives in Phase 2. */
 
 #include <stdint.h>
+
+#include "c64_types.h"
 
 /* Bumped on every incompatible change to this header. */
 #define C64_CORE_API_VERSION 1u

@@ -1,0 +1,10 @@
+#ifndef C64_TEST_SUITES_H
+#define C64_TEST_SUITES_H
+
+void run_foundation_tests(void);
+void run_cpu_opcode_tests(void);
+void run_cpu_behavior_tests(void);
+void run_cpu_undocumented_tests(void);
+void run_cpu_decimal_tests(void);
+
+#endif

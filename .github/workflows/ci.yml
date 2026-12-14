@@ -13,6 +13,12 @@ jobs:
         preset: [macos-debug, macos-release, macos-asan]
     steps:
       - uses: actions/checkout@v4
+      - run: brew install cc65
+      - run: cmake -DOUTPUT="$PWD/build/klaus.bin" -P tests/external/fetch_klaus.cmake
+      - run: cmake -DOUTPUT="$PWD/build/interrupt" -P tests/external/build_interrupt_test.cmake
+      - run: >
+          cmake --preset ${{ matrix.preset }} -DC64_KLAUS_BIN="$PWD/build/klaus.bin"
+          -DC64_INTERRUPT_BIN="$PWD/build/interrupt/interrupt.bin"
       - run: scripts/test-core.sh ${{ matrix.preset }}
 
   analysis:

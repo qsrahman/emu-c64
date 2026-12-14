@@ -1,0 +1,29 @@
+#ifndef C64_CPU_PORT6510_H
+#define C64_CPU_PORT6510_H
+
+#include "c64_types.h"
+#include "core/bus.h"
+
+/* The 6510's on-chip I/O port, as a layer between a CPU and the rest of the bus: $0000 (data
+ * direction, 1 is output) and $0001 (data) are handled here and never reach the downstream bus;
+ * every other access passes through. A 6502 with this in front of its bus is a 6510. */
+typedef struct C64Port C64Port;
+
+/* Copies *downstream. All pins start as inputs, with external levels $FF. The caller owns the
+ * result; returns NULL and fills *error on failure. */
+C64Port* c64_port_create(const C64Bus* downstream, C64Error* error);
+void c64_port_destroy(C64Port* port); /* NULL is allowed. */
+
+/* Makes every pin an input. Reset is one pin on the chip: reset the CPU and the port together. */
+void c64_port_reset(C64Port* port);
+
+/* The bus to give the CPU. Valid while port lives. */
+C64Bus c64_port_bus(C64Port* port);
+
+/* Levels driven onto the pins from outside. Pins configured as outputs ignore them. */
+void c64_port_set_inputs(C64Port* port, C64Byte levels);
+/* Level of each pin: the data latch on outputs, the external level on inputs. This is what the
+ * PLA will read, and what a read of $0001 returns. */
+C64Byte c64_port_pins(const C64Port* port);
+
+#endif

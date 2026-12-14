@@ -46,3 +46,7 @@ access and other languages in the core.
 
 The scheme's test action sets `EMU_C64_HOME` to a folder in the build products, because the app
 under test prepares a data directory on launch.
+
+## External CPU suites
+
+See [cpu-6510.md](cpu-6510.md). Configure never downloads; the fetch scripts do.
