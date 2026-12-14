@@ -50,8 +50,8 @@ under test prepares a data directory on launch.
 
 ## Booting real firmware
 
-The `boot_basic` test boots your own ROMs to BASIC, types `PRINT 6*7` into the keyboard buffer and
-checks the screen, for PAL and NTSC. It is skipped unless you point it at a ROM directory, and CI
+The `boot_basic` test boots your own ROMs to BASIC, types one command into the keyboard buffer and
+another on the emulated key matrix, then warm-starts with RUN/STOP+RESTORE, for PAL and NTSC. It is skipped unless you point it at a ROM directory, and CI
 cannot run it:
 
 ```bash

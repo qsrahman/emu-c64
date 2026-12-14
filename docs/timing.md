@@ -33,15 +33,21 @@ While the VIC-II holds BA low the CPU repeats its next read and makes no bus acc
 keeps reading the same address, which matters for registers with read side effects. An IRQ is not
 polled during a held cycle; an NMI edge is still latched.
 
-## Placeholders until later phases
+## CIA 1 and 2
 
-| Chip | What exists | What is missing |
-|---|---|---|
-| CIA 1 and 2 (Phase 4) | Registers as storage; port pins read high unless driven low, so VIC bank selection works | Timers, interrupts, keyboard, joystick |
-| SID (Phase 5) | Reads return open bus; writes are ignored | Everything |
+Modelled: both timers with their start, reload and underflow delays (after Wolfgang Lorenz's "A
+Software Model of the CIA6526"), one-shot, force load, timer B counting timer A, output on port B,
+the interrupt registers with the line falling a cycle after the flag, the time-of-day clock and
+alarm, the ports with the keyboard matrix (including ghosting) and joysticks, the VIC bank and the
+serial bus lines.
 
-Without CIA timers there is no 60 Hz interrupt, so the KERNAL does not scan the keyboard, blink the
-cursor or advance `TI`.
+Approximate or missing: the CNT and FLAG pins (nothing drives them), serial input, the serial output
+pin's waveform, the differences between the 6526 and 6526A, and the read-ICR timing bug. The CIA
+timer test programs (Lorenz) have not been run.
+
+## SID
+
+Reads return open bus and writes are ignored until Phase 5.
 
 ## Power on
 

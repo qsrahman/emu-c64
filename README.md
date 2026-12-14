@@ -3,9 +3,8 @@
 A Commodore 64 emulator for macOS: an ISO C17 core and a SwiftUI frontend. See [SPECS.md](SPECS.md)
 and [PLAN.md](PLAN.md).
 
-**Status: Phase 3 (video).** With your own ROMs the machine boots to BASIC `READY.` and the app shows
-it, with a per-cycle VIC-II, sprites and all text and bitmap modes. There is **no keyboard yet**
-(Phase 4), so you cannot type, and no sound (Phase 5).
+**Status: Phase 4 (input).** With your own ROMs the machine boots to BASIC, shows it, and you can type
+and use joysticks. There is **no sound** (Phase 5) and no disk, tape or cartridge support (Phase 7).
 
 ## Requirements
 
@@ -54,8 +53,9 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 
 ## Known limitations
 
-- No keyboard, joystick, sound or media.
-- The VIC-II is not proven cycle-exact and the CIAs are placeholders; see [docs/timing.md](docs/timing.md).
+- No sound or media.
+- The VIC-II and CIAs are not proven cycle-exact; see [docs/timing.md](docs/timing.md).
+- Keyboard and joystick details are in [docs/input.md](docs/input.md).
 - CPU limitations and validation are listed in [docs/cpu-6510.md](docs/cpu-6510.md).
 - No ROM revision is recognized yet: every correctly sized image is used and labelled unrecognized.
 - Built and tested on Apple silicon. `x86_64` has been compiled but never run.

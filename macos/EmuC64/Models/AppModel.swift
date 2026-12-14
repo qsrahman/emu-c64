@@ -7,6 +7,8 @@ final class AppModel {
     /// nil without Metal. Owned here so it is created once, however often views are rebuilt.
     let renderer: DisplayRenderer?
     let emulator: EmulatorController
+    let input: InputController
+    private(set) var inputSettings = InputSettings()
 
     private(set) var dataDirectory: URL?
     private(set) var configuration = Configuration.default
@@ -35,6 +37,7 @@ final class AppModel {
         }
         emulator = EmulatorController(frames: frames)
         renderer = DisplayRenderer(frames: frames)
+        input = InputController { [emulator] state in emulator.setInput(state) }
         do {
             let directory = try DataDirectory.prepare(
                 environment: environment, applicationSupport: applicationSupport)
@@ -51,6 +54,9 @@ final class AppModel {
         }
         settings = DisplaySettings(configuration.video)
         applySettings()
+        inputSettings = InputSettings(configuration.input)
+        input.apply(inputSettings)
+        input.startControllerDiscovery()
         refreshFirmware()
         showingSetup = dataDirectory != nil && !missingFirmware.isEmpty
     }
@@ -77,6 +83,24 @@ final class AppModel {
         configuration.video = new.configuration
         save { try ConfigurationStore.save(video: new.configuration, to: $0) }
         applySettings()
+    }
+
+    func setInputSettings(_ new: InputSettings) {
+        inputSettings = new
+        configuration.input = new.configuration
+        input.apply(new)
+        save { try ConfigurationStore.save(input: new.configuration, to: $0) }
+    }
+
+    func swapJoystickPorts() {
+        var settings = inputSettings
+        settings.swapPorts()
+        setInputSettings(settings)
+    }
+
+    /// Types text on the emulated keyboard, through the KERNAL's buffer.
+    func type(_ text: String) {
+        emulator.type(PETSCII.encode(text))
     }
 
     private func applySettings() {

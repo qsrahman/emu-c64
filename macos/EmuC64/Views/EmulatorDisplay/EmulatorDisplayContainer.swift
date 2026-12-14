@@ -9,7 +9,7 @@ struct EmulatorDisplayContainer: View {
             if let renderer = model.renderer {
                 // Passing the settings makes a change redraw a paused picture.
                 MetalDisplayView(
-                    renderer: renderer, settings: model.settings,
+                    renderer: renderer, input: model.input, settings: model.settings,
                     animating: status.powered && !status.paused
                 )
                 .accessibilityLabel("Commodore 64 display")

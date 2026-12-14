@@ -10,6 +10,7 @@
 #include "cpu/cpu6502.h"
 #include "cpu/port6510.h"
 #include "hardware/pla.h"
+#include "io/cia.h"
 #include "memory/memory.h"
 #include "video/frames.h"
 #include "video/vicii.h"
@@ -18,6 +19,10 @@
  * the cassette sense line with no key pressed. */
 #define PORT_INPUT_LEVELS 0x17u
 #define COLOR_RAM_SIZE 1024u
+/* Where the KERNAL keeps typed characters and their number. */
+#define KEY_BUFFER 0x0277u
+#define KEY_COUNT 0x00C6u
+#define KEY_BUFFER_SIZE 10u
 
 _Static_assert(C64_VIC_FRAME_WIDTH == C64_FRAME_MAX_WIDTH, "the public frame width is the chip's");
 
@@ -54,8 +59,10 @@ struct C64Machine {
     bool powered;
     C64Cycle cycles;
     C64Byte color[COLOR_RAM_SIZE];
-    /* CIA registers as plain storage until Phase 4: no timers, keyboard or interrupts. */
-    C64Byte cia[2][16];
+    C64Cia cia[2]; /* CIA 1 at $DC00, CIA 2 at $DD00 */
+    uint64_t keys; /* matrix keys held down, bit per C64Key */
+    bool restore;
+    unsigned joysticks[2]; /* C64_JOY_* bits for ports 1 and 2 */
     C64Byte basic[C64_BASIC_SIZE];
     C64Byte kernal[C64_KERNAL_SIZE];
     C64Byte chargen[C64_CHARGEN_SIZE];
@@ -63,21 +70,59 @@ struct C64Machine {
     unsigned loaded; /* bit per C64FirmwareRole */
 };
 
-/* ---- I/O area, $D000-$DFFF ---- */
+/* ---- what is on the port lines ---- */
 
-/* Port pins read the latch where they are outputs and high where nothing pulls them down. */
-static C64Byte cia_read(const C64Byte registers[16], unsigned reg) {
-    switch (reg) {
-        case 0x0: /* port A, with its direction register at 2 */
-            return (C64Byte)(registers[0] | ~registers[2]);
-        case 0x1: /* port B, with its direction register at 3 */
-            return (C64Byte)(registers[1] | ~registers[3]);
-        case 0xD: /* interrupt flags: nothing raises any yet */
-            return 0;
-        default:
-            return registers[reg];
+/* CIA 1's ports scan the keyboard matrix, with the joysticks on the same lines. A pressed key
+ * joins one line of each port, so a low level spreads through every pressed key that touches it,
+ * which reproduces ghosting. */
+static void cia1_pins(const C64Machine* m, C64Byte* a, C64Byte* b) {
+    unsigned lines_a = c64_cia_output_a(&m->cia[0]) & ~m->joysticks[1];
+    unsigned lines_b = c64_cia_output_b(&m->cia[0]) & ~m->joysticks[0];
+    bool changed = m->keys != 0;
+
+    while (changed) {
+        changed = false;
+        for (unsigned key = 0; key < 64; key++) {
+            if ((m->keys & (1ull << key)) == 0) {
+                continue;
+            }
+            const unsigned bit_a = 1u << (key / 8);
+            const unsigned bit_b = 1u << (key % 8);
+            if (((lines_a & bit_a) == 0) != ((lines_b & bit_b) == 0)) {
+                lines_a &= ~bit_a;
+                lines_b &= ~bit_b;
+                changed = true;
+            }
+        }
+    }
+    *a = (C64Byte)lines_a;
+    *b = (C64Byte)lines_b;
+}
+
+/* CIA 2 port A: bits 0-1 the VIC bank, 3-5 drive the serial bus through inverters, 6-7 read the
+ * clock and data lines. Nothing else is on the bus until Phase 9. */
+static void cia2_pins(const C64Machine* m, C64Byte* a, C64Byte* b) {
+    unsigned lines = c64_cia_output_a(&m->cia[1]);
+
+    if (lines & 0x10u) {
+        lines &= ~0x40u;
+    }
+    if (lines & 0x20u) {
+        lines &= ~0x80u;
+    }
+    *a = (C64Byte)lines;
+    *b = c64_cia_output_b(&m->cia[1]);
+}
+
+static void port_pins(const C64Machine* m, unsigned chip, C64Byte* a, C64Byte* b) {
+    if (chip == 0) {
+        cia1_pins(m, a, b);
+    } else {
+        cia2_pins(m, a, b);
     }
 }
+
+/* ---- I/O area, $D000-$DFFF ---- */
 
 /* Everything here but the VIC-II's collision registers reads without side effects. */
 static C64Byte io_peek(const C64Machine* m, C64Word address) {
@@ -94,7 +139,10 @@ static C64Byte io_peek(const C64Machine* m, C64Word address) {
         return (C64Byte)((open & 0xF0u) | m->color[address & (COLOR_RAM_SIZE - 1u)]);
     }
     if (page < 0xE) {
-        return cia_read(m->cia[page - 0xC], address & 0x0Fu);
+        C64Byte a;
+        C64Byte b;
+        port_pins(m, page - 0xC, &a, &b);
+        return c64_cia_peek(&m->cia[page - 0xC], address, a, b);
     }
     return open; /* cartridge I/O: nothing there */
 }
@@ -107,7 +155,7 @@ static void io_write(C64Machine* m, C64Word address, C64Byte value) {
     } else if (page >= 0x8 && page < 0xC) {
         m->color[address & (COLOR_RAM_SIZE - 1u)] = value & 0x0Fu;
     } else if (page == 0xC || page == 0xD) {
-        m->cia[page - 0xC][address & 0x0Fu] = value;
+        c64_cia_write(&m->cia[page - 0xC], address, value);
     }
 }
 
@@ -138,10 +186,14 @@ static C64Byte bus_read(void* context, C64Word address, C64BusSource source) {
     C64Machine* m = context;
     const C64Byte value = peek_system(m, address);
 
-    /* A real read of a VIC-II register can clear it. */
-    if (source != C64_BUS_DEBUG && address >= 0xD000 && address < 0xD400 &&
+    /* A real read of some chip registers clears or latches something. */
+    if (source != C64_BUS_DEBUG && address >= 0xD000 && address < 0xE000 &&
         c64_pla_cpu_read(&m->lines, address) == C64_MAP_IO) {
-        (void)c64_vicii_read(&m->vic, address);
+        if (address < 0xD400) {
+            (void)c64_vicii_read(&m->vic, address);
+        } else if (address >= 0xDC00 && address < 0xDE00) {
+            (void)c64_cia_read(&m->cia[(address >> 8) - 0xDC], address, 0, 0);
+        }
     }
     return value;
 }
@@ -166,7 +218,7 @@ static void bus_write(void* context, C64Word address, C64Byte value, C64BusSourc
 
 /* CIA 2 port A bits 0 and 1 choose one of four 16 KiB banks, inverted. */
 static C64Word vic_bank(const C64Machine* m) {
-    const unsigned inverted = ~(unsigned)cia_read(m->cia[1], 0);
+    const unsigned inverted = ~(unsigned)c64_cia_output_a(&m->cia[1]);
     return (C64Word)((inverted & 3u) << 14);
 }
 
@@ -260,6 +312,11 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
     c64_vicii_init(&m->vic, model->video_standard == C64_VIDEO_NTSC,
                    &(C64VicMemory){ vic_read, vic_color, m });
     c64_machine_set_palette(m, C64_PALETTE_PEPTO);
+    /* The time of day counts mains cycles. */
+    for (unsigned i = 0; i < 2; i++) {
+        c64_cia_init(&m->cia[i], profiles[model->video_standard].clock_hz /
+                                     (model->video_standard == C64_VIDEO_PAL ? 50u : 60u));
+    }
 
     m->ram = c64_ram_create(error);
     system = (C64Bus){ bus_read, bus_write, m };
@@ -335,6 +392,10 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     }
     memset(machine->color, 0, sizeof machine->color);
     machine->cycles = 0;
+    machine->keys = 0;
+    machine->restore = false;
+    machine->joysticks[0] = machine->joysticks[1] = 0;
+    c64_cpu_set_nmi(machine->cpu, C64_LINE_RESTORE, false);
     c64_cpu_set_state(machine->cpu, &cold);
     c64_port_set_inputs(machine->port, PORT_INPUT_LEVELS);
     machine->powered = true;
@@ -356,8 +417,11 @@ void c64_machine_reset(C64Machine* machine) {
     c64_port_reset(machine->port);
     update_banking(machine);
     c64_vicii_reset(&machine->vic);
-    memset(machine->cia, 0, sizeof machine->cia);
+    c64_cia_reset(&machine->cia[0]);
+    c64_cia_reset(&machine->cia[1]);
     c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, false);
+    c64_cpu_set_irq(machine->cpu, C64_LINE_CIA1, false);
+    c64_cpu_set_nmi(machine->cpu, C64_LINE_CIA2, false);
     c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, false);
 }
 
@@ -372,6 +436,10 @@ C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* 
         /* The VIC-II has the first half of the cycle and decides whether the CPU gets the
          * second. */
         c64_vicii_tick(&machine->vic);
+        c64_cia_tick(&machine->cia[0]);
+        c64_cia_tick(&machine->cia[1]);
+        c64_cpu_set_irq(machine->cpu, C64_LINE_CIA1, machine->cia[0].irq);
+        c64_cpu_set_nmi(machine->cpu, C64_LINE_CIA2, machine->cia[1].irq);
         c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, c64_vicii_irq(&machine->vic));
         c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, machine->vic.ba);
         c64_cpu_tick(machine->cpu);
@@ -382,6 +450,41 @@ C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* 
     }
     machine->cycles += count;
     return C64_RESULT_OK;
+}
+
+void c64_machine_set_key(C64Machine* machine, C64Key key, bool pressed) {
+    if (machine == NULL || (unsigned)key >= C64_KEY_COUNT) {
+        return;
+    }
+    if (key == C64_KEY_RESTORE) {
+        machine->restore = pressed;
+        c64_cpu_set_nmi(machine->cpu, C64_LINE_RESTORE, pressed);
+    } else if (pressed) {
+        machine->keys |= 1ull << (unsigned)key;
+    } else {
+        machine->keys &= ~(1ull << (unsigned)key);
+    }
+}
+
+void c64_machine_set_joystick(C64Machine* machine, unsigned port, unsigned switches) {
+    if (machine != NULL && (port == 1 || port == 2)) {
+        machine->joysticks[port - 1] = switches & 0x1Fu;
+    }
+}
+
+size_t c64_machine_type_text(C64Machine* machine, const uint8_t* petscii, size_t length) {
+    size_t count;
+
+    if (machine == NULL || petscii == NULL || !machine->powered ||
+        c64_ram_read(machine->ram, KEY_COUNT) != 0) {
+        return 0;
+    }
+    count = length < KEY_BUFFER_SIZE ? length : KEY_BUFFER_SIZE;
+    for (size_t i = 0; i < count; i++) {
+        c64_ram_write(machine->ram, (C64Word)(KEY_BUFFER + i), petscii[i]);
+    }
+    c64_ram_write(machine->ram, KEY_COUNT, (C64Byte)count);
+    return count;
 }
 
 void c64_machine_get_snapshot(const C64Machine* machine, C64MachineSnapshot* out) {

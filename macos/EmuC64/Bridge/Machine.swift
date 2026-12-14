@@ -84,6 +84,21 @@ final class Machine {
             handle, palette == .colodore ? C64_PALETTE_COLODORE : C64_PALETTE_PEPTO)
     }
 
+    func apply(_ input: InputState) {
+        for key in C64KeyID.all {
+            c64_machine_set_key(handle, C64Key(key.code), input.keys.contains(key))
+        }
+        c64_machine_set_joystick(handle, 1, input.port1.rawValue)
+        c64_machine_set_joystick(handle, 2, input.port2.rawValue)
+    }
+
+    /// Returns how many bytes the keyboard buffer took.
+    func type(_ petscii: [UInt8]) -> Int {
+        petscii.withUnsafeBufferPointer {
+            c64_machine_type_text(handle, $0.baseAddress, $0.count)
+        }
+    }
+
     func reset() {
         c64_machine_reset(handle)
     }

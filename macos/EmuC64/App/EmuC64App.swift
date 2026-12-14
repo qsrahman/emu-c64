@@ -25,6 +25,11 @@ struct EmuC64App: App {
             }
         }
 
+        Window("Keyboard", id: "keyboard") {
+            VirtualKeyboardView(input: model.input)
+        }
+        .windowResizability(.contentSize)
+
         Settings {
             SettingsView(model: model)
         }

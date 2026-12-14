@@ -45,6 +45,43 @@ static int find_row(const C64Machine* machine, const char* text, int from) {
     return -1;
 }
 
+static void run(C64Machine* machine, unsigned cycles) {
+    C64Error error = { 0 };
+    (void)c64_machine_run_cycles(machine, cycles, &error);
+}
+
+/* Presses and releases one key, long enough for the KERNAL's 60 Hz scan to see each state. */
+static void tap(C64Machine* machine, C64Key key) {
+    c64_machine_set_key(machine, key, true);
+    run(machine, 60000);
+    c64_machine_set_key(machine, key, false);
+    run(machine, 60000);
+}
+
+/* Types a command on the keyboard matrix, so that CIA 1, its timer interrupt and the KERNAL's
+ * scan all have to work. */
+static int type_on_keyboard(C64Machine* machine) {
+    static const C64Key keys[] = { C64_KEY_P, C64_KEY_R,        C64_KEY_I, C64_KEY_N,     C64_KEY_T,
+                                   C64_KEY_9, C64_KEY_ASTERISK, C64_KEY_9, C64_KEY_RETURN };
+
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+        tap(machine, keys[i]);
+    }
+    run(machine, 500000);
+    return find_row(machine, " 81 ", 0) >= 0;
+}
+
+/* RUN/STOP with RESTORE is a warm start: the NMI handler restores the colors. */
+static int stop_and_restore(C64Machine* machine) {
+    c64_machine_poke(machine, 0xD020, 2);
+    c64_machine_set_key(machine, C64_KEY_RUN_STOP, true);
+    run(machine, 60000);
+    tap(machine, C64_KEY_RESTORE);
+    c64_machine_set_key(machine, C64_KEY_RUN_STOP, false);
+    run(machine, BOOT_CYCLES / 3);
+    return (c64_machine_peek(machine, 0xD020) & 0x0F) == 14;
+}
+
 static int boot(C64VideoStandard standard, const char* directory) {
     static const char command[] = "PRINT 6*7\r";
     const C64MachineModel model = { standard, C64_SID_6581 };
@@ -69,6 +106,7 @@ static int boot(C64VideoStandard standard, const char* directory) {
         c64_machine_poke(machine, KEY_COUNT, (C64Byte)(sizeof command - 1));
         (void)c64_machine_run_cycles(machine, BOOT_CYCLES, &error);
         passed = find_row(machine, " 42 ", ready + 1) >= 0;
+        passed = passed && type_on_keyboard(machine) && stop_and_restore(machine);
     }
     for (int row = 0; row < 12; row++) {
         char line[COLUMNS + 1];

@@ -24,6 +24,16 @@ These three are safe from any thread and allocate nothing.
 | `c64_machine_set_frame_exchange` | Borrowed; must outlive the machine |
 | `c64_machine_set_palette` | Changes colors drawn, not emulation |
 
+## Input
+
+| Function | Notes |
+|---|---|
+| `c64_machine_set_key` | A matrix position or `C64_KEY_RESTORE`. Held until released |
+| `c64_machine_set_joystick` | Port 1 or 2, a set of `C64_JOY_*` bits |
+| `c64_machine_type_text` | PETSCII into the KERNAL's buffer when it is empty; returns bytes taken |
+
+A soft reset keeps held keys and switches; power on releases them.
+
 ## Video frames
 
 | Function | Notes |
@@ -46,7 +56,7 @@ and `C64MachineModel`.
 
 ## Internal components
 
-The CPU, processor port, RAM, PLA, VIC-II, `video/frames.h` and `machine/machine.h` headers are private to the core and
+The CPU, processor port, RAM, PLA, VIC-II, CIA, `video/frames.h` and `machine/machine.h` headers are private to the core and
 its tests. Their rules:
 
 - Each `create` returns an object the caller frees with the matching `destroy`; NULL is allowed.

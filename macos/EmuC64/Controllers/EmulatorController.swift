@@ -43,6 +43,14 @@ final class EmulatorController {
         try await worker.send(.setPalette(palette))
     }
 
+    func setInput(_ input: InputState) {
+        worker.post(.setInput(input))
+    }
+
+    func type(_ petscii: [UInt8]) {
+        worker.post(.type(petscii))
+    }
+
     func shutdown() {
         worker.shutdown()
     }

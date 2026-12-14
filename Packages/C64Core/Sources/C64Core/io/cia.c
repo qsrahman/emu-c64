@@ -1,0 +1,337 @@
+#include "io/cia.h"
+
+#include <string.h>
+
+enum {
+    REG_PRA,
+    REG_PRB,
+    REG_DDRA,
+    REG_DDRB,
+    REG_TA_LOW,
+    REG_TA_HIGH,
+    REG_TB_LOW,
+    REG_TB_HIGH,
+    REG_TENTHS,
+    REG_SECONDS,
+    REG_MINUTES,
+    REG_HOURS,
+    REG_SERIAL,
+    REG_ICR,
+    REG_CRA,
+    REG_CRB
+};
+
+enum { FLAG_TA = 0x01, FLAG_TB = 0x02, FLAG_ALARM = 0x04, FLAG_SERIAL = 0x08 };
+
+/* Control register bits. */
+enum {
+    CR_START = 0x01,
+    CR_PB_OUTPUT = 0x02,
+    CR_PB_TOGGLE = 0x04,
+    CR_ONESHOT = 0x08,
+    CR_LOAD = 0x10, /* a strobe: reads back as 0 */
+    CRA_CNT = 0x20,
+    CRA_SERIAL_OUT = 0x40,
+    CRA_50HZ = 0x80,
+    CRB_INPUT = 0x60,
+    CRB_FROM_TA = 0x40, /* with bit 5: only while CNT is high, which it always is here */
+    CRB_ALARM = 0x80
+};
+
+/* count_pipe stages: 1 and 2 are requests on their way, 4 means reload may happen at zero, 8 means
+ * decrement now. */
+#define COUNT_STAGES 0x0Fu
+
+void c64_cia_init(C64Cia* cia, unsigned cycles_per_mains_tick) {
+    memset(cia, 0, sizeof *cia);
+    cia->clock.cycles_per_tick = cycles_per_mains_tick;
+    c64_cia_reset(cia);
+}
+
+void c64_cia_reset(C64Cia* cia) {
+    const unsigned cycles_per_tick = cia->clock.cycles_per_tick;
+
+    memset(cia, 0, sizeof *cia);
+    cia->a.latch = cia->a.counter = 0xFFFF;
+    cia->b.latch = cia->b.counter = 0xFFFF;
+    cia->clock.cycles_per_tick = cycles_per_tick;
+    cia->clock.cycles = cycles_per_tick;
+    cia->clock.time[3] = 0x01; /* 1:00:00.0 */
+    cia->clock.stopped = true;
+}
+
+/* Whether a timer counts CPU cycles, as opposed to timer A or the CNT pin. */
+static bool counts_cycles(const C64CiaTimer* timer, bool is_b) {
+    return (timer->control & (is_b ? CRB_INPUT : CRA_CNT)) == 0;
+}
+
+/* Returns true on underflow. */
+static bool timer_tick(C64CiaTimer* timer, bool is_b) {
+    bool underflow;
+
+    timer->pulse = false;
+    if (timer->count_pipe & 8u) {
+        timer->counter--;
+    }
+    underflow = timer->counter == 0 && (timer->count_pipe & 4u) != 0;
+    if (underflow) {
+        if (timer->oneshot_pipe || (timer->control & CR_ONESHOT)) {
+            timer->control &= (C64Byte)~CR_START;
+            timer->count_pipe &= ~7u;
+        }
+        timer->load_pipe |= 2u;
+        timer->toggle = !timer->toggle;
+        timer->pulse = true;
+    }
+    if (timer->load_pipe & 2u) {
+        timer->counter = timer->latch;
+        timer->count_pipe &= ~4u; /* the reload takes the place of a count */
+    }
+    timer->count_pipe = (timer->count_pipe << 1) & COUNT_STAGES;
+    if ((timer->control & CR_START) && counts_cycles(timer, is_b)) {
+        timer->count_pipe |= 1u;
+    }
+    timer->load_pipe = (timer->load_pipe << 1) & 3u;
+    timer->oneshot_pipe = (timer->control & CR_ONESHOT) != 0;
+    return underflow;
+}
+
+/* Adds one to a BCD byte, wrapping after last. Returns true on the wrap. */
+static bool bcd_increment(C64Byte* value, C64Byte last, C64Byte first) {
+    if (*value == last) {
+        *value = first;
+        return true;
+    }
+    *value = (C64Byte)((*value & 0x0Fu) == 9 ? (*value & 0xF0u) + 0x10u : *value + 1u);
+    return false;
+}
+
+static void advance_hours(C64Byte* hours) {
+    C64Byte pm = *hours & 0x80u;
+    C64Byte hour = *hours & 0x1Fu;
+
+    if (hour == 0x11) {
+        pm ^= 0x80u; /* 11 -> 12 changes AM and PM */
+    }
+    if (hour == 0x12) {
+        hour = 0x01;
+    } else {
+        (void)bcd_increment(&hour, 0x99, 0);
+    }
+    *hours = (C64Byte)(pm | hour);
+}
+
+static void clock_tick(C64Cia* cia) {
+    C64CiaClock* clock = &cia->clock;
+
+    if (--clock->cycles != 0) {
+        return;
+    }
+    clock->cycles = clock->cycles_per_tick;
+    /* Software says whether mains is 50 or 60 Hz; a tenth is five or six ticks. */
+    if (clock->stopped || ++clock->mains_ticks < ((cia->a.control & CRA_50HZ) ? 5u : 6u)) {
+        return;
+    }
+    clock->mains_ticks = 0;
+    if (bcd_increment(&clock->time[0], 9, 0) && bcd_increment(&clock->time[1], 0x59, 0) &&
+        bcd_increment(&clock->time[2], 0x59, 0)) {
+        advance_hours(&clock->time[3]);
+    }
+    if (memcmp(clock->time, clock->alarm, sizeof clock->time) == 0) {
+        cia->flags |= FLAG_ALARM;
+    }
+}
+
+void c64_cia_tick(C64Cia* cia) {
+    const bool a = timer_tick(&cia->a, false);
+
+    if (a) {
+        cia->flags |= FLAG_TA;
+        if ((cia->b.control & (CRB_FROM_TA | CR_START)) == (CRB_FROM_TA | CR_START)) {
+            cia->b.count_pipe |= 2u;
+        }
+        /* Each bit takes two underflows. */
+        if (cia->serial_left != 0 && --cia->serial_left == 0) {
+            cia->flags |= FLAG_SERIAL;
+        }
+    }
+    if (timer_tick(&cia->b, true)) {
+        cia->flags |= FLAG_TB;
+    }
+    clock_tick(cia);
+
+    if (cia->irq_pipe & 2u) {
+        cia->irq = true;
+    }
+    cia->irq_pipe = (cia->irq_pipe << 1) & 2u;
+    if ((cia->flags & cia->mask) != 0 && !cia->irq) {
+        cia->irq_pipe |= 2u; /* takes effect in the next cycle */
+    }
+}
+
+C64Byte c64_cia_output_a(const C64Cia* cia) {
+    return (C64Byte)(cia->port_a | ~cia->ddr_a);
+}
+
+/* A timer set to drive its port B pin overrides the port. */
+static C64Byte timer_output(const C64CiaTimer* timer, C64Byte pins, unsigned bit) {
+    if ((timer->control & CR_PB_OUTPUT) == 0) {
+        return pins;
+    }
+    const bool high = (timer->control & CR_PB_TOGGLE) ? timer->toggle : timer->pulse;
+    return (C64Byte)(high ? pins | bit : pins & ~bit);
+}
+
+C64Byte c64_cia_output_b(const C64Cia* cia) {
+    C64Byte pins = (C64Byte)(cia->port_b | ~cia->ddr_b);
+    pins = timer_output(&cia->a, pins, 0x40);
+    return timer_output(&cia->b, pins, 0x80);
+}
+
+C64Byte c64_cia_peek(const C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pins_b) {
+    reg &= 0x0Fu;
+    switch (reg) {
+        case REG_PRA:
+            return pins_a;
+        case REG_PRB:
+            return pins_b;
+        case REG_DDRA:
+            return cia->ddr_a;
+        case REG_DDRB:
+            return cia->ddr_b;
+        case REG_TA_LOW:
+            return (C64Byte)cia->a.counter;
+        case REG_TA_HIGH:
+            return (C64Byte)(cia->a.counter >> 8);
+        case REG_TB_LOW:
+            return (C64Byte)cia->b.counter;
+        case REG_TB_HIGH:
+            return (C64Byte)(cia->b.counter >> 8);
+        case REG_TENTHS:
+        case REG_SECONDS:
+        case REG_MINUTES:
+        case REG_HOURS:
+            return (cia->clock.latched ? cia->clock.latch : cia->clock.time)[reg - REG_TENTHS];
+        case REG_SERIAL:
+            return cia->serial;
+        case REG_ICR:
+            return (C64Byte)(cia->flags | (cia->irq ? 0x80u : 0u));
+        case REG_CRA:
+            return cia->a.control;
+        default:
+            return cia->b.control;
+    }
+}
+
+C64Byte c64_cia_read(C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pins_b) {
+    reg &= 0x0Fu;
+    if (reg == REG_HOURS && !cia->clock.latched) {
+        memcpy(cia->clock.latch, cia->clock.time, sizeof cia->clock.latch);
+        cia->clock.latched = true;
+    }
+    const C64Byte value = c64_cia_peek(cia, reg, pins_a, pins_b);
+    if (reg == REG_TENTHS) {
+        cia->clock.latched = false;
+    } else if (reg == REG_ICR) {
+        cia->flags = 0;
+        cia->irq = false;
+        cia->irq_pipe = 0;
+    }
+    return value;
+}
+
+static void write_control(C64CiaTimer* timer, bool is_b, C64Byte value) {
+    const bool was_running = (timer->control & CR_START) != 0;
+
+    timer->control = (C64Byte)(value & ~CR_LOAD);
+    if (value & CR_LOAD) {
+        timer->load_pipe |= 1u;
+    }
+    if ((value & CR_START) && counts_cycles(timer, is_b)) {
+        timer->count_pipe |= 3u;
+        if (!was_running) {
+            timer->toggle = true;
+        }
+    } else {
+        timer->count_pipe &= ~3u; /* the counts already further along still happen */
+    }
+}
+
+static void write_timer_high(C64CiaTimer* timer, C64Byte value) {
+    timer->latch = (uint16_t)((timer->latch & 0x00FFu) | ((unsigned)value << 8));
+    if ((timer->control & CR_START) == 0) {
+        timer->load_pipe |= 1u; /* a stopped timer takes the new value */
+    }
+}
+
+static void write_clock(C64Cia* cia, unsigned part, C64Byte value) {
+    static const C64Byte masks[4] = { 0x0F, 0x7F, 0x7F, 0x9F };
+    C64CiaClock* clock = &cia->clock;
+
+    if (cia->b.control & CRB_ALARM) {
+        clock->alarm[part] = value & masks[part];
+        return;
+    }
+    clock->time[part] = value & masks[part];
+    if (part == 3) {
+        clock->stopped = true;
+    } else if (part == 0) {
+        clock->stopped = false;
+        clock->mains_ticks = 0;
+    }
+}
+
+void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value) {
+    reg &= 0x0Fu;
+    switch (reg) {
+        case REG_PRA:
+            cia->port_a = value;
+            break;
+        case REG_PRB:
+            cia->port_b = value;
+            break;
+        case REG_DDRA:
+            cia->ddr_a = value;
+            break;
+        case REG_DDRB:
+            cia->ddr_b = value;
+            break;
+        case REG_TA_LOW:
+            cia->a.latch = (uint16_t)((cia->a.latch & 0xFF00u) | value);
+            break;
+        case REG_TA_HIGH:
+            write_timer_high(&cia->a, value);
+            break;
+        case REG_TB_LOW:
+            cia->b.latch = (uint16_t)((cia->b.latch & 0xFF00u) | value);
+            break;
+        case REG_TB_HIGH:
+            write_timer_high(&cia->b, value);
+            break;
+        case REG_TENTHS:
+        case REG_SECONDS:
+        case REG_MINUTES:
+        case REG_HOURS:
+            write_clock(cia, reg - REG_TENTHS, value);
+            break;
+        case REG_SERIAL:
+            cia->serial = value;
+            if (cia->a.control & CRA_SERIAL_OUT) {
+                cia->serial_left = 16;
+            }
+            break;
+        case REG_ICR:
+            if (value & 0x80u) {
+                cia->mask |= value & 0x1Fu;
+            } else {
+                cia->mask &= (C64Byte)~value;
+            }
+            break;
+        case REG_CRA:
+            write_control(&cia->a, false, value);
+            break;
+        default:
+            write_control(&cia->b, true, value);
+            break;
+    }
+}

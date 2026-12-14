@@ -1,10 +1,11 @@
 # Architecture
 
-[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 3.
+[SPECS.md](../SPECS.md) section 5 describes the target. This is what exists after Phase 4.
 
 ```text
 EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePaths, FirmwareInspector
     │                 └─ EmulatorController ─ EmulatorWorker (thread) ─ Machine ──▶ C64Core (C17)
+    ├─ InputController ◀─ EmulatorView (keys), VirtualKeyboardView, GameController
     ├─ MainWindowView ─ EmulatorDisplayContainer ─ MetalDisplayView ─ DisplayRenderer
     │                └─ FirmwareSetupView
     └─ SettingsView (machine, video, firmware, diagnostics)
@@ -23,6 +24,9 @@ EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePath
 - `DisplayRenderer` draws the chosen part of the frame with the machine's pixel aspect. It redraws at
   the display rate while the machine runs and only on changes otherwise.
 - Warp runs the machine without pacing, in chunks short enough to keep commands responsive.
+- `InputController` combines the Mac keyboard, the on-screen keyboard and controllers into one
+  `InputState` and posts it to the worker on change. AppKit and GameController types stop there;
+  the core sees C64 keys and joystick switches.
 
 ## Core
 
@@ -31,7 +35,9 @@ VIC-II ──▶ bank (CIA 2) ──▶ PLA view ──▶ RAM or character ROM,
    │ BA, IRQ
    ▼
 CPU ──▶ 6510 port ──▶ PLA decode ──▶ RAM, BASIC, KERNAL, character ROM, or I/O
-                                      I/O: VIC-II, color RAM, CIA placeholders
+                                      I/O: VIC-II, color RAM, CIA 1 and 2
+CIA 1 ◀─ keyboard matrix, joysticks ── IRQ ─▶ CPU
+CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 ```
 
 | Directory | Contents |
@@ -41,6 +47,7 @@ CPU ──▶ 6510 port ──▶ PLA decode ──▶ RAM, BASIC, KERNAL, chara
 | `cpu/` | 6502 CPU, 6510 processor port, opcode table and disassembler |
 | `memory/` | RAM |
 | `hardware/` | PLA address decoding |
+| `io/` | CIA 6526 |
 | `video/` | VIC-II and frame exchange |
 | `machine/` | The machine: wiring, firmware, profiles |
 

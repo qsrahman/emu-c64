@@ -5,25 +5,27 @@ import SwiftUI
 /// when something changes.
 struct MetalDisplayView: NSViewRepresentable {
     let renderer: DisplayRenderer
+    let input: InputController
     /// Not read here: the renderer has its own copy. A change makes SwiftUI update the view.
     let settings: DisplaySettings
     let animating: Bool
 
-    func makeNSView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: renderer.device)
+    func makeNSView(context: Context) -> EmulatorView {
+        let view = EmulatorView(frame: .zero, device: renderer.device)
+        view.input = input
         view.colorPixelFormat = DisplayRenderer.pixelFormat
         view.preferredFramesPerSecond = 60
         view.delegate = renderer  // weak; AppModel owns the renderer
         return view
     }
 
-    func updateNSView(_ view: MTKView, context: Context) {
+    func updateNSView(_ view: EmulatorView, context: Context) {
         view.isPaused = !animating
         view.enableSetNeedsDisplay = !animating
         view.needsDisplay = true
     }
 
-    static func dismantleNSView(_ view: MTKView, coordinator: ()) {
+    static func dismantleNSView(_ view: EmulatorView, coordinator: ()) {
         view.isPaused = true
         view.delegate = nil
     }

@@ -23,6 +23,9 @@ enum MachineCommand: Sendable {
     case setPaused(Bool)
     case setWarp(Bool)
     case setPalette(PaletteChoice)
+    case setInput(InputState)
+    /// PETSCII to type, a keyboard buffer at a time.
+    case type([UInt8])
 }
 
 /// The thread that owns the machine. Everything that touches it happens there; other threads only
@@ -33,7 +36,8 @@ enum MachineCommand: Sendable {
 final class EmulatorWorker: @unchecked Sendable {
     private struct Request {
         let command: MachineCommand
-        let completion: CheckedContinuation<Void, Error>
+        /// nil for input, which nothing waits for.
+        let completion: CheckedContinuation<Void, Error>?
     }
 
     private static let tick: TimeInterval = 0.004
@@ -53,6 +57,8 @@ final class EmulatorWorker: @unchecked Sendable {
     private var paused = false
     private var warp = false
     private var palette = PaletteChoice.pepto
+    private var input = InputState()
+    private var typing: ArraySlice<UInt8> = []
     private var pacing = PacingAccumulator()
     private var lastTick = ContinuousClock.now
     private var lastStatus = ContinuousClock.now
@@ -77,11 +83,16 @@ final class EmulatorWorker: @unchecked Sendable {
         }
     }
 
+    /// Queues a command without waiting for it. Order with `send` is kept.
+    func post(_ command: MachineCommand) {
+        enqueue(Request(command: command, completion: nil))
+    }
+
     private func enqueue(_ request: Request) {
         condition.lock()
         defer { condition.unlock() }
         guard !stopping else {
-            request.completion.resume(throwing: CancellationError())
+            request.completion?.resume(throwing: CancellationError())
             return
         }
         queue.append(request)
@@ -116,11 +127,13 @@ final class EmulatorWorker: @unchecked Sendable {
             for request in requests {
                 do {
                     try apply(request.command)
-                    publish()
-                    request.completion.resume()
+                    if let completion = request.completion {
+                        publish()
+                        completion.resume()
+                    }
                 } catch {
                     publish()
-                    request.completion.resume(throwing: error)
+                    request.completion?.resume(throwing: error)
                 }
             }
             if stop { break }
@@ -139,16 +152,20 @@ final class EmulatorWorker: @unchecked Sendable {
                 try new.load(image)
             }
             try new.powerOn()
+            new.apply(input)  // what is held now is held on the new machine
+            typing = []
             machine = new
             paused = false
             catchUps = 0
             cyclesAtLastStatus = 0
             restartClock()
         case .powerOff:
+            typing = []
             machine = nil
             paused = false
             cyclesAtLastStatus = 0
         case .reset:
+            typing = []
             machine?.reset()
         case .setPaused(let value):
             paused = value && machine != nil
@@ -156,6 +173,13 @@ final class EmulatorWorker: @unchecked Sendable {
         case .setWarp(let value):
             warp = value
             restartClock()
+        case .setInput(let value):
+            input = value
+            machine?.apply(value)
+        case .type(let bytes):
+            if machine != nil {
+                typing.append(contentsOf: bytes)
+            }
         case .setPalette(let value):
             palette = value
             machine?.setPalette(value)
@@ -180,6 +204,9 @@ final class EmulatorWorker: @unchecked Sendable {
             }
         }
         lastTick = now
+        if !typing.isEmpty {
+            typing.removeFirst(machine.type(Array(typing.prefix(10))))
+        }
         if cycles > 0 {
             // Cannot fail: the machine is powered for as long as it exists.
             try? machine.run(cycles: cycles)

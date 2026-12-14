@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MachineCommands: View {
     let model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let status = model.emulator.status
@@ -30,6 +31,22 @@ struct MachineCommands: View {
             isOn: Binding(get: { status.warp }, set: { _ in Task { await model.toggleWarp() } })
         )
         .keyboardShortcut("w", modifiers: [.command, .control])
+        Divider()
+        Button("Type Clipboard Text") {
+            if let text = NSPasteboard.general.string(forType: .string) {
+                model.type(text)
+            }
+        }
+        .keyboardShortcut("v", modifiers: [.command, .shift])
+        .disabled(!status.powered)
+        Button("Swap Joystick Ports") {
+            model.swapJoystickPorts()
+        }
+        .keyboardShortcut("j", modifiers: [.command, .shift])
+        Button("Show Keyboard") {
+            openWindow(id: "keyboard")
+        }
+        .keyboardShortcut("k", modifiers: [.command, .shift])
         Divider()
         Button("Set Up Firmware…") {
             model.showingSetup = true

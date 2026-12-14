@@ -63,6 +63,84 @@ void c64_frames_release(C64FrameExchange* frames);
 
 typedef enum C64Palette { C64_PALETTE_PEPTO, C64_PALETTE_COLODORE, C64_PALETTE_COUNT } C64Palette;
 
+/* The keyboard. The first 64 are positions in the 8x8 matrix, in order: the key at CIA 1 port A
+ * line a and port B line b is 8a + b. RESTORE is not in the matrix: it raises an NMI. */
+typedef enum C64Key {
+    C64_KEY_DEL,
+    C64_KEY_RETURN,
+    C64_KEY_CURSOR_RIGHT,
+    C64_KEY_F7,
+    C64_KEY_F1,
+    C64_KEY_F3,
+    C64_KEY_F5,
+    C64_KEY_CURSOR_DOWN,
+    C64_KEY_3,
+    C64_KEY_W,
+    C64_KEY_A,
+    C64_KEY_4,
+    C64_KEY_Z,
+    C64_KEY_S,
+    C64_KEY_E,
+    C64_KEY_LEFT_SHIFT,
+    C64_KEY_5,
+    C64_KEY_R,
+    C64_KEY_D,
+    C64_KEY_6,
+    C64_KEY_C,
+    C64_KEY_F,
+    C64_KEY_T,
+    C64_KEY_X,
+    C64_KEY_7,
+    C64_KEY_Y,
+    C64_KEY_G,
+    C64_KEY_8,
+    C64_KEY_B,
+    C64_KEY_H,
+    C64_KEY_U,
+    C64_KEY_V,
+    C64_KEY_9,
+    C64_KEY_I,
+    C64_KEY_J,
+    C64_KEY_0,
+    C64_KEY_M,
+    C64_KEY_K,
+    C64_KEY_O,
+    C64_KEY_N,
+    C64_KEY_PLUS,
+    C64_KEY_P,
+    C64_KEY_L,
+    C64_KEY_MINUS,
+    C64_KEY_PERIOD,
+    C64_KEY_COLON,
+    C64_KEY_AT,
+    C64_KEY_COMMA,
+    C64_KEY_POUND,
+    C64_KEY_ASTERISK,
+    C64_KEY_SEMICOLON,
+    C64_KEY_HOME,
+    C64_KEY_RIGHT_SHIFT,
+    C64_KEY_EQUALS,
+    C64_KEY_UP_ARROW,
+    C64_KEY_SLASH,
+    C64_KEY_1,
+    C64_KEY_LEFT_ARROW,
+    C64_KEY_CONTROL,
+    C64_KEY_2,
+    C64_KEY_SPACE,
+    C64_KEY_COMMODORE,
+    C64_KEY_Q,
+    C64_KEY_RUN_STOP,
+    C64_KEY_RESTORE,
+    C64_KEY_COUNT
+} C64Key;
+
+/* Joystick switches, as bits that are set while pressed. */
+#define C64_JOY_UP 0x01u
+#define C64_JOY_DOWN 0x02u
+#define C64_JOY_LEFT 0x04u
+#define C64_JOY_RIGHT 0x08u
+#define C64_JOY_FIRE 0x10u
+
 /* ---- machine ----
  *
  * A machine is not thread-safe: give it one owner, which makes every call. Nothing here touches
@@ -108,6 +186,16 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error);
 void c64_machine_power_off(C64Machine* machine);
 /* The reset button: memory is kept. Does nothing when off. */
 void c64_machine_reset(C64Machine* machine);
+
+/* Input. Keys and switches stay down until released; a reset keeps them, power on releases them.
+ * Unknown keys and ports are ignored. */
+void c64_machine_set_key(C64Machine* machine, C64Key key, bool pressed);
+/* port is 1 or 2; switches is a combination of C64_JOY_*. */
+void c64_machine_set_joystick(C64Machine* machine, unsigned port, unsigned switches);
+/* Puts PETSCII text into the KERNAL's keyboard buffer, as if typed, when the buffer is empty.
+ * Returns how many bytes it took, which may be 0: offer the rest again later. Only software that
+ * reads the keyboard through the KERNAL sees it. */
+size_t c64_machine_type_text(C64Machine* machine, const uint8_t* petscii, size_t length);
 
 /* Publishes each completed frame to frames, which is borrowed and must outlive the machine or be
  * replaced first. NULL stops publishing. */

@@ -46,16 +46,34 @@ struct Configuration: Codable, Equatable {
         }
     }
 
+    struct Input: Codable, Equatable {
+        var keyboardProfile: String?
+        var port1: String?
+        var port2: String?
+        var deadZone: Double?
+        var jumpButton: Bool?
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case keyboardProfile = "keyboard_profile"
+            case port1 = "joystick_port_1"
+            case port2 = "joystick_port_2"
+            case deadZone = "dead_zone"
+            case jumpButton = "jump_button"
+        }
+    }
+
     var schemaVersion: Int
     var paths: Paths?
     var machine: Machine?
     var video: Video?
+    var input: Input?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case paths
         case machine
         case video
+        case input
     }
 
     static let `default` = Configuration(
@@ -67,5 +85,6 @@ struct Configuration: Codable, Equatable {
             chargenROM: FirmwareRole.chargen.defaultRelativePath,
             drive1541ROM: FirmwareRole.drive1541.defaultRelativePath),
         machine: Machine(videoStandard: "PAL", sidModel: "6581"),
-        video: DisplaySettings().configuration)
+        video: DisplaySettings().configuration,
+        input: InputSettings().configuration)
 }

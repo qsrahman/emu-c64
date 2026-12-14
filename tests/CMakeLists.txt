@@ -13,7 +13,8 @@ add_executable(c64_core_tests
     unit/test_pla.c
     unit/test_machine.c
     unit/test_vicii.c
-    unit/test_video.c)
+    unit/test_video.c
+    unit/test_cia.c)
 target_link_libraries(c64_core_tests PRIVATE c64_core c64_unity)
 # The tests reach past the public API into the component headers.
 target_include_directories(c64_core_tests PRIVATE ${C64_CORE_DIR})

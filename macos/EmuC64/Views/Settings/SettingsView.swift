@@ -10,6 +10,8 @@ struct SettingsView: View {
                 .tabItem { Label("Machine", systemImage: "cpu") }
             VideoSettingsView(model: model)
                 .tabItem { Label("Video", systemImage: "display") }
+            InputSettingsView(model: model)
+                .tabItem { Label("Input", systemImage: "gamecontroller") }
             FirmwareManagerView(model: model)
                 .tabItem { Label("Firmware", systemImage: "memorychip") }
             DiagnosticsView(model: model)
@@ -81,6 +83,46 @@ private struct VideoSettingsView: View {
                 var settings = model.settings
                 settings[keyPath: path] = value
                 model.setSettings(settings)
+            })
+    }
+}
+
+private struct InputSettingsView: View {
+    let model: AppModel
+
+    var body: some View {
+        Form {
+            Picker("Keyboard mapping", selection: binding(\.profile)) {
+                ForEach(KeyboardProfile.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Text(
+                "Symbolic types the character on your key. Positional puts keys where a C64 has "
+                    + "them. Control is CTRL, Option is the Commodore key, Esc is RUN/STOP and "
+                    + "Page Up or F9 is RESTORE."
+            )
+            .foregroundStyle(.secondary)
+            Picker("Control port 1", selection: binding(\.port1)) {
+                ForEach(PortDevice.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Picker("Control port 2", selection: binding(\.port2)) {
+                ForEach(PortDevice.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Button("Swap Ports") { model.swapJoystickPorts() }
+            Slider(value: binding(\.deadZone), in: 0.05...0.95) {
+                Text("Stick dead zone")
+            }
+            Toggle("Button B pushes up (jump)", isOn: binding(\.jumpButton))
+        }
+        .formStyle(.grouped)
+    }
+
+    private func binding<Value>(_ path: WritableKeyPath<InputSettings, Value>) -> Binding<Value> {
+        Binding(
+            get: { model.inputSettings[keyPath: path] },
+            set: { value in
+                var settings = model.inputSettings
+                settings[keyPath: path] = value
+                model.setInputSettings(settings)
             })
     }
 }

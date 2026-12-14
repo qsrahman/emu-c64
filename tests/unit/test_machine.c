@@ -170,6 +170,99 @@ static void test_io_area(void) {
     TEST_ASSERT_EQUAL_HEX8(0x7F, c64_machine_peek(machine, 0xDC10));
 }
 
+/* Selects CIA 1 port A lines with select (low is selected) and returns port B. */
+static unsigned scan(unsigned select) {
+    c64_machine_poke(machine, 0xDC02, 0xFF);
+    c64_machine_poke(machine, 0xDC03, 0x00);
+    c64_machine_poke(machine, 0xDC00, (C64Byte)select);
+    return c64_machine_peek(machine, 0xDC01);
+}
+
+static void test_keyboard_matrix(void) {
+    start(C64_VIDEO_PAL);
+    power_on();
+    c64_machine_set_key(machine, C64_KEY_A, true); /* line a 1, line b 2 */
+    TEST_ASSERT_EQUAL_HEX8(0xFB, scan(0xFD));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, scan(0xFE)); /* another column */
+    TEST_ASSERT_EQUAL_HEX8(0xFB, scan(0x00)); /* all columns */
+
+    /* Three keys at the corners of a rectangle make the fourth appear. */
+    c64_machine_set_key(machine, C64_KEY_D, true); /* a 2, b 2 */
+    c64_machine_set_key(machine, C64_KEY_R, true); /* a 2, b 1 */
+    TEST_ASSERT_EQUAL_HEX8(0xF9, scan(0xFD));
+    c64_machine_set_key(machine, C64_KEY_A, false);
+    c64_machine_set_key(machine, C64_KEY_D, false);
+    c64_machine_set_key(machine, C64_KEY_R, false);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, scan(0x00));
+}
+
+static void test_joysticks_share_the_lines(void) {
+    start(C64_VIDEO_PAL);
+    power_on();
+    c64_machine_set_joystick(machine, 1, C64_JOY_UP | C64_JOY_FIRE);
+    TEST_ASSERT_EQUAL_HEX8(0xEE, scan(0xFF));
+    c64_machine_set_joystick(machine, 1, 0);
+    c64_machine_set_joystick(machine, 2, C64_JOY_LEFT);
+    c64_machine_poke(machine, 0xDC02, 0x00);
+    TEST_ASSERT_EQUAL_HEX8(0xFB, c64_machine_peek(machine, 0xDC00));
+    c64_machine_set_joystick(machine, 3, 0x1F); /* no such port */
+    TEST_ASSERT_EQUAL_HEX8(0xFB, c64_machine_peek(machine, 0xDC00));
+}
+
+/* CIA 1 interrupts through IRQ, CIA 2 and RESTORE through NMI. */
+static void test_interrupt_wiring(void) {
+    for (int chip = 0; chip < 3; chip++) {
+        /* At $C000: CLI : JMP *.  Handlers: INC $0400+chip : JMP * */
+        start(C64_VIDEO_PAL);
+        kernal[0x1FFA] = 0x10; /* NMI -> $E010 */
+        kernal[0x1FFB] = 0xE0;
+        kernal[0x1FFE] = 0x20; /* IRQ -> $E020 */
+        kernal[0x1FFF] = 0xE0;
+        memcpy(kernal, (const C64Byte[]){ 0x58, 0x4C, 0x01, 0xE0 }, 4);
+        memcpy(kernal + 0x10, (const C64Byte[]){ 0xEE, 0x00, 0x04, 0x4C, 0x13, 0xE0 }, 6);
+        memcpy(kernal + 0x20, (const C64Byte[]){ 0xEE, 0x01, 0x04, 0x4C, 0x23, 0xE0 }, 6);
+        load(C64_FIRMWARE_KERNAL, kernal, sizeof kernal);
+        power_on();
+        run(20);
+        if (chip == 2) {
+            c64_machine_set_key(machine, C64_KEY_RESTORE, true);
+        } else {
+            const unsigned base = chip == 0 ? 0xDC00 : 0xDD00;
+            c64_machine_poke(machine, (C64Word)(base + 4), 20);
+            c64_machine_poke(machine, (C64Word)(base + 5), 0);
+            c64_machine_poke(machine, (C64Word)(base + 13), 0x81);
+            c64_machine_poke(machine, (C64Word)(base + 14), 0x01);
+        }
+        run(200);
+        TEST_ASSERT_EQUAL_HEX8(chip == 0 ? 0 : 1, c64_machine_peek(machine, 0x0400));
+        TEST_ASSERT_EQUAL_HEX8(chip == 0 ? 1 : 0, c64_machine_peek(machine, 0x0401));
+    }
+}
+
+static void test_serial_bus_lines_read_back(void) {
+    start(C64_VIDEO_PAL);
+    power_on();
+    c64_machine_poke(machine, 0xDD02, 0x3F);
+    c64_machine_poke(machine, 0xDD00, 0x03);
+    TEST_ASSERT_EQUAL_HEX8(0xC0, c64_machine_peek(machine, 0xDD00) & 0xC0); /* released */
+    c64_machine_poke(machine, 0xDD00, 0x13);                                /* pull clock */
+    TEST_ASSERT_EQUAL_HEX8(0x80, c64_machine_peek(machine, 0xDD00) & 0xC0);
+    c64_machine_poke(machine, 0xDD00, 0x23); /* pull data */
+    TEST_ASSERT_EQUAL_HEX8(0x40, c64_machine_peek(machine, 0xDD00) & 0xC0);
+}
+
+static void test_typed_text_goes_to_the_kernal_buffer(void) {
+    static const uint8_t text[] = "ABCDEFGHIJKL";
+
+    start(C64_VIDEO_PAL);
+    TEST_ASSERT_EQUAL_size_t(0, c64_machine_type_text(machine, text, 12)); /* off */
+    power_on();
+    TEST_ASSERT_EQUAL_size_t(10, c64_machine_type_text(machine, text, 12));
+    TEST_ASSERT_EQUAL_HEX8('A', c64_machine_peek(machine, 0x0277));
+    TEST_ASSERT_EQUAL_HEX8(10, c64_machine_peek(machine, 0x00C6));
+    TEST_ASSERT_EQUAL_size_t(0, c64_machine_type_text(machine, text + 10, 2)); /* still full */
+}
+
 static void test_reset_keeps_memory_and_power_off_clears_it(void) {
     start(C64_VIDEO_PAL);
     power_on();
@@ -210,6 +303,11 @@ void run_machine_tests(void) {
     RUN_TEST(test_the_processor_port_banks_memory);
     RUN_TEST(test_a_program_switches_banks);
     RUN_TEST(test_io_area);
+    RUN_TEST(test_keyboard_matrix);
+    RUN_TEST(test_joysticks_share_the_lines);
+    RUN_TEST(test_interrupt_wiring);
+    RUN_TEST(test_serial_bus_lines_read_back);
+    RUN_TEST(test_typed_text_goes_to_the_kernal_buffer);
     RUN_TEST(test_reset_keeps_memory_and_power_off_clears_it);
     RUN_TEST(test_raster_compare_line_311_exists_only_on_pal);
     stop();
