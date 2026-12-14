@@ -1368,9 +1368,9 @@ The project must not distribute proprietary Commodore firmware or commercial gam
 
 ## 29. Phased implementation plan
 
-Phases are ordered by dependency. Each phase must end with a working, testable deliverable. Detailed execution tasks are in `PLAN.md`; executable agent prompts are in `PROMPTS.md`.
+✅ marks a finished phase; `PLAN.md` records what each one left out. Phases are ordered by dependency. Each phase must end with a working, testable deliverable. Detailed execution tasks are in `PLAN.md`; executable agent prompts are in `PROMPTS.md`.
 
-### Phase 0 — Repository, C17 core package, and native macOS shell
+### Phase 0 — Repository, C17 core package, and native macOS shell ✅ Done
 
 - Establish the CMake C17 core and Unity tests.
 - Create the local Swift package exposing the same C core public API.
@@ -1381,14 +1381,14 @@ Phases are ordered by dependency. Each phase must end with a working, testable d
 
 **Gate:** C core builds/tests independently; SwiftUI app launches; C17 is enforced; the app can import the C API; core contains no Apple framework imports; data directory tree is created correctly.
 
-### Phase 1 — Core types, bus, memory, and 6510 CPU
+### Phase 1 — Core types, bus, memory, and 6510 CPU ✅ Done
 
 - Implement core types, test bus, RAM, CPU state, 6510 processor port, official instructions, addressing modes, and trace/disassembler foundations.
 - Establish a CPU execution representation that can evolve into per-bus-cycle execution.
 
 **Gate:** Official CPU instruction and addressing tests pass to the documented level; no host undefined behavior is known; CPU tests run without the macOS app.
 
-### Phase 2 — PLA, ROM management, machine reset, and BASIC boot
+### Phase 2 — PLA, ROM management, machine reset, and BASIC boot ✅ Done
 
 - Implement the PLA and memory banking.
 - Implement Swift ROM discovery/validation/selection and C firmware loading from byte buffers.
@@ -1396,7 +1396,7 @@ Phases are ordered by dependency. Each phase must end with a working, testable d
 
 **Gate:** With user-supplied compatible firmware, the machine reaches BASIC READY; missing firmware diagnostics work; memory banking tests pass.
 
-### Phase 3 — VIC-II functional video and Metal presentation
+### Phase 3 — VIC-II functional video and Metal presentation ✅ Done
 
 - Implement VIC-II registers and modes, sprites, palette and raster output on a per-cycle sequencer, with badline and sprite bus stalls.
 - Add the CPU's RDY input and per-source IRQ and NMI lines.
@@ -1404,7 +1404,7 @@ Phases are ordered by dependency. Each phase must end with a working, testable d
 
 **Gate:** BASIC display and supported text/bitmap/sprite test programs render in the SwiftUI window with stable aspect ratio and scaling.
 
-### Phase 4 — CIA, keyboard, and joystick
+### Phase 4 — CIA, keyboard, and joystick ✅ Done
 
 - Implement CIA ports/timers/interrupts.
 - Implement the keyboard matrix and CIA joystick lines.

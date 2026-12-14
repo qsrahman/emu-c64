@@ -23,19 +23,19 @@ The two halves meet only at the documented public C API. The C core must remain 
 ## 2. Phase dependency map
 
 ```text
-Phase 0  Repository + C17 package + SwiftUI shell + data paths
+Phase 0  Repository + C17 package + SwiftUI shell + data paths  ✅
    |
    v
-Phase 1  CPU + base memory/bus
+Phase 1  CPU + base memory/bus  ✅
    |
    v
-Phase 2  PLA + firmware + machine reset + BASIC boot
+Phase 2  PLA + firmware + machine reset + BASIC boot  ✅
    |
    v
-Phase 3  VIC-II functional video + Metal presentation
+Phase 3  VIC-II functional video + Metal presentation  ✅
    |
    v
-Phase 4  CIA + keyboard + joystick
+Phase 4  CIA + keyboard + joystick  ✅
    |
    v
 Phase 5  SID + AVFoundation audio
@@ -73,7 +73,9 @@ Every phase must preserve these properties:
 9. Every phase adds tests and updates relevant documentation.
 10. Completion reports describe actual commands/results, not assumed success.
 
-## 4. Phase 0 — Repository, C17 core package, and native macOS shell
+## 4. Phase 0 — Repository, C17 core package, and native macOS shell ✅ Done
+
+**Status (2026-12-14): ✅ done.** The CI workflow is written but has never run: the repository has no remote.
 
 ### Objective
 
@@ -81,7 +83,7 @@ Create the complete development foundation: CMake C17 core, Unity tests, Swift p
 
 ### Work packages
 
-**0.1 Repository and build foundation**
+**0.1 Repository and build foundation** ✅
 
 - Establish the repository structure from `SPECS.md`.
 - Add top-level CMake project with `LANGUAGES C`, C17 required, extensions disabled, and Debug/Release presets.
@@ -92,7 +94,7 @@ Create the complete development foundation: CMake C17 core, Unity tests, Swift p
 - Ensure the app's SwiftPM target and CMake target compile the same C source tree with the same public headers and C17 standard.
 - Add a verification script/test to detect source or compile-setting drift.
 
-**0.2 Native application shell**
+**0.2 Native application shell** ✅
 
 - Create the Xcode macOS app project and `EmuC64` scheme.
 - Add SwiftUI app entry, main window, app model, and emulator-controller placeholder.
@@ -101,7 +103,7 @@ Create the complete development foundation: CMake C17 core, Unity tests, Swift p
 - Add the `NSViewRepresentable`/`MTKView` shell with a Metal clear/present path.
 - Do not implement C64 hardware in this phase.
 
-**0.3 App data and configuration**
+**0.3 App data and configuration** ✅
 
 - Resolve Foundation Application Support directory.
 - Implement absolute `EMU_C64_HOME` override and fallback diagnostics.
@@ -110,7 +112,7 @@ Create the complete development foundation: CMake C17 core, Unity tests, Swift p
 - Decide and document direct-distribution versus App Sandbox behavior, entitlements, and the effective Application Support location. Validate EMU_C64_HOME accessibility under the chosen policy.
 - Do not create firmware files.
 
-**0.4 Quality workflow**
+**0.4 Quality workflow** ✅
 
 - Add XCTest path/config tests and C Unity smoke tests.
 - Add CI for the available macOS/Xcode runners.
@@ -142,7 +144,9 @@ Create the complete development foundation: CMake C17 core, Unity tests, Swift p
 
 Do not proceed until all are resolved or explicitly documented as blockers.
 
-## 5. Phase 1 — Core types, bus, memory, and 6510 CPU
+## 5. Phase 1 — Core types, bus, memory, and 6510 CPU ✅ Done
+
+**Status (2026-12-14): ✅ done.** Seven unstable undocumented opcodes are deliberately not modelled ([docs/cpu-6510.md](docs/cpu-6510.md)).
 
 ### Objective
 
@@ -150,20 +154,20 @@ Implement the 6510 CPU and minimal memory/bus foundation with comprehensive test
 
 ### Work packages
 
-**1.1 Core contracts**
+**1.1 Core contracts** ✅
 
 - Define public result/error types, machine configuration structures, address/cycle types, and opaque machine/component handles.
 - Document ownership, pointer lifetime, error behavior, and thread-safety.
 - Design CPU/bus representation to support future bus-cycle execution.
 
-**1.2 Memory and bus**
+**1.2 Memory and bus** ✅
 
 - Implement 64 KiB base RAM for isolated CPU tests.
 - Implement source-aware bus read/write operations.
 - Establish I/O and external memory-view interfaces without implementing device behavior.
 - Add boundary and mirroring test scaffolding.
 
-**1.3 6510 CPU**
+**1.3 6510 CPU** ✅
 
 - Implement A/X/Y/PC/SP/P registers.
 - Implement official NMOS 6510/6502 instructions and addressing modes.
@@ -193,7 +197,9 @@ Implement the 6510 CPU and minimal memory/bus foundation with comprehensive test
 - Functional tests omit important flags/addressing edge cases.
 - Undocumented opcode support is misrepresented.
 
-## 6. Phase 2 — PLA, ROM management, machine reset, and BASIC boot
+## 6. Phase 2 — PLA, ROM management, machine reset, and BASIC boot ✅ Done
+
+**Status (2026-12-14): ✅ done.** BASIC boot is checked with user-supplied ROMs on PAL and NTSC. No ROM revision is recognized yet.
 
 ### Objective
 
@@ -201,14 +207,14 @@ Assemble CPU, memory, PLA, and user firmware into a bootable C64 machine.
 
 ### Work packages
 
-**2.1 Machine profile and PLA**
+**2.1 Machine profile and PLA** ✅
 
 - Define C64 machine profiles and PAL/NTSC profile data.
 - Implement processor-port-driven PLA mapping.
 - Implement BASIC/KERNAL/character ROM overlays, RAM visibility, I/O decode, cartridge-line inputs, and documented open-bus behavior.
 - Separate CPU memory view from VIC-II memory access.
 
-**2.2 Firmware pipeline**
+**2.2 Firmware pipeline** ✅
 
 - Implement Swift firmware discovery and path overrides.
 - Validate BASIC 8 KiB, KERNAL 8 KiB, character ROM 4 KiB, and profile-dependent 1541 firmware sizes.
@@ -216,7 +222,7 @@ Assemble CPU, memory, PLA, and user firmware into a bootable C64 machine.
 - Pass firmware bytes and fingerprints into the C API; C validates and copies them.
 - Add native Firmware Manager view with statuses, paths, browse buttons, and diagnostics.
 
-**2.3 Machine lifecycle**
+**2.3 Machine lifecycle** ✅
 
 - Implement machine create/configure/power-on/reset/power-off.
 - Implement reset vector and processor-port initial state.
@@ -244,7 +250,9 @@ Assemble CPU, memory, PLA, and user firmware into a bootable C64 machine.
 - C core retains pointers into temporary Swift `Data` memory.
 - Unknown ROM hashes are incorrectly identified as a known revision.
 
-## 7. Phase 3 — VIC-II functional video and Metal presentation
+## 7. Phase 3 — VIC-II functional video and Metal presentation ✅ Done
+
+**Status (2026-12-14): ✅ done.** The VIC-II is not proven cycle-accurate ([docs/timing.md](docs/timing.md)). The Settings window and setup screen have not been checked by eye.
 
 ### Objective
 
@@ -252,7 +260,7 @@ Generate C64 video frames in C and present them efficiently through a native Met
 
 ### Work packages
 
-**3.1 VIC-II model**
+**3.1 VIC-II model** ✅
 
 - Drive the chip from a per-cycle table, one per chip model; no line or frame renderer.
 - Add the CPU's RDY input and per-source IRQ and NMI lines, and stall the CPU for badlines and sprite fetches.
@@ -263,21 +271,21 @@ Generate C64 video frames in C and present them efficiently through a native Met
 - Implement eight sprites, expansion, multicolor, priority, and collision flags.
 - Implement VIC-specific memory view and bank mapping.
 
-**3.2 Frame publication**
+**3.2 Frame publication** ✅
 
 - Define packed framebuffer format, dimensions, stride, visible area, sequence number, and palette contract.
 - Implement bounded triple-buffer/lease exchange.
 - Ensure the emulation producer never blocks on renderer consumption.
 - Add deterministic frame fixtures and hashes.
 
-**3.3 Metal renderer**
+**3.3 Metal renderer** ✅
 
 - Complete `MTKView` integration through `NSViewRepresentable`.
 - Acquire frame, copy into renderer-owned upload memory, release frame lease, update Metal texture, and draw.
 - Implement aspect-preserving and integer scaling.
 - Add display settings and optional Metal shader hooks.
 
-**3.4 Application experience**
+**3.4 Application experience** ✅
 
 - Add a Settings window (⌘,) covering machine type, SID model, video and ROMs.
 - Add a first-run setup screen and drag-and-drop for ROM files.
@@ -306,7 +314,9 @@ Generate C64 video frames in C and present them efficiently through a native Met
 - VIC-II rendering is incorrectly coupled to SwiftUI/Metal.
 - A per-cycle sequencer is advertised as cycle exact before timing tests show it.
 
-## 8. Phase 4 — CIA, keyboard, and joystick
+## 8. Phase 4 — CIA, keyboard, and joystick ✅ Done
+
+**Status (2026-12-14): ✅ done, except 4.3.** Controller buttons cannot be remapped (only the dead zone, port assignment and a jump button), and no physical gamepad has been tried. Focus loss is covered by code, not by a manual test.
 
 ### Objective
 
@@ -314,7 +324,7 @@ Implement CIA hardware and a robust native input path for typing and joystick co
 
 ### Work packages
 
-**4.1 CIA devices**
+**4.1 CIA devices** ✅
 
 - Implement CIA 1/CIA 2 registers, ports, DD registers, timers, interrupts, serial/TOD foundations.
 - Model timer start, reload and underflow delays as pipeline stages.
@@ -322,7 +332,7 @@ Implement CIA hardware and a robust native input path for typing and joystick co
 - Implement CIA 2 VIC bank bits and IEC endpoints.
 - Implement Restore/NMI behavior.
 
-**4.2 AppKit keyboard integration**
+**4.2 AppKit keyboard integration** ✅
 
 - Implement focusable AppKit display view.
 - Capture keyDown/keyUp and modifier transitions.
@@ -331,7 +341,7 @@ Implement CIA hardware and a robust native input path for typing and joystick co
 - Implement Run/Stop, Restore, Commodore, function keys, modifier combinations, and key-repeat policy.
 - Release stuck keys on focus/window/app deactivation.
 
-**4.3 GameController integration**
+**4.3 GameController integration** ⚠️ Partly done
 
 - Discover controllers and track connection lifecycle.
 - Map d-pad, sticks, and buttons to joystick ports.

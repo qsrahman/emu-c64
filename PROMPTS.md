@@ -56,7 +56,7 @@ At completion, report implemented work, files changed, design decisions, exact c
 
 ---
 
-# 2. Phase 0 — Repository, C17 core package, and native macOS shell
+# 2. Phase 0 — Repository, C17 core package, and native macOS shell ✅ Done
 
 **Goal:** Establish the repository, strict C17 core build and tests, a SwiftUI macOS app, the Swift/C integration path, and application data/ROM directory services. Do not implement C64 hardware yet.
 
@@ -123,7 +123,7 @@ Do not proceed to Phase 1. Finish with the required completion report and phase 
 
 ---
 
-# 3. Phase 1 — Core types, bus, memory, and 6510 CPU
+# 3. Phase 1 — Core types, bus, memory, and 6510 CPU ✅ Done
 
 **Goal:** Implement a thoroughly tested 6510 CPU and the minimum C memory/bus foundation. Full PLA and firmware boot are Phase 2.
 
@@ -168,7 +168,7 @@ Run focused CPU tests, full current C tests, and static analysis. Do not start P
 
 ---
 
-# 4. Phase 2 — PLA, ROM management, machine reset, and BASIC boot
+# 4. Phase 2 — PLA, ROM management, machine reset, and BASIC boot ✅ Done
 
 **Goal:** Assemble a bootable C64 machine using firmware selected by the user through the native SwiftUI application.
 
@@ -217,7 +217,7 @@ Do not proceed to Phase 3. Finish with the required completion report and machin
 
 ---
 
-# 5. Phase 3 — VIC-II functional video and Metal presentation
+# 5. Phase 3 — VIC-II functional video and Metal presentation ✅ Done
 
 **Goal:** Implement functional video generation in C and present the resulting frames through SwiftUI/MetalKit.
 
@@ -262,7 +262,7 @@ Do not claim raster-cycle accuracy for behavior deferred to Phase 6. Do not proc
 
 ---
 
-# 6. Phase 4 — CIA, keyboard, and joystick
+# 6. Phase 4 — CIA, keyboard, and joystick ✅ Done
 
 **Goal:** Implement CIA behavior and connect native macOS keyboard/game-controller events to the emulated C64 input matrix and joystick pins.
 
