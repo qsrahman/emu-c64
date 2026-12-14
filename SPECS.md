@@ -677,9 +677,9 @@ Media files are read by the Swift frontend using Foundation. The C core receives
 
 ### 15.5 Later formats
 
+- T64: tape archive/container (Phase 7).
+- P00: PC64 program container (Phase 7).
 - G64: track-level disk image.
-- T64: tape archive/container.
-- P00: PC64 program container.
 - D71: 1571 disk image.
 - D81: 1581 disk image.
 
@@ -1432,13 +1432,14 @@ The project must not distribute proprietary Commodore firmware or commercial gam
 - Implement media parser APIs operating on caller-supplied byte buffers.
 - Add Swift file-import flows and native media management UI.
 - Implement PRG loading, D64 host-side file browsing, TAP playback, and supported CRT cartridges.
+- Load programs from T64 and P00, warp while the tape motor runs, and add pause-in-background, run-or-load drop targets, and joystick autofire.
 
 **Gate:** Supported media can be imported, validated, mounted, used, and ejected safely; malformed media is rejected.
 
 ### Phase 8 — Save states and debugger
 
 - Implement versioned C state serialization and compatibility validation.
-- Add Swift file persistence, save slots, snapshots, and debugger UI.
+- Add Swift file persistence, save slots with thumbnails, automatic snapshots for going back a few seconds, and debugger UI with a bus/DMA overlay and labels.
 
 **Gate:** Save/load round-trip works; corrupt/incompatible files are rejected; debugger can pause, inspect, step, and resume.
 
@@ -1454,6 +1455,7 @@ The project must not distribute proprietary Commodore firmware or commercial gam
 - Improve VIC-II/SID/chip-revision behavior and cartridge families.
 - Improve native macOS UX, preferences, keyboard profiles, display effects, and accessibility.
 - Run fuzzers, sanitizers, regression tests, and release packaging.
+- Optionally, where hardening is not at risk: video recording, more CRT effects, mouse and paddles, REU, and run-ahead.
 
 **Gate:** macOS release builds and tests pass on documented architectures; known limits and supported formats are published; no proprietary firmware/software is bundled without authorization.
 

@@ -483,6 +483,7 @@ Implement robust byte-buffer media parsers and native media import workflows.
 - Implement D64 35-track parser, BAM/directory traversal, file extraction, optional error table, and write-protection state.
 - Implement TAP validation, pulse stream, datasette motor/transport behavior.
 - Implement CRT validation, chip packets, cartridge type profiles, and supported bank mappings.
+- Implement T64 archive and P00 container parsing: both wrap programs that load like a PRG.
 - Harden parser integer arithmetic, offsets, sizes, and allocation limits.
 
 **7.2 Swift media services/UI**
@@ -491,12 +492,20 @@ Implement robust byte-buffer media parsers and native media import workflows.
 - Add Media Manager view for disk/tape/cartridge mount/eject and status.
 - Implement recent media with valid bookmark/security-scope policy.
 - Show structured parse errors.
+- List a D64 or T64 directory in the Media Manager; double-clicking a file loads it.
+- Warp automatically while the datasette motor runs, with a setting to turn this off.
 
 **7.3 Compatibility boundaries**
 
 - Document D64 host parsing versus actual 1541 drive emulation.
 - Do not claim custom-loader/protection support from sector parsing.
 - Keep all media bytes inside owned C media objects after mount.
+
+**7.4 Small frontend additions (independent of the parsers)**
+
+- Add a setting to pause while the app is in the background.
+- While a file is dragged over the window, show a drop overlay with two targets: run, or load without running.
+- Add joystick autofire with adjustable speed. It changes only the input the machine receives.
 
 ### Deliverables
 
@@ -538,14 +547,16 @@ Implement portable state serialization and a useful native debugger without expo
 **8.2 Swift save-state service**
 
 - Write/read state files under `states/`.
-- Add save slots, quick save/load, metadata, and optional thumbnails.
+- Add save slots, quick save/load, metadata, and thumbnails. Reserve the thumbnail in the state format from the first version.
+- Take automatic snapshots into a bounded in-memory ring and offer going back a few seconds.
 - Restore only at a safe worker boundary.
 - Clear/resynchronize audio/video output after restore.
 
 **8.3 Debugger UI/API**
 
 - Add CPU registers, disassembly, memory, breakpoints, trace, VIC-II, CIA, SID, and bus views.
-- Add a bus and DMA overlay on the display.
+- Add a bus and DMA overlay on the display, fed by the per-cycle trace hook.
+- Load label files and show their names in the disassembly.
 - Add pause, continue, step, and breakpoint commands.
 - Use copied snapshots and worker-serialized APIs only.
 
@@ -636,6 +647,18 @@ Improve accuracy where evidence justifies it, finish the macOS experience, and m
 - Improve Metal scaling, shaders, fullscreen, high-DPI behavior, and resource lifecycle.
 - Improve audio interruption, mute/volume, and diagnostics.
 - Add accessibility, keyboard navigation, error messaging, and first-run setup polish.
+
+**10.4 Optional features**
+
+Do these only if the hardening below is not at risk.
+
+- Video recording with sound, through AVFoundation.
+- Further CRT shader effects beyond scanlines.
+- 1351 mouse and paddles on the control ports.
+- REU memory expansion.
+- Run-ahead to cut input lag; it depends on Phase 8 state serialization.
+
+Not planned: printers, RS-232 and networking, network play, other Commodore machines, and remote-control servers. The ideas in 7.4, 8 and 10.4 come from VirtualC64 and VICE; both are GPL, so implement them independently and copy no code.
 
 **10.3 Hardening and release**
 

@@ -396,14 +396,16 @@ C CORE
 4. Implement TAP version/length validation and pulse-data parsing. Connect pulse timing and datasette motor/input state to the machine.
 5. Implement CRT header/chip packet parsing, cartridge type validation, bank data, and initial supported cartridge mappings.
 6. Return structured parser errors with offsets/reasons. Avoid unbounded allocation and integer overflow.
-7. Provide mount/eject interfaces that copy bytes into machine-owned storage or use an explicit owned media object.
+7. Provide mount/eject interfaces that copy bytes into machine-owned storage or use an explicit owned media object. Also parse T64 archives and P00 containers, whose programs load like a PRG.
 
 SWIFT FRONTEND
 8. Implement native file import with SwiftUI fileImporter or AppKit panels, including security-scoped URL access when needed.
 9. Add MediaManagerView for disk/tape/cartridge insertion/ejection, current media metadata, write-protection state, and recent items.
 10. Persist recent file information only where bookmarks/security scope are handled correctly. Do not assume a sandboxed app can reopen arbitrary URLs without permission.
 11. Display parse failures as actionable alerts with filename and reason.
-12. Keep host-side D64 directory browsing usable without a 1541 ROM.
+12. Keep host-side D64 directory browsing usable without a 1541 ROM. Double-clicking a file in a D64 or T64 listing loads it.
+
+Also: warp automatically while the datasette motor runs (with a setting), add a setting to pause in the background, offer run and load-only drop targets while a file is dragged over the window, and add joystick autofire.
 
 TESTING
 - Use synthetic and legally redistributable parser fixtures.
@@ -441,9 +443,9 @@ C CORE STATE FORMAT
 
 SWIFT PERSISTENCE/UI
 9. Implement save/load file services in Swift using the app `states/` directory and native save/open panels.
-10. Add named save slots, quick save/load, metadata, optional frontend screenshot thumbnail, and clear incompatibility errors.
+10. Add named save slots, quick save/load, metadata, a screenshot thumbnail reserved in the format from the first version, automatic snapshots in a bounded ring for going back a few seconds, and clear incompatibility errors.
 11. Implement debugger windows in SwiftUI: CPU registers, disassembly, memory viewer, breakpoint list, VIC-II raster/register state, CIA state, SID state, and machine status.
-12. Use copied C snapshots and typed controller commands. Do not allow debugger views to read mutable C internals. Add a bus and DMA overlay on the display.
+12. Use copied C snapshots and typed controller commands. Do not allow debugger views to read mutable C internals. Add a bus and DMA overlay on the display, and load label files for the disassembly.
 13. Implement pause, resume, single-step, breakpoints, and memory inspection/editing only through worker-serialized APIs.
 14. Ensure UI remains responsive with large state files and never performs file I/O on the emulation worker.
 
@@ -521,6 +523,8 @@ NATIVE MACOS POLISH
 10. Improve AVFoundation interruption handling, audio settings, underrun reporting, and mute/volume controls.
 11. Add accessibility labels, keyboard navigation, appropriate errors, and native app behavior.
 12. Verify user data and ROM paths across app upgrades and changes in working directory.
+
+Optional, only if release hardening is not at risk (PLAN.md 10.4): video recording, more CRT effects, mouse and paddles, REU, and run-ahead.
 
 RELEASE HARDENING
 13. Run C and Swift static analysis, ASan/UBSan, Thread Sanitizer where supported, parser fuzzing, and long-duration stability tests.
