@@ -1,0 +1,135 @@
+# Onboarding: the EmuC64 app
+
+The macOS app around the emulator: SwiftUI for windows and menus, Metal for the picture,
+AVFoundation for sound, AppKit and GameController for input. It owns everything the Mac provides:
+files, devices and UI. It emulates nothing; that is [C64Core](onboarding-core.md).
+
+## Get it running
+
+You need macOS 14 or later on Apple silicon and Xcode 16 or later, with the Metal Toolchain
+component (`xcodebuild -downloadComponent MetalToolchain`).
+
+```bash
+open macos/EmuC64.xcodeproj
+```
+
+Choose the **EmuC64** scheme and run. Tests from the command line:
+
+```bash
+xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -configuration Debug -destination 'platform=macOS' test
+```
+
+The app starts without ROMs and shows a setup sheet. To boot you need your own BASIC, KERNAL and
+character ROMs ([roms.md](roms.md)). The tests need none: they use synthetic firmware.
+
+To try things without touching your own settings, set `EMU_C64_HOME` to an absolute path. The
+scheme's test action already does.
+
+## Layout
+
+All paths are under `macos/EmuC64/`. New files are picked up without editing the project.
+
+| Folder | Contents | Start with |
+|---|---|---|
+| `App/` | Scenes, menus, preview model | `EmuC64App.swift` |
+| `Models/` | `AppModel` and settings types | `AppModel.swift` |
+| `Controllers/` | The emulator thread and its handle | `EmulatorWorker.swift` |
+| `Bridge/` | Swift wrappers over the C API | `Machine.swift` |
+| `Views/` | SwiftUI views and the Metal view host | `MainWindowView.swift` |
+| `Graphics/` | Renderer, shaders, picture geometry | `DisplayRenderer.swift` |
+| `Input/` | Keyboard, joysticks, the display's `NSView` | `InputController.swift` |
+| `Audio/` | Audio device and rate correction | `AudioOutput.swift` |
+| `Services/` | Files: data folder, config, ROMs, screenshots | `DataDirectory.swift` |
+
+## Who owns what
+
+```text
+EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, Firmware services
+    │                 └─ EmulatorController ─ EmulatorWorker (thread) ─ Machine ──▶ C64Core
+    ├─ InputController ◀─ EmulatorView (keys), VirtualKeyboardView, GameController
+    ├─ MainWindowView ─ EmulatorDisplayContainer ─ MetalDisplayView ─ DisplayRenderer
+    │                └─ FirmwareSetupView
+    └─ SettingsView
+```
+
+`AppModel` is the root object: `@Observable`, on the main actor, created once. Views read it and
+call its methods. It never touches the machine directly.
+
+## Three threads
+
+This is the part to understand first.
+
+**Main actor.** All UI, `AppModel`, rendering and input.
+
+**Emulator thread** (`EmulatorWorker`). The only code that touches the C machine. Others queue a
+`MachineCommand`:
+
+- `send` waits until the worker has applied the command, and throws if it failed.
+- `post` does not wait. Input and audio settings use it.
+
+The worker replies with `MachineStatus` copies about ten times a second. Every 4 ms it runs the
+cycles that have elapsed (`PacingAccumulator`); in warp it runs flat out in small chunks.
+
+**Audio thread.** The `AVAudioSourceNode` render block. It only reads the sample ring into memory
+allocated once. It must not block, allocate, lock, log or touch the UI. This is a hard rule.
+
+Video and audio cross threads through the two C objects built for it, wrapped by `FrameExchange` and
+`AudioBuffer`. Both outlive any machine, so powering off cannot leave a dangling pointer.
+
+## Follow a feature through
+
+**Power on.** `AppModel.powerOn` re-reads the ROMs (`FirmwareInspector`), stops with a message if one
+is missing, then sends `.powerOn`. The worker creates a new `Machine`. A machine exists only while
+powered.
+
+**A key press.** `EmulatorView.keyDown` → `InputController` → `KeyboardMapper` (Mac key to C64 keys)
+→ `.setInput` → the worker, where `KeyPacer` holds each change long enough for the KERNAL to see it.
+
+**A frame.** The machine publishes to the frame exchange. `DisplayRenderer.draw` takes the newest
+frame, copies it into a texture, releases it and draws. The same code serves screenshots.
+
+**Opening a PRG.** `AppModel.openProgram` reads and validates the file, power cycles, then sends
+`.startProgram`. The worker runs the machine to BASIC's prompt, loads and types `RUN`.
+
+## Making a change
+
+**A new machine action.** Add a case to `MachineCommand`, handle it in `EmulatorWorker.apply`, add a
+method to `EmulatorController`, call it from `AppModel`, then add the button or menu item.
+
+**A new C function.** Wrap it in `Bridge/`. Keep imported C types out of views and models where you
+can, and turn failures into `CoreError`.
+
+**A new setting.** Add it to `Configuration` with its coding key, to the matching settings struct
+with a default, to `ConfigurationStore` if it is a new section, and to `SettingsView`. A missing or
+unknown value must mean the default.
+
+## Things that will surprise you
+
+- **Menus must read `emulator.mode`, not `emulator.status`.** Status changes ten times a second,
+  and a menu rebuilt that often makes AppKit log warnings.
+- **The window has the picture's shape.** `EmulatorView` locks it, so nothing else can be laid out
+  beside or below the display. Put messages over it, or status in the title bar.
+- **Saving settings never rewrites the whole file.** `ConfigurationStore` replaces one section and
+  keeps keys it does not know. A file it cannot parse is left alone.
+- **Release keys on focus loss.** The key-up events never arrive. See `releaseAll`.
+- **The app is not sandboxed**, so recent files are plain paths. Sandboxing would need
+  security-scoped bookmarks.
+- **AppKit and GameController types stop in `Input/`.** The worker and core see C64 keys and
+  joystick switches only.
+
+## Tests
+
+`macos/EmuC64Tests/` is XCTest, hosted in the app.
+
+- Logic is kept in small value types (`KeyboardMapper`, `PacingAccumulator`, `DisplayGeometry`) so
+  it can be tested without UI. Follow that when you can.
+- `AppModelTests` drives a whole model against `SyntheticFirmware`, a few bytes standing in for a
+  KERNAL.
+- File tests subclass `TemporaryDirectoryTestCase`, which gives a folder with a space in its name.
+
+SwiftUI previews use `AppModel.preview()`, which has its own temporary data folder.
+
+## Further reading
+
+[architecture.md](architecture.md), [input.md](input.md), [roms.md](roms.md),
+[media-formats.md](media-formats.md) and [development.md](development.md).
