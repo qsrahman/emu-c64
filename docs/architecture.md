@@ -23,6 +23,8 @@ EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePath
   exchange outlives any machine, so powering off cannot leave the renderer with a dangling buffer.
 - `DisplayRenderer` draws the chosen part of the frame with the machine's pixel aspect. It redraws at
   the display rate while the machine runs and only on changes otherwise.
+- `EmulatorView` locks the window to the picture's shape, so there are bars only in full screen. The
+  window's content must therefore be the picture alone: status goes in the title bar's subtitle.
 - Warp runs the machine without pacing, in chunks short enough to keep commands responsive.
 - `InputController` combines the Mac keyboard, the on-screen keyboard and controllers into one
   `InputState` and posts it to the worker on change. AppKit and GameController types stop there;

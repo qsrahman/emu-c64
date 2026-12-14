@@ -84,6 +84,16 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
         self.textures = textures
     }
 
+    /// The shape of the picture as shown. Before the first frame, a PAL picture with its border.
+    var pictureSize: CGSize {
+        let source =
+            lastFrame.sequence == 0
+            ? CGSize(width: 384, height: 272) : lastFrame.crop(for: settings.border).size
+        return CGSize(
+            width: source.width * DisplayGeometry.pixelAspect(isNTSC: isNTSC),
+            height: source.height)
+    }
+
     /// Takes a newer frame if there is one, releasing the lease before drawing.
     func update() {
         frames.withLatestFrame { frame in
@@ -140,6 +150,7 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         update()
+        (view as? EmulatorView)?.pictureSize = pictureSize
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
             let commands = encode(pass, size: view.drawableSize)
         else { return }

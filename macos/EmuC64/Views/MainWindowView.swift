@@ -5,33 +5,25 @@ struct MainWindowView: View {
 
     var body: some View {
         let status = model.emulator.status
-        VStack(spacing: 0) {
-            EmulatorDisplayContainer(model: model)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.black)
-
-            ForEach(problems, id: \.self) { problem in
-                Label(problem, systemImage: "exclamationmark.triangle")
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 6)
-            }
-            HStack {
-                Text(summary(of: status))
-                Spacer()
-                if let screenshot = model.lastScreenshot {
-                    Button("Show Screenshot") {
-                        NSWorkspace.shared.activateFileViewerSelecting([screenshot])
+        // The content is the picture alone, so the window can keep the picture's shape.
+        EmulatorDisplayContainer(model: model)
+            .background(.black)
+            .overlay(alignment: .bottom) {
+                if !problems.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(problems, id: \.self) { problem in
+                            Label(problem, systemImage: "exclamationmark.triangle")
+                                .textSelection(.enabled)
+                        }
                     }
-                    .buttonStyle(.link)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(.regularMaterial)
                 }
             }
-            .font(.callout)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-        }
-        .frame(minWidth: 640, minHeight: 520)
+            .frame(minWidth: 560, minHeight: 420)
+            .navigationSubtitle(summary(of: status))
         .toolbar { toolbar(for: status) }
         .sheet(isPresented: $model.showingSetup) {
             FirmwareSetupView(model: model)

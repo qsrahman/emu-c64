@@ -19,6 +19,12 @@ struct EmuC64App: App {
                 Button("Save Screenshot") { model.saveScreenshot() }
                     .keyboardShortcut("s")
                     .disabled(!model.emulator.mode.powered)
+                Button("Show Last Screenshot") {
+                    if let screenshot = model.lastScreenshot {
+                        NSWorkspace.shared.activateFileViewerSelecting([screenshot])
+                    }
+                }
+                .disabled(model.lastScreenshot == nil)
             }
             CommandMenu("Machine") {
                 MachineCommands(model: model)
