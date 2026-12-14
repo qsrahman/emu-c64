@@ -35,6 +35,16 @@ These three are safe from any thread and allocate nothing.
 
 A soft reset keeps held keys and switches; power on releases them.
 
+## Programs
+
+| Function | Notes |
+|---|---|
+| `c64_prg_inspect` | validates a PRG and says where it loads; no machine needed |
+| `c64_machine_basic_ready` | BASIC is at its prompt, so a program can be loaded |
+| `c64_machine_load_prg` | copies a PRG into RAM and, for BASIC, sets its pointers; see [media formats](media-formats.md) |
+
+The image is borrowed for the call only.
+
 ## Sound
 
 | Function | Notes |

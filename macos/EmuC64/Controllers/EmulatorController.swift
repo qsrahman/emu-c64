@@ -62,6 +62,10 @@ final class EmulatorController {
         worker.post(.type(petscii))
     }
 
+    func startProgram(_ data: Data) async throws {
+        try await worker.send(.startProgram(data))
+    }
+
     func setSampleRate(_ rate: UInt32) {
         worker.post(.setSampleRate(rate))
     }

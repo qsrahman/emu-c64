@@ -54,6 +54,76 @@ static C64MachineSnapshot snapshot(void) {
     return result;
 }
 
+static void stop(void);
+
+static void test_prg_load(void) {
+    static const uint8_t prg[] = { 0x01, 0x08, 0x11, 0x22, 0x33 };
+    static const uint8_t under_io[] = { 0x20, 0xD0, 0x44 };
+    C64Program program;
+
+    start(C64_VIDEO_PAL);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE,
+                          c64_machine_load_prg(machine, prg, sizeof prg, NULL, &error));
+    power_on();
+    run(100);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(C64_RESULT_OK,
+                                  c64_machine_load_prg(machine, prg, sizeof prg, &program, &error),
+                                  error.message);
+    TEST_ASSERT_EQUAL_HEX16(0x0801, program.address);
+    TEST_ASSERT_EQUAL_UINT32(3, program.length);
+    TEST_ASSERT_TRUE(program.basic);
+    TEST_ASSERT_EQUAL_HEX8(0x11, c64_machine_peek(machine, 0x0801));
+    TEST_ASSERT_EQUAL_HEX8(0x33, c64_machine_peek(machine, 0x0803));
+    for (C64Word pointer = 0x2D; pointer <= 0x31; pointer += 2) {
+        TEST_ASSERT_EQUAL_HEX8(0x04, c64_machine_peek(machine, pointer));
+        TEST_ASSERT_EQUAL_HEX8(0x08, c64_machine_peek(machine, (C64Word)(pointer + 1)));
+    }
+
+    /* Not BASIC: BASIC's pointers stay, and the VIC-II register under the RAM is untouched. */
+    c64_machine_poke(machine, 0xD020, 0x02);
+    TEST_ASSERT_EQUAL_INT(
+        C64_RESULT_OK, c64_machine_load_prg(machine, under_io, sizeof under_io, &program, &error));
+    TEST_ASSERT_FALSE(program.basic);
+    TEST_ASSERT_EQUAL_HEX8(0x04, c64_machine_peek(machine, 0x2D));
+    TEST_ASSERT_EQUAL_HEX8(0x02, c64_machine_peek(machine, 0xD020) & 0x0F);
+    c64_machine_poke(machine, 0x0000, 0x2F); /* the port's usual direction */
+    c64_machine_poke(machine, 0x0001, 0x30); /* all RAM */
+    TEST_ASSERT_EQUAL_HEX8(0x44, c64_machine_peek(machine, 0xD020));
+    stop();
+}
+
+static void test_prg_rejects_what_does_not_fit(void) {
+    static const uint8_t short_image[] = { 0x01, 0x08 };
+    static const uint8_t past_end[] = { 0xFF, 0xFF, 1, 2 };
+    static const uint8_t last_byte[] = { 0xFF, 0xFF, 1 };
+    C64Program program = { 0 };
+
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
+                          c64_prg_inspect(short_image, sizeof short_image, &program, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
+                          c64_prg_inspect(past_end, sizeof past_end, &program, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
+                          c64_prg_inspect(short_image, 0, &program, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT, c64_prg_inspect(NULL, 3, &program, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK,
+                          c64_prg_inspect(last_byte, sizeof last_byte, &program, &error));
+    TEST_ASSERT_EQUAL_UINT32(1, program.length);
+
+    /* A rejected image leaves memory alone. */
+    start(C64_VIDEO_PAL);
+    power_on();
+    c64_machine_poke(machine, 0xFFFF, 0x5A);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
+                          c64_machine_load_prg(machine, past_end, sizeof past_end, NULL, &error));
+    TEST_ASSERT_FALSE(c64_machine_basic_ready(machine));
+    c64_machine_poke(machine, 0x0000, 0x2F); /* the port's usual direction */
+    c64_machine_poke(machine, 0x0001, 0x30);
+    TEST_ASSERT_EQUAL_HEX8(0x5A, c64_machine_peek(machine, 0xFFFF));
+    c64_machine_poke(machine, 0x009D, 0x80);
+    TEST_ASSERT_TRUE(c64_machine_basic_ready(machine));
+    stop();
+}
+
 static void stop(void) {
     c64_machine_destroy(machine);
     machine = NULL;
@@ -389,6 +459,8 @@ static void test_ram_powers_on_in_a_fixed_pattern(void) {
 }
 
 void run_machine_tests(void) {
+    RUN_TEST(test_prg_load);
+    RUN_TEST(test_prg_rejects_what_does_not_fit);
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_create_rejects_bad_arguments);
     RUN_TEST(test_power_on_needs_all_firmware);

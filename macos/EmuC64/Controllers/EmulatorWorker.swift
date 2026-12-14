@@ -37,9 +37,22 @@ enum MachineCommand: Sendable {
     case setInput(InputState)
     /// PETSCII to type, a keyboard buffer at a time.
     case type([UInt8])
+    /// A PRG image to load once BASIC is up, and to run if it is a BASIC program.
+    case startProgram(Data)
     /// The audio device's sample rate; 0 when nothing is playing.
     case setSampleRate(UInt32)
     case setVoiceMute(UInt32)
+}
+
+enum ProgramError: LocalizedError {
+    case machineOff, basicNotReady
+
+    var errorDescription: String? {
+        switch self {
+        case .machineOff: "The machine is off"
+        case .basicNotReady: "BASIC did not start, so the program was not loaded"
+        }
+    }
 }
 
 /// The thread that owns the machine. Everything that touches it happens there; other threads only
@@ -57,6 +70,8 @@ final class EmulatorWorker: @unchecked Sendable {
     private static let tick: TimeInterval = 0.004
     /// Cycles run between looks at the command queue when warping.
     private static let warpChunk: UInt64 = 20_000
+    /// How long BASIC gets to start before a program load gives up: about ten seconds of C64 time.
+    private static let bootLimit: UInt64 = 10_000_000
     private static let statusInterval = Duration.milliseconds(100)
 
     private let condition = NSCondition()
@@ -215,6 +230,8 @@ final class EmulatorWorker: @unchecked Sendable {
             // Joysticks act at once; keys are paced.
             machine?.setJoysticks(value.port1, value.port2)
             keys.push(value.keys)
+        case .startProgram(let data):
+            try start(data)
         case .type(let bytes):
             if machine != nil {
                 typing.append(contentsOf: bytes)
@@ -222,6 +239,25 @@ final class EmulatorWorker: @unchecked Sendable {
         case .setPalette(let value):
             palette = value
             machine?.setPalette(value)
+        }
+    }
+
+    /// Runs the machine unpaced and unheard up to BASIC's prompt, so the program starts at once.
+    private func start(_ data: Data) throws {
+        guard let machine else { throw ProgramError.machineOff }
+        machine.setAudio(nil, sampleRate: 0)
+        defer {
+            restartSound()
+            restartClock()
+        }
+        var cycles: UInt64 = 0
+        while !machine.isBasicReady {
+            guard cycles < Self.bootLimit else { throw ProgramError.basicNotReady }
+            try machine.run(cycles: Self.warpChunk)
+            cycles += Self.warpChunk
+        }
+        if try machine.loadProgram(data).isBasic {
+            typing = ArraySlice(PETSCII.encode("RUN\n"))
         }
     }
 

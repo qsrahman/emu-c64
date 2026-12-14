@@ -29,6 +29,26 @@ struct MachineModel: Equatable, Sendable {
     }
 }
 
+/// What a PRG image would load.
+struct Program: Equatable, Sendable {
+    let address: UInt16
+    let length: Int
+    /// Loads where BASIC programs live, so RUN starts it.
+    let isBasic: Bool
+
+    /// Validates `data` without loading it.
+    static func inspect(_ data: Data) throws -> Program {
+        var program = C64Program()
+        var error = C64Error()
+        let result = data.withUnsafeBytes {
+            c64_prg_inspect($0.baseAddress, $0.count, &program, &error)
+        }
+        guard result == C64_RESULT_OK else { throw CoreError(error) }
+        return Program(
+            address: program.address, length: Int(program.length), isBasic: program.basic)
+    }
+}
+
 /// Owns one C machine. Not Sendable: the emulator worker is its only user.
 final class Machine {
     private let handle: OpaquePointer
@@ -128,6 +148,20 @@ final class Machine {
         guard c64_machine_run_cycles(handle, cycles, &error) == C64_RESULT_OK else {
             throw CoreError(error)
         }
+    }
+
+    var isBasicReady: Bool { c64_machine_basic_ready(handle) }
+
+    /// The core copies the program into RAM before returning.
+    func loadProgram(_ data: Data) throws -> Program {
+        var program = C64Program()
+        var error = C64Error()
+        let result = data.withUnsafeBytes {
+            c64_machine_load_prg(handle, $0.baseAddress, $0.count, &program, &error)
+        }
+        guard result == C64_RESULT_OK else { throw CoreError(error) }
+        return Program(
+            address: program.address, length: Int(program.length), isBasic: program.basic)
     }
 
     var snapshot: C64MachineSnapshot {

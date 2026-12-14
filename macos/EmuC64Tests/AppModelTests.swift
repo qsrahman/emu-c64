@@ -136,6 +136,58 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    private func writeProgram(_ name: String, _ bytes: [UInt8]) throws -> URL {
+        let url = temporary.appending(path: name)
+        try Data(bytes).write(to: url)
+        return url
+    }
+
+    func testOpeningProgramsRunsThemAndRemembersThem() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        let basic = try writeProgram("basic.prg", [0x01, 0x08, 0x00, 0x00])
+        let code = try writeProgram("code.PRG", [0x00, 0xC0, 0x60])
+
+        // Opening powers the machine on.
+        await model.openProgram(basic)
+        XCTAssertNil(model.programNotice)
+        XCTAssertNil(model.actionError)
+        try await waitFor(model) { $0.powered }
+
+        await model.openProgram(code)
+        XCTAssertTrue(model.programNotice?.contains("$C000 (49152)") == true)
+        XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["code.PRG", "basic.prg"])
+
+        await model.openProgram(basic)
+        XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["basic.prg", "code.PRG"])
+        model.emulator.shutdown()
+
+        let reopened = makeModel()
+        XCTAssertEqual(reopened.recentPrograms.map(\.lastPathComponent), ["basic.prg", "code.PRG"])
+        reopened.clearRecentPrograms()
+        XCTAssertEqual(reopened.recentPrograms, [])
+        reopened.emulator.shutdown()
+    }
+
+    func testBadProgramsAreRefusedWithoutDisturbingTheMachine() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        let short = try writeProgram("short.prg", [0x01, 0x08])
+        let huge = try writeProgram("huge.prg", [UInt8](repeating: 0, count: 200_000))
+        let other = try writeProgram("disk.d64", [0x01, 0x08, 0x00])
+
+        for url in [short, huge, other, temporary.appending(path: "missing.prg")] {
+            model.programNotice = nil
+            await model.openProgram(url)
+            XCTAssertTrue(
+                model.programNotice?.contains(url.lastPathComponent) == true,
+                url.lastPathComponent)
+        }
+        XCTAssertFalse(model.emulator.status.powered)
+        XCTAssertEqual(model.recentPrograms, [])
+        model.emulator.shutdown()
+    }
+
     func testChosenFolderIsSavedAndUsed() async throws {
         let elsewhere = temporary.appending(path: "my roms")
         try writeROMs(under: elsewhere)

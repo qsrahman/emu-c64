@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MainWindowView: View {
     @Bindable var model: AppModel
@@ -24,6 +25,30 @@ struct MainWindowView: View {
             }
             .frame(minWidth: 560, minHeight: 420)
             .navigationSubtitle(summary(of: status))
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let url = urls.first else { return false }
+                Task { await model.openProgram(url) }
+                return true
+            }
+            // Any file can be chosen: few Macs know the .prg type, and the check is ours anyway.
+            .fileImporter(
+                isPresented: $model.showingOpenProgram, allowedContentTypes: [.data]
+            ) { result in
+                if case .success(let url) = result {
+                    Task { await model.openProgram(url) }
+                }
+            }
+            .alert(
+                "Open Program",
+                isPresented: Binding(
+                    get: { model.programNotice != nil },
+                    set: { if !$0 { model.programNotice = nil } }),
+                presenting: model.programNotice
+            ) { _ in
+                Button("OK") {}
+            } message: {
+                Text($0)
+            }
         .toolbar { toolbar(for: status) }
         .sheet(isPresented: $model.showingSetup) {
             FirmwareSetupView(model: model)

@@ -254,6 +254,30 @@ void c64_machine_set_joystick(C64Machine* machine, unsigned port, unsigned switc
  * reads the keyboard through the KERNAL sees it. */
 size_t c64_machine_type_text(C64Machine* machine, const uint8_t* petscii, size_t length);
 
+/* True once BASIC has started and waits at its prompt, which is when a program can be loaded.
+ * It reads the KERNAL's message flag, so it needs the KERNAL and BASIC ROMs or work-alikes. */
+bool c64_machine_basic_ready(const C64Machine* machine);
+
+/* ---- programs ----
+ *
+ * A PRG is a two-byte little-endian load address followed by the bytes that belong there. */
+
+typedef struct C64Program {
+    C64Word address; /* where the first byte goes */
+    uint32_t length; /* bytes, not counting the address */
+    bool basic;      /* loads where BASIC programs live, so RUN starts it */
+} C64Program;
+
+/* Validates a PRG image without loading it. */
+C64Result c64_prg_inspect(const void* bytes, size_t length, C64Program* out, C64Error* error);
+
+/* Copies a PRG into RAM, including RAM under ROM and I/O: no chip register is written. For a BASIC
+ * program it also sets BASIC's end-of-program pointers, so that RUN works. Call it once
+ * c64_machine_basic_ready is true, or starting BASIC will discard the program. out may be NULL.
+ * On failure memory is unchanged. */
+C64Result c64_machine_load_prg(C64Machine* machine, const void* bytes, size_t length,
+                               C64Program* out, C64Error* error);
+
 /* Publishes each completed frame to frames, which is borrowed and must outlive the machine or be
  * replaced first. NULL stops publishing. */
 void c64_machine_set_frame_exchange(C64Machine* machine, C64FrameExchange* frames);

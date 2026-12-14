@@ -30,6 +30,9 @@ final class AppModel {
     private(set) var settings = DisplaySettings()
     /// The last screenshot written, to report it.
     private(set) var lastScreenshot: URL?
+    var showingOpenProgram = false
+    /// Something to tell the user about the program just opened.
+    var programNotice: String?
 
     /// Prepares the data directory and loads the configuration. Problems become diagnostics: the
     /// app always opens.
@@ -246,6 +249,65 @@ final class AppModel {
             report(error)
         }
         refreshFirmware()
+    }
+
+    // MARK: Programs
+
+    private static let recentLimit = 10
+
+    var recentPrograms: [URL] {
+        (configuration.media?.recent ?? []).map { URL(filePath: $0) }
+    }
+
+    /// Restarts the machine and loads a PRG into it. A BASIC program is run; for anything else the
+    /// user is told where it went. A file that is not a PRG leaves the machine as it was.
+    func openProgram(_ url: URL) async {
+        let name = url.lastPathComponent
+        do {
+            guard url.pathExtension.lowercased() == "prg" else {
+                programNotice = "\(name) was not opened: only PRG files are supported so far."
+                return
+            }
+            let data = try Self.readProgram(url)
+            let program = try Program.inspect(data)
+            await powerCycle()
+            // Missing firmware and the like are already on screen.
+            guard actionError == nil else { return }
+            try await emulator.startProgram(data)
+            rememberProgram(url)
+            if !program.isBasic {
+                programNotice = String(
+                    format: "%@ is loaded at $%04X (%d). It is not a BASIC program, so start it "
+                        + "with SYS and its entry address.",
+                    name, program.address, program.address)
+            }
+        } catch {
+            programNotice = "\(name) could not be opened: \(error.localizedDescription)"
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    func clearRecentPrograms() {
+        saveRecent([])
+    }
+
+    /// No PRG is larger than 64 KiB and its address, so no more than one byte past that is read:
+    /// enough for the core to refuse it.
+    private static func readProgram(_ url: URL) throws -> Data {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        return try file.read(upToCount: 0x10003) ?? Data()
+    }
+
+    private func rememberProgram(_ url: URL) {
+        let others = (configuration.media?.recent ?? []).filter { $0 != url.path }
+        saveRecent(Array(([url.path] + others).prefix(Self.recentLimit)))
+    }
+
+    private func saveRecent(_ paths: [String]) {
+        let media = Configuration.Media(recent: paths)
+        configuration.media = media
+        save { try ConfigurationStore.save(media: media, to: $0) }
     }
 
     // MARK: Machine

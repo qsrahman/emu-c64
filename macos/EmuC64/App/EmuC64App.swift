@@ -15,6 +15,20 @@ struct EmuC64App: App {
                 }
         }
         .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Open Program…") { model.showingOpenProgram = true }
+                    .keyboardShortcut("o")
+                Menu("Open Recent") {
+                    ForEach(model.recentPrograms, id: \.self) { url in
+                        Button(url.lastPathComponent) {
+                            Task { await model.openProgram(url) }
+                        }
+                    }
+                    Divider()
+                    Button("Clear Menu") { model.clearRecentPrograms() }
+                }
+                .disabled(model.recentPrograms.isEmpty)
+            }
             CommandGroup(replacing: .saveItem) {
                 Button("Save Screenshot") { model.saveScreenshot() }
                     .keyboardShortcut("s")

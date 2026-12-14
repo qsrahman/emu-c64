@@ -72,12 +72,22 @@ struct Configuration: Codable, Equatable {
         }
     }
 
+    struct Media: Codable, Equatable {
+        /// Paths of programs opened lately, newest first.
+        var recent: [String]?
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case recent
+        }
+    }
+
     var schemaVersion: Int
     var paths: Paths?
     var machine: Machine?
     var video: Video?
     var input: Input?
     var audio: Audio?
+    var media: Media?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
@@ -86,6 +96,7 @@ struct Configuration: Codable, Equatable {
         case video
         case input
         case audio
+        case media
     }
 
     static let `default` = Configuration(
