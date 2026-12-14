@@ -1065,12 +1065,6 @@ emu-c64/
 │   │   ├── Controllers/
 │   │   ├── Bridge/
 │   │   ├── Views/
-│   │   │   ├── MainWindow/
-│   │   │   ├── EmulatorDisplay/
-│   │   │   ├── Settings/
-│   │   │   ├── Firmware/
-│   │   │   ├── Media/
-│   │   │   └── Debugger/
 │   │   ├── Graphics/
 │   │   ├── Audio/
 │   │   ├── Input/
