@@ -42,7 +42,7 @@ private struct MachineSettingsView: View {
             Button("Power Cycle Now") {
                 Task { await model.powerCycle() }
             }
-            .disabled(!model.emulator.status.powered)
+            .disabled(!model.emulator.mode.powered)
         }
         .formStyle(.grouped)
     }

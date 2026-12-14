@@ -1,5 +1,12 @@
 import Foundation
 
+/// The part of the status that changes only when the user or the machine does something.
+struct MachineMode: Equatable, Sendable {
+    var powered = false
+    var paused = false
+    var warp = false
+}
+
 /// A copy of the machine's state for the UI.
 struct MachineStatus: Equatable, Sendable {
     var powered = false
@@ -14,6 +21,10 @@ struct MachineStatus: Equatable, Sendable {
     var speed = 0
     /// Times the worker fell so far behind that it dropped time.
     var catchUps = 0
+
+    var mode: MachineMode {
+        MachineMode(powered: powered, paused: paused, warp: warp)
+    }
 }
 
 enum MachineCommand: Sendable {

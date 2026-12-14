@@ -5,7 +5,7 @@ struct MachineCommands: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let status = model.emulator.status
+        let status = model.emulator.mode
         Button(status.powered ? "Power Off" : "Power On") {
             Task { status.powered ? await model.powerOff() : await model.powerOn() }
         }

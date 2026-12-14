@@ -7,6 +7,9 @@ import Observation
 final class EmulatorController {
     let core = CoreInfo.current()
     private(set) var status = MachineStatus()
+    /// For menus. `status` changes ten times a second while the machine runs, and a menu rebuilt
+    /// that often makes AppKit warn while it is open, so anything that builds one reads this.
+    private(set) var mode = MachineMode()
 
     @ObservationIgnored private var worker: EmulatorWorker!
 
@@ -14,8 +17,16 @@ final class EmulatorController {
         worker = EmulatorWorker(frames: frames, audio: audio) { [weak self] status in
             // The main queue keeps the order the worker published in.
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.status = status }
+                MainActor.assumeIsolated { self?.receive(status) }
             }
+        }
+    }
+
+    private func receive(_ new: MachineStatus) {
+        status = new
+        // Assigning an equal value would still be seen as a change.
+        if mode != new.mode {
+            mode = new.mode
         }
     }
 

@@ -51,6 +51,19 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         try await waitFor(model) { $0.powered && $0.cycles > 50_000 }
         XCTAssertEqual(model.emulator.status.pc & 0xFF00, 0xE000)
 
+        // Menus read `mode`, which a running machine must leave alone.
+        XCTAssertEqual(model.emulator.mode, MachineMode(powered: true))
+        let changed = expectation(description: "the menus' state changed")
+        changed.isInverted = true
+        withObservationTracking {
+            _ = model.emulator.mode
+        } onChange: {
+            changed.fulfill()
+        }
+        let started = model.emulator.status.cycles
+        await fulfillment(of: [changed], timeout: 0.4)
+        XCTAssertGreaterThan(model.emulator.status.cycles, started)
+
         await model.togglePause()
         try await waitFor(model) { $0.paused }
         let cycles = model.emulator.status.cycles
