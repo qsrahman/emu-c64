@@ -45,9 +45,9 @@ All paths are under `Packages/C64Core/Sources/C64Core/`.
 | Directory | What is in it | Start with |
 |---|---|---|
 | `include/` | The public API | `C64Core.h` |
-| `machine/` | Wiring, banking, the cycle loop, power and reset | `machine.c` |
+| `machine/` | Wiring and the cycle loop (`machine.c`), the memory map (`memory_map.c`), typing and PRG loading (`basic.c`); `machine_internal.h` is shared by these three only | `machine.c` |
 | `video/` | VIC-II and the frame exchange | `vicii.h` |
-| `io/` | CIA 6526 (two of them) | `cia.h` |
+| `io/` | CIA 6526 (two of them), and the keyboard matrix with the joysticks | `cia.h`, `keyboard.h` |
 | `audio/` | SID and the sample ring | `sid.h` |
 | `hardware/` | PLA address decoding; the 6510 port over the 6502 library | `pla.h`, `port6510.h` |
 | `memory/` | 64 KiB of RAM | `memory.h` |
@@ -71,7 +71,7 @@ CPU ──▶ 6510 port ──▶ PLA decode ──▶ RAM, BASIC, KERNAL, chara
 ```
 
 The CPU knows only a `C64Bus`: a `read` and a `write` function with a context pointer. The 6510 port
-wraps one bus in another to claim `$0000` and `$0001`. Below that, `machine.c` asks the PLA what is
+wraps one bus in another to claim `$0000` and `$0001`. Below that, `memory_map.c` asks the PLA what is
 at the address and reads RAM, a ROM or a chip.
 
 The same separation applies elsewhere. The VIC-II reads through `C64VicMemory` callbacks and does
