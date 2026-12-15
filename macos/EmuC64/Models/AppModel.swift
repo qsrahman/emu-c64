@@ -48,6 +48,9 @@ final class AppModel {
     private(set) var mediaURL: URL?
     /// Counts mounts, so the main window knows when to bring up the Media window.
     private(set) var mediaMounts = 0
+    /// A short confirmation of a save, load or rewind, shown over the picture for a moment.
+    private(set) var stateNotice: String?
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
     /// What the save slots hold, as of the last save, load or look.
     private(set) var stateEntries: [StateSlot: StateEntry] = [:]
     /// Set when going to the background paused the machine, so that coming back resumes it.
@@ -473,6 +476,15 @@ final class AppModel {
         dataDirectory.map { StateStore(directory: $0.appending(path: "states")) }
     }
 
+    private func announce(_ text: String) {
+        stateNotice = text
+        noticeTask?.cancel()
+        noticeTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { stateNotice = nil }
+        }
+    }
+
     /// Looks at the slots' files again.
     func refreshStates() {
         guard let stateStore else { return }
@@ -494,6 +506,7 @@ final class AppModel {
             let state = try await emulator.saveState(thumbnail: picture)
             try stateStore.write(state, to: slot)
         }
+        if actionError == nil { announce("Saved to \(slot.title)") }
         refreshStates()
     }
 
@@ -514,6 +527,7 @@ final class AppModel {
             renderer?.showsPicture = true
             pausedInBackground = false
         }
+        if actionError == nil { announce("Loaded \(slot.title)") }
         refreshStates()
     }
 
@@ -530,6 +544,7 @@ final class AppModel {
     /// Goes back a few seconds.
     func rewind() async {
         await perform(doing: "rewind") { try await emulator.rewind() }
+        if actionError == nil { announce("Rewound") }
     }
 
     func saveScreenshot() {

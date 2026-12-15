@@ -45,7 +45,7 @@ All paths are under `Packages/C64Core/Sources/C64Core/`.
 | Directory | What is in it | Start with |
 |---|---|---|
 | `include/` | The public API | `C64Core.h` |
-| `machine/` | Wiring and the cycle loop (`machine.c`), the memory map (`memory_map.c`), typing and PRG loading (`basic.c`); `machine_internal.h` is shared by these three only | `machine.c` |
+| `machine/` | Wiring and the cycle loop (`machine.c`), the memory map (`memory_map.c`), typing and PRG loading (`basic.c`), save states (`state.c`); `machine_internal.h` is shared by these four only | `machine.c` |
 | `video/` | VIC-II and the frame exchange | `vicii.h` |
 | `io/` | CIA 6526 (two of them), and the keyboard matrix with the joysticks | `cia.h`, `keyboard.h` |
 | `audio/` | SID and the sample ring | `sid.h` |
@@ -131,6 +131,18 @@ any bytes it keeps. The full list is in [c-api.md](c-api.md).
 
 `machine/machine.h` adds `c64_machine_peek` and `c64_machine_poke` for tests. Peek has no side
 effects. Poke goes through the processor port, so at `$D000` it may write a chip, not RAM.
+
+## Save states
+
+`machine/state.c` writes and reads the container; each component owns its fields:
+`c64_<chip>_save_state(const T*, C64StateWriter*)` and `bool c64_<chip>_load_state(T* copy,
+C64StateReader*)` in `cia.c`, `sid.c`, `vicii.c`, `port6510.c` and `memory.c`. The load functions
+write into a *copy* of the live chip and range-check every field with the `c64_state_get_*_max`
+readers; the machine commits all copies at once only after every section passed. The CPU state comes
+from `m6502_get_snapshot` / `m6502_set_snapshot`. **When you add a field to a chip, add it to its
+save and load functions**, and bump that section's version in `state.c` if the layout changes;
+`tests/unit/test_state.c` fails if a field that matters is missed, because it compares a loaded
+machine with one that kept running. Format and rules: [save-states.md](save-states.md).
 
 ## Making a change
 

@@ -24,6 +24,19 @@ struct MainWindowView: View {
                     .background(.regularMaterial)
                 }
             }
+            .overlay(alignment: .top) {
+                if let notice = model.stateNotice {
+                    Text(notice)
+                        .font(.callout)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.regularMaterial, in: .capsule)
+                        .padding(.top, 10)
+                        .transition(.opacity)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .animation(.default, value: model.stateNotice)
             .frame(minWidth: 560, minHeight: 420)
             .navigationSubtitle(summary(of: status))
             .fileDrop { url, mode in

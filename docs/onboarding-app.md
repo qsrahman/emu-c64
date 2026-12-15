@@ -40,7 +40,7 @@ types Finder can open are declared in `macos/Info.plist`.
 | `Graphics/` | Renderer, shaders, picture geometry | `DisplayRenderer.swift` |
 | `Input/` | Keyboard, joysticks, the display's `NSView` | `InputController.swift` |
 | `Audio/` | Audio device and rate correction | `AudioOutput.swift` |
-| `Services/` | Files: data folder, config, ROMs, screenshots | `DataDirectory.swift` |
+| `Services/` | Files: data folder, config, ROMs, screenshots, save-state slots | `DataDirectory.swift` |
 
 ## Who owns what
 
@@ -94,6 +94,13 @@ sends `.startProgram`: the worker runs the machine to BASIC's prompt, loads and,
 dropped on "Load without running" (`OpenMode`), types `RUN`. A D64
 or T64 becomes a `MediaImage` (in `Bridge/`) shown by `MediaView`; picking a file there takes the
 same path.
+
+**A save state.** `AppModel.saveState` takes a PNG of the picture, asks the worker for the state
+bytes (`.saveState`, answered through a `StateSink`) and writes them with `StateStore` on the main
+actor: file access never runs on the emulator thread. `loadState` reads and inspects the file
+(`StateInfo`), then `.loadState` makes a *new* `Machine` of the state's model, loads it, and swaps
+it in only on success. Rewind uses the same calls on a ten-second ring of snapshots the worker
+keeps itself (`recordHistory`). See [save-states.md](save-states.md).
 
 ## Making a change
 

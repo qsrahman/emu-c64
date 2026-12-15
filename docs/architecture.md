@@ -50,14 +50,14 @@ CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 | Directory | Contents |
 |---|---|
 | `include/` | Public headers: `C64Core.h`, `c64_types.h` |
-| `core/` | Bus interface, error helper, version |
+| `core/` | Bus interface, error helper, version, `state_io` (byte writer and reader with bounds and range checks, CRC-32) |
 | `memory/` | RAM |
 | `hardware/` | PLA address decoding; the 6510 processor port, on top of the 6502 library |
 | `io/` | CIA 6526; the keyboard matrix and joystick lines |
 | `audio/` | SID and the sample ring |
 | `video/` | VIC-II and frame exchange |
 | `media/` | Media parsers (PRG, P00, D64, T64) |
-| `machine/` | The machine: `machine.c` (lifecycle, cycle loop), `memory_map.c` (the system bus and the VIC-II's view), `basic.c` (typing, BASIC prompt, loading a PRG) |
+| `machine/` | The machine: `machine.c` (lifecycle, cycle loop), `memory_map.c` (the system bus and the VIC-II's view), `basic.c` (typing, BASIC prompt, loading a PRG), `state.c` (save states, see [save-states.md](save-states.md)) |
 
 A component includes only the public headers, `core/` and itself; the `core_boundary` test enforces
 this. The one exception is `hardware/port6510`, which also includes `m6502.h`. `machine/` is the one place they are combined. The PLA does not know about the processor port:

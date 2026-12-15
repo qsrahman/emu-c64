@@ -37,6 +37,7 @@ final class SaveStateTests: TemporaryDirectoryTestCase {
         let saved = model.emulator.status.cycles
         await model.saveState()
         XCTAssertNil(model.actionError)
+        XCTAssertEqual(model.stateNotice, "Saved to Quick Save")
         XCTAssertEqual(model.stateEntries[.quick]?.info?.cycles, saved)
         XCTAssertTrue(
             FileManager.default.fileExists(atPath: states.appending(path: "quick.c64state").path))
@@ -45,6 +46,7 @@ final class SaveStateTests: TemporaryDirectoryTestCase {
         try await waitFor(model) { $0.cycles > saved + 400_000 }
         await model.loadState()
         XCTAssertNil(model.actionError)
+        XCTAssertEqual(model.stateNotice, "Loaded Quick Save")
         XCTAssertLessThan(model.emulator.status.cycles, saved + 100_000)
         XCTAssertGreaterThanOrEqual(model.emulator.status.cycles, saved)
         // Running on from there.
