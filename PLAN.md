@@ -501,7 +501,7 @@ Implement robust byte-buffer media parsers and native media import workflows.
 - Do not claim custom-loader/protection support from sector parsing.
 - Keep all media bytes inside owned C media objects after mount.
 
-**7.4 Small frontend additions (independent of the parsers)**
+**7.4 Small frontend additions (independent of the parsers)** ✅
 
 - Add a setting to pause while the app is in the background.
 - While a file is dragged over the window, show a drop overlay with two targets: run, or load without running.
