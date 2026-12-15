@@ -29,19 +29,25 @@ private struct SlotView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(slot == model.currentSlot ? "\(slot.title) (current)" : slot.title)
                 .font(.headline)
+                .accessibilityAddTraits(.isHeader)
             // The box has its shape whatever it holds, so the cards line up.
             Color.black.opacity(0.85)
                 .aspectRatio(384.0 / 272.0, contentMode: .fit)
                 .overlay { picture }
                 .clipShape(.rect(cornerRadius: 6))
+                // What the picture says is in the caption below.
+                .accessibilityHidden(true)
             Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             HStack {
                 Button("Save") { Task { await model.saveState(to: slot) } }
                     .disabled(!powered)
+                    .accessibilityLabel("Save to \(slot.title)")
                 Button("Load") { Task { await model.loadState(from: slot) } }
                     .disabled(entry?.info == nil)
+                    .accessibilityLabel("Load from \(slot.title)")
                 Button("Delete", role: .destructive) { model.deleteState(in: slot) }
                     .disabled(entry == nil)
+                    .accessibilityLabel("Delete \(slot.title)")
                 Menu("More") {
                     Button("Export…") { export() }
                         .disabled(entry == nil)
@@ -49,6 +55,7 @@ private struct SlotView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                .accessibilityLabel("More actions for \(slot.title)")
             }
             .controlSize(.small)
         }

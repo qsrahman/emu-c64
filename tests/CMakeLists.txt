@@ -85,6 +85,15 @@ target_link_libraries(c64_frame PRIVATE c64_core)
 target_include_directories(c64_frame PRIVATE ${C64_CORE_DIR})
 c64_target_defaults(c64_frame)
 
+# A long run with random input on the user's own firmware (docs/development.md).
+add_executable(c64_soak external/soak.c)
+target_link_libraries(c64_soak PRIVATE c64_core)
+target_include_directories(c64_soak PRIVATE ${C64_CORE_DIR})
+c64_target_defaults(c64_soak)
+if(C64_ROM_DIR)
+    add_test(NAME soak_short COMMAND c64_soak ${C64_ROM_DIR} --seconds 30)
+endif()
+
 # The frame exchange under two threads.
 find_package(Threads REQUIRED)
 add_executable(c64_frames_stress external/frames_stress.c)

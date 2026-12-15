@@ -18,7 +18,20 @@ struct FirmwareSetupView: View {
             ForEach(model.firmware.filter(\.role.isRequired), id: \.role) { report in
                 Label(
                     "\(report.role.title): \(report.isUsable ? report.url.path : "needed")",
-                    systemImage: report.isUsable ? "checkmark.circle.fill" : "circle")
+                    systemImage: report.isUsable ? "checkmark.circle.fill" : "circle"
+                )
+                .accessibilityValue(report.isUsable ? "found" : "missing")
+            }
+            Text(
+                "Drop the files here, or put them in the ROM folder as "
+                    + FirmwareRole.allCases.filter(\.isRequired).map(\.defaultRelativePath)
+                    .joined(separator: ", ") + "."
+            )
+            .foregroundStyle(.secondary)
+            if let folder = model.romDirectory {
+                Button("Show ROM Folder in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([folder])
+                }
             }
             VStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.down").font(.largeTitle)
@@ -27,6 +40,8 @@ struct FirmwareSetupView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(24)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Drop ROM files here")
             .background {
                 RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [6]))

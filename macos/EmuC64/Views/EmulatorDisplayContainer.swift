@@ -13,6 +13,7 @@ struct EmulatorDisplayContainer: View {
                     animating: status.powered && !status.paused
                 )
                 .accessibilityLabel("Commodore 64 display")
+                .accessibilityValue(model.summary(of: status))
             } else {
                 Color.black
             }

@@ -39,8 +39,12 @@ struct MainWindowView: View {
                 }
             }
             .animation(.default, value: model.stateNotice)
+            // The notice disappears after two seconds, so VoiceOver is told of it.
+            .onChange(of: model.stateNotice) { _, notice in
+                if let notice { AccessibilityNotification.Announcement(notice).post() }
+            }
             .frame(minWidth: 560, minHeight: 420)
-            .navigationSubtitle(summary(of: status))
+            .navigationSubtitle(model.summary(of: status))
             .fileDrop { url, mode in
                 Task { await model.openFile(url, mode: mode) }
             }
@@ -86,15 +90,6 @@ struct MainWindowView: View {
             problems.append("Firmware needed: \(names). Choose Machine > Set Up Firmware.")
         }
         return problems
-    }
-
-    private func summary(of status: MachineStatus) -> String {
-        guard status.powered else { return "Off" }
-        let state = status.jammed ? "Halted" : status.paused ? "Paused" : "Running"
-        let standard = model.renderer?.isNTSC == true ? "NTSC" : "PAL"
-        let warp = status.warp ? ", warp" : ""
-        let behind = status.catchUps > 0 ? ", fell behind \(status.catchUps) times" : ""
-        return "\(state), \(standard), \(status.speed)% speed\(warp)\(behind)"
     }
 
     @ToolbarContentBuilder

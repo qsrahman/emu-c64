@@ -48,6 +48,16 @@ which undocumented opcodes are exact, approximate or unstable.
 The D64, T64 and P00 parsers have only been tried with files built for testing, not with images
 found elsewhere.
 
+## Accessibility
+
+Toolbar buttons, the Save States window (headings and buttons that each name their slot), the
+on-screen keyboard and the Firmware Manager have VoiceOver labels, and the short confirmations after
+saves, loads and rewinds are announced. The window's subtitle gives the machine's state (running,
+paused, speed). The emulated screen is a picture and cannot be read aloud; the display view itself
+does not appear in the accessibility tree yet, so its label is not yet reachable. This has been
+checked in the accessibility tree, not with VoiceOver in use, and the first-run firmware sheet's new
+labels and Finder button have been built and not opened.
+
 ## Macs
 
 Apple silicon only. macOS 14 is the deployment target; the app has been run only on macOS 27.

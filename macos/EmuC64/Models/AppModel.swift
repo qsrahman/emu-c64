@@ -263,6 +263,16 @@ final class AppModel {
 
     var romDirectory: URL? { firmwarePaths?.romDirectory }
 
+    func summary(of status: MachineStatus) -> String {
+        guard status.powered else { return "Off" }
+        let state = status.jammed ? "Halted" : status.paused ? "Paused" : "Running"
+        let standard = renderer?.isNTSC == true ? "NTSC" : "PAL"
+        let warp = status.warp ? ", warp" : ""
+        let behind = status.catchUps > 0 ? ", fell behind \(status.catchUps) times" : ""
+        return "\(state), \(standard), \(status.speed)% speed\(warp)\(behind)"
+    }
+
+
     /// Re-reads every image and returns the usable ones.
     @discardableResult
     func refreshFirmware() -> [FirmwareImage] {

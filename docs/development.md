@@ -7,7 +7,7 @@
 | Deployment target | macOS 14.0 |
 | Architectures | `arm64` only (decided 2026-12-14; Intel dropped) |
 | Toolchain | Xcode 27.2, Apple clang 21, Swift 6.4 (language mode 6) |
-| Distribution | Direct, **not sandboxed**, hardened runtime, no entitlements. Signed to run locally; Developer ID and notarization are Phase 10. |
+| Distribution | Direct, **not sandboxed**, hardened runtime, no entitlements. Signed to run locally; Developer ID and notarization are Phase 10 ([release.md](release.md)). |
 | Machine profile | PAL, VIC-II 6569, SID 6581 |
 | Renderer pixel format | BGRA8 only |
 | Source manifest | Every `.c` under `Packages/C64Core/Sources/C64Core`, for both builds |
@@ -77,6 +77,26 @@ C64_FUZZ_ITERATIONS=20000 build/macos-asan/tests/c64_core_tests
 The D64 and T64 parsers have randomized damage tests of their own (`test_random_damage`,
 `test_random_t64_damage`), and `test_random_prg_and_p00_images_never_reach_outside_memory` feeds random
 images to the PRG and P00 checks and the PRG loader.
+
+## Soak test
+
+`c64_soak` runs two machines on your own firmware for a long time, giving both the same random keys,
+joystick, paddle, mouse, reset and typing input, and compares them every five emulated seconds:
+their saved states must be byte for byte equal, and a state loaded back must save to the same bytes
+again. It also checks that the machine never reports an error and that frames are whole. A failure
+prints the seed and the slice, so the run can be repeated.
+
+```bash
+cmake --build --preset macos-release --target c64_soak
+build/macos-release/tests/c64_soak ~/Library/Application\ Support/emu-c64/roms --seconds 600 --seed 2
+```
+
+`--ntsc` and `--seed N` change the model and the input. With `C64_ROM_DIR` set, a 30 second run is
+part of `ctest` as `soak_short`. A release build runs about five times faster than real time, an asan
+build about a quarter as fast as real time.
+
+Both machines have an audio ring and a frame exchange because the SID's output stage and the VIC's
+row being drawn are only advanced with them attached, and they are part of a saved state.
 
 ## Thread Sanitizer
 

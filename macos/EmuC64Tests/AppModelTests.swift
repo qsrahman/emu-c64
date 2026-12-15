@@ -329,4 +329,19 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(again.romDirectory?.path, data.appending(path: "roms").path)
         again.emulator.shutdown()
     }
+
+    /// VoiceOver reads this as the display's value, and the window shows it as its subtitle.
+    func testTheStatusSummaryNamesWhatTheMachineIsDoing() {
+        let model = makeModel()
+        XCTAssertEqual(model.summary(of: MachineStatus()), "Off")
+        var status = MachineStatus(powered: true, speed: 100)
+        XCTAssertEqual(model.summary(of: status), "Running, PAL, 100% speed")
+        status.paused = true
+        XCTAssertEqual(model.summary(of: status), "Paused, PAL, 100% speed")
+        status.jammed = true
+        status.warp = true
+        status.catchUps = 2
+        XCTAssertEqual(model.summary(of: status), "Halted, PAL, 100% speed, warp, fell behind 2 times")
+        model.emulator.shutdown()
+    }
 }
