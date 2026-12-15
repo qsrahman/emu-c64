@@ -48,6 +48,17 @@ private struct MachineSettingsView: View {
                 isOn: Binding(
                     get: { model.pausesInBackground },
                     set: { model.setPausesInBackground($0) }))
+            Picker(
+                "Rewind history",
+                selection: Binding(
+                    get: { model.rewindSeconds }, set: { model.setRewindSeconds($0) })
+            ) {
+                ForEach(AppModel.rewindChoices, id: \.self) {
+                    Text($0 == 0 ? "Off" : "\($0) seconds").tag($0)
+                }
+            }
+            Text("Each second kept takes about 70 KB of memory.")
+                .foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
     }

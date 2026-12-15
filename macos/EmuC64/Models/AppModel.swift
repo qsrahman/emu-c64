@@ -103,6 +103,7 @@ final class AppModel {
             self?.audioProblem = self?.audioOutput.problem
         }
         applyAudio()
+        emulator.setRewindSeconds(rewindSeconds)
         refreshFirmware()
         showingSetup = dataDirectory != nil && !missingFirmware.isEmpty
         refreshStates()
@@ -176,9 +177,27 @@ final class AppModel {
     var pausesInBackground: Bool { configuration.general?.pauseInBackground ?? false }
 
     func setPausesInBackground(_ pauses: Bool) {
-        let general = Configuration.General(pauseInBackground: pauses)
+        var general = configuration.general ?? Configuration.General()
+        general.pauseInBackground = pauses
         configuration.general = general
         save { try ConfigurationStore.save(general: general, to: $0) }
+    }
+
+    /// The lengths of history to choose from, in seconds. 0 is off.
+    static let rewindChoices = [0, 5, 10, 30]
+    static let defaultRewindSeconds = 10
+
+    var rewindSeconds: Int {
+        configuration.general?.rewindSeconds ?? Self.defaultRewindSeconds
+    }
+
+    /// Takes effect at once. A shorter history drops the oldest moments; off drops all of them.
+    func setRewindSeconds(_ seconds: Int) {
+        var general = configuration.general ?? Configuration.General()
+        general.rewindSeconds = seconds
+        configuration.general = general
+        save { try ConfigurationStore.save(general: general, to: $0) }
+        emulator.setRewindSeconds(seconds)
     }
 
     /// Pauses as the app goes to the background, if asked to, and on return resumes only what it

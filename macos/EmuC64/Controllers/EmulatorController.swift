@@ -70,6 +70,11 @@ final class EmulatorController {
         worker.post(.setSampleRate(rate))
     }
 
+    /// How many seconds of history to keep for rewinding; 0 for none.
+    func setRewindSeconds(_ seconds: Int) {
+        worker.post(.setRewindSeconds(seconds))
+    }
+
     func setVoiceMute(_ voices: UInt32) {
         worker.post(.setVoiceMute(voices))
     }

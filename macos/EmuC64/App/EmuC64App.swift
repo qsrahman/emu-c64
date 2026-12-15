@@ -78,6 +78,7 @@ struct EmuC64App: App {
         Window("Save States", id: "states") {
             SaveStatesView(model: model)
         }
+        .defaultSize(width: 720, height: 560)
 
         Window("Keyboard", id: "keyboard") {
             VirtualKeyboardView(input: model.input)

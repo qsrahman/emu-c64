@@ -78,9 +78,12 @@ struct Configuration: Codable, Equatable {
 
     struct General: Codable, Equatable {
         var pauseInBackground: Bool?
+        /// How many seconds of play can be rewound; 0 turns rewind off.
+        var rewindSeconds: Int?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case pauseInBackground = "pause_in_background"
+            case rewindSeconds = "rewind_seconds"
         }
     }
 

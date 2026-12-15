@@ -458,9 +458,67 @@ static void test_ram_powers_on_in_a_fixed_pattern(void) {
     TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0x3FFF));
 }
 
+static uint32_t next_random(uint32_t* state) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return *state;
+}
+
+/* Random lengths and contents, and P00 headers with a few bytes damaged. A PRG that is accepted
+ * must load; one that is refused must change nothing. The sanitizer builds check the bounds. */
+static void test_random_prg_and_p00_images_never_reach_outside_memory(void) {
+    static uint8_t image[C64_P00_HEADER_SIZE + 0x10010];
+    static const uint8_t lengths[] = { 0, 1, 2, 3, 25, 26, 27, 28, 255 };
+    uint32_t random = 0x9E3779B9u;
+    unsigned accepted = 0;
+    unsigned refused = 0;
+
+    start(C64_VIDEO_PAL);
+    power_on();
+    run(100);
+    for (unsigned round = 0; round < 3000; round++) {
+        const size_t length = round % 3 == 0 ? lengths[next_random(&random) % sizeof lengths]
+                                             : next_random(&random) % 0x10010;
+        C64Program program;
+        uint8_t name[16];
+
+        for (size_t i = 0; i < length; i++) {
+            image[i] = (uint8_t)(next_random(&random) >> 11);
+        }
+        if (round % 2 == 0 && length >= 2) {
+            /* Often a load address near the end of memory, where the length matters. */
+            image[0] = (uint8_t)(next_random(&random) >> 7);
+            image[1] = next_random(&random) % 4 == 0 ? 0xFF : (uint8_t)(next_random(&random) >> 9);
+        }
+        if (c64_prg_inspect(image, length, &program, &error) == C64_RESULT_OK) {
+            accepted++;
+            TEST_ASSERT_EQUAL_INT(C64_RESULT_OK,
+                                  c64_machine_load_prg(machine, image, length, &program, &error));
+            TEST_ASSERT_LESS_OR_EQUAL_UINT32(0x10000u, (uint32_t)program.address + program.length);
+        } else {
+            refused++;
+            TEST_ASSERT_NOT_EQUAL_INT(C64_RESULT_OK,
+                                      c64_machine_load_prg(machine, image, length, NULL, &error));
+        }
+
+        memcpy(image, "C64File\0", 8);
+        for (unsigned change = next_random(&random) % 4; change > 0; change--) {
+            image[next_random(&random) % C64_P00_HEADER_SIZE] =
+                (uint8_t)(next_random(&random) >> 13);
+        }
+        (void)c64_p00_inspect(image, length, name, &error);
+        (void)c64_p00_inspect(image, length, NULL, &error);
+    }
+    TEST_ASSERT_GREATER_THAN_UINT(100, accepted);
+    TEST_ASSERT_GREATER_THAN_UINT(100, refused);
+    stop();
+}
+
 void run_machine_tests(void) {
     RUN_TEST(test_prg_load);
     RUN_TEST(test_prg_rejects_what_does_not_fit);
+    RUN_TEST(test_random_prg_and_p00_images_never_reach_outside_memory);
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_create_rejects_bad_arguments);
     RUN_TEST(test_power_on_needs_all_firmware);

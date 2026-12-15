@@ -60,6 +60,6 @@ app set to the other standard builds the right machine; the Machine menu's model
 alone. A load builds a new machine and swaps it in only after it succeeded, so a bad file leaves
 the running machine running.
 
-Rewind (⌥⌘Z) goes back two emulated seconds. The worker keeps one state a second for the last ten
-seconds in memory (about 70 KiB each), only while running at normal speed. Nothing is written to
-disk for it.
+Rewind (⌥⌘Z) goes back two emulated seconds. The worker keeps one state a second in memory (about
+70 KiB each), only while running at normal speed. Settings > Machine chooses how many seconds to keep:
+off, 5, 10 (the default) or 30. Nothing is written to disk for it.

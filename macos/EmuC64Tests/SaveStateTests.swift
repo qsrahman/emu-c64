@@ -134,4 +134,25 @@ final class SaveStateTests: TemporaryDirectoryTestCase {
         try await waitFor(model) { $0.cycles > after + 20_000 }
         model.emulator.shutdown()
     }
+
+    func testRewindCanBeTurnedOffAndTheChoiceIsKept() async throws {
+        let model = try await makeRunningModel()
+        XCTAssertEqual(model.rewindSeconds, 10)
+        model.setRewindSeconds(0)
+        XCTAssertEqual(model.rewindSeconds, 0)
+        model.setPausesInBackground(true)
+        XCTAssertEqual(model.rewindSeconds, 0, "another setting must not undo it")
+
+        // Nothing is kept while it is off, however long the machine runs.
+        let clock: UInt64 = 985_248
+        try await waitFor(model, seconds: 5) { $0.cycles > 3 * clock }
+        await model.rewind()
+        XCTAssertNotNil(model.actionError)
+        model.emulator.shutdown()
+
+        let again = AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+        XCTAssertEqual(again.rewindSeconds, 0)
+        XCTAssertTrue(again.pausesInBackground)
+        again.emulator.shutdown()
+    }
 }

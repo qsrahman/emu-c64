@@ -60,6 +60,8 @@ enum MachineCommand: Sendable {
     case loadState(Data, MachineModel, [FirmwareImage])
     /// Goes back a few seconds, to one of the states kept while running.
     case rewind
+    /// How many seconds of history to keep; 0 stops keeping any.
+    case setRewindSeconds(Int)
 }
 
 enum ProgramError: LocalizedError {
@@ -91,8 +93,8 @@ final class EmulatorWorker: @unchecked Sendable {
     /// How long BASIC gets to start before a program load gives up: about ten seconds of C64 time.
     private static let bootLimit: UInt64 = 10_000_000
     private static let statusInterval = Duration.milliseconds(100)
-    /// States kept for rewinding: one a second of emulated time, the last ten seconds.
-    private static let historyLimit = 10
+    /// States kept for rewinding: one a second of emulated time. The number is set by the user.
+    private static let defaultHistoryLimit = 10
     /// How far back one rewind goes, in emulated seconds.
     private static let rewindSeconds: UInt64 = 2
 
@@ -121,6 +123,7 @@ final class EmulatorWorker: @unchecked Sendable {
     private var cyclesAtLastStatus: UInt64 = 0
     private var catchUps = 0
     private var history: [(cycles: UInt64, state: Data)] = []
+    private var historyLimit = EmulatorWorker.defaultHistoryLimit
 
     init(
         frames: FrameExchange, audio: AudioBuffer,
@@ -219,6 +222,11 @@ final class EmulatorWorker: @unchecked Sendable {
             sink.data = try machine.saveState(thumbnail: thumbnail)
         case .rewind:
             try rewind()
+        case .setRewindSeconds(let seconds):
+            historyLimit = max(0, seconds)
+            if history.count > historyLimit {
+                history.removeFirst(history.count - historyLimit)
+            }
         case .powerOff:
             typing = []
             history = []
@@ -291,13 +299,14 @@ final class EmulatorWorker: @unchecked Sendable {
     /// Keeps a state about every second of emulated time, if the machine is running at its own
     /// pace: warp would fill the history with moments nobody saw.
     private func recordHistory(_ machine: Machine) {
+        guard historyLimit > 0 else { return }
         let snapshot = machine.snapshot
         if let last = history.last, snapshot.cycles - last.cycles < UInt64(snapshot.clock_hz) {
             return
         }
         guard let state = try? machine.saveState() else { return }
         history.append((snapshot.cycles, state))
-        if history.count > Self.historyLimit {
+        if history.count > historyLimit {
             history.removeFirst()
         }
     }

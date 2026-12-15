@@ -30,7 +30,9 @@ struct MainWindowView: View {
                         .font(.callout)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(.regularMaterial, in: .capsule)
+                        // Over the picture, whatever its colors: dark and opaque enough to read.
+                        .foregroundStyle(.white)
+                        .background(.black.opacity(0.8), in: .capsule)
                         .padding(.top, 10)
                         .transition(.opacity)
                         .accessibilityAddTraits(.updatesFrequently)

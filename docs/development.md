@@ -74,8 +74,9 @@ run; for a long hunt under the sanitizer:
 C64_FUZZ_ITERATIONS=20000 build/macos-asan/tests/c64_core_tests
 ```
 
-The D64, T64 and P00 parsers have randomized damage tests of their own (`test_random_damage`,
-`test_random_t64_damage`).
+The D64 and T64 parsers have randomized damage tests of their own (`test_random_damage`,
+`test_random_t64_damage`), and `test_random_prg_and_p00_images_never_reach_outside_memory` feeds random
+images to the PRG and P00 checks and the PRG loader.
 
 ## Thread Sanitizer
 

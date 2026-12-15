@@ -7,7 +7,7 @@ struct SaveStatesView: View {
     var body: some View {
         let powered = model.emulator.mode.powered
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16, alignment: .top)], spacing: 16) {
                 ForEach(StateSlot.all) { slot in
                     SlotView(model: model, slot: slot, entry: model.stateEntries[slot], powered: powered)
                 }
@@ -28,10 +28,10 @@ private struct SlotView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(slot.title).font(.headline)
-            picture
-                .frame(maxWidth: .infinity)
+            // The box has its shape whatever it holds, so the cards line up.
+            Color.black.opacity(0.85)
                 .aspectRatio(384.0 / 272.0, contentMode: .fit)
-                .background(.black.opacity(0.85), in: .rect(cornerRadius: 6))
+                .overlay { picture }
                 .clipShape(.rect(cornerRadius: 6))
             Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             HStack {
@@ -44,6 +44,7 @@ private struct SlotView: View {
             }
             .controlSize(.small)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     @ViewBuilder private var picture: some View {
