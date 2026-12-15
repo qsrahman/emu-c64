@@ -15,6 +15,25 @@
 | Keyboard (Phase 4) | Symbolic mapping by default, positional as an option, US ANSI layout first. Revised 2026-12-14 from positional only. |
 | Emulator worker (Phase 2) | A dedicated `Thread` |
 
+## Versions and builds
+
+| Number | Where | When it changes |
+|---|---|---|
+| Version `0.X.Y` | `C64_CORE_VERSION` in `C64Core.h` and the app's `MARKETING_VERSION` | `X` is the latest completed phase; `Y` goes up for each further build handed out |
+| `1.0.0` | the same | when Phase 10's release gate is met |
+| Build number | passed to `xcodebuild` | the commit count; never edited |
+| `C64_CORE_API_VERSION` | `C64Core.h` | on every incompatible change to that header |
+
+Build the app to hand out with:
+
+```bash
+scripts/build-app.sh
+```
+
+It writes `build/app/Emu C64.app` and `build/EmuC64.dmg`. Build from a clean tree, then tag that
+commit `vX.Y.Z`. Builds made from Xcode show build number 1 and are for development only. The build
+number is meaningful on `main`: two branches can reach the same count.
+
 ## Adding a C source file
 
 Put it under `Packages/C64Core/Sources/C64Core/<module>/`. Both builds pick it up. Public headers
