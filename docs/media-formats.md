@@ -61,6 +61,11 @@ In the app, opening a D64 shows its directory in the Media window (File > Show M
 a PRG there power cycles the machine and loads it as above. Other file types cannot be run.
 Graphics characters in names are shown as `·`.
 
+## Opening from Finder
+
+`macos/Info.plist` declares PRG, D64, T64 and `P00` to `P09` as documents the app can open, as an
+alternate handler. Such a file opens like one chosen in the app.
+
 ## P00
 
 PC64's container for a single file: `C64File` and a zero, the 16-byte C64 name, a zero, the record

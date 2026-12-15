@@ -44,6 +44,22 @@ cmake --build --preset macos-debug --target format-check analyze cppcheck
 ISO C, filesystem and environment calls, other languages, and one component including another. A
 module that combines components must be listed in `may_combine` in `tests/check_core_boundary.cmake`.
 
+## Thread Sanitizer
+
+It checks the handoff of frames and samples between threads. Run the core tests with the preset:
+
+```bash
+scripts/test-core.sh macos-tsan
+```
+
+and the app tests, stopping at the first race:
+
+```bash
+TEST_RUNNER_TSAN_OPTIONS=halt_on_error=1 xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -destination 'platform=macOS' -enableThreadSanitizer YES test
+```
+
+The instrumented core is several times slower, so a test must not expect a speed.
+
 ## Tests and your data
 
 The scheme's test action sets `EMU_C64_HOME` to a folder in the build products, because the app

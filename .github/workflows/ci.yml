@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [macos-debug, macos-release, macos-asan]
+        preset: [macos-debug, macos-release, macos-asan, macos-tsan]
     steps:
       - uses: actions/checkout@v4
       - run: brew install cc65

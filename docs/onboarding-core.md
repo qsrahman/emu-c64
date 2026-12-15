@@ -21,7 +21,7 @@ cmake --build --preset macos-debug
 ctest --preset macos-debug
 ```
 
-`macos-asan` builds with AddressSanitizer and UBSan, `macos-release` is for speed measurements and
+`macos-asan` builds with AddressSanitizer and UBSan, `macos-tsan` with ThreadSanitizer, `macos-release` is for speed measurements and
 long test runs. [development.md](development.md) covers formatting, static analysis and the tests
 that need real ROMs or downloaded data.
 

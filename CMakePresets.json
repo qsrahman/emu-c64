@@ -30,6 +30,14 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "C64_SANITIZE": "ON"
       }
+    },
+    {
+      "name": "macos-tsan",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "C64_THREAD_SANITIZE": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -44,6 +52,10 @@
     {
       "name": "macos-asan",
       "configurePreset": "macos-asan"
+    },
+    {
+      "name": "macos-tsan",
+      "configurePreset": "macos-tsan"
     }
   ],
   "testPresets": [
@@ -64,6 +76,13 @@
     {
       "name": "macos-asan",
       "configurePreset": "macos-asan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-tsan",
+      "configurePreset": "macos-tsan",
       "output": {
         "outputOnFailure": true
       }

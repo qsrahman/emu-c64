@@ -27,7 +27,8 @@ scheme's test action already does.
 
 ## Layout
 
-All paths are under `macos/EmuC64/`. New files are picked up without editing the project.
+All paths are under `macos/EmuC64/`. New files are picked up without editing the project. The file
+types Finder can open are declared in `macos/Info.plist`.
 
 | Folder | Contents | Start with |
 |---|---|---|

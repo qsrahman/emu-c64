@@ -31,6 +31,10 @@ struct MainWindowView: View {
                 Task { await model.openFile(url) }
                 return true
             }
+            // A file opened from Finder, or dropped on the Dock icon.
+            .onOpenURL { url in
+                Task { await model.openFile(url) }
+            }
             .onChange(of: model.mediaMounts) { openWindow(id: "media") }
             // Any file can be chosen: few Macs know these types, and the check is ours anyway.
             .fileImporter(

@@ -7,6 +7,7 @@ project(emu-c64-core VERSION ${C64_VERSION} LANGUAGES C)
 
 option(C64_WARNINGS_AS_ERRORS "Treat warnings in first-party code as errors" OFF)
 option(C64_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+option(C64_THREAD_SANITIZE "Build with ThreadSanitizer" OFF)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -17,6 +18,11 @@ include(cmake/CompilerOptions.cmake)
 if(C64_SANITIZE)
     add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
+endif()
+# AddressSanitizer and ThreadSanitizer cannot be combined; the compiler says so if both are on.
+if(C64_THREAD_SANITIZE)
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=thread)
 endif()
 
 # The same file set the SwiftPM target compiles (Packages/C64Core/Package.swift): every .c file.

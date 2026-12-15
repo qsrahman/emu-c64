@@ -25,7 +25,7 @@ The C core:
 scripts/test-core.sh macos-debug
 ```
 
-Presets are `macos-debug`, `macos-release` and `macos-asan`. All treat warnings as errors.
+Presets are `macos-debug`, `macos-release`, `macos-asan` and `macos-tsan`. All treat warnings as errors.
 
 The app:
 
@@ -39,6 +39,10 @@ open macos/EmuC64.xcodeproj
 
 Formatting, static analysis and the CMake/SwiftPM consistency check are described in
 [docs/development.md](docs/development.md).
+
+## Compatibility
+
+[docs/compatibility.md](docs/compatibility.md) lists what runs, what does not and what to try.
 
 ## New to the code?
 
