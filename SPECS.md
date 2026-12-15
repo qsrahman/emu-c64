@@ -1036,6 +1036,10 @@ emu-c64/
 ├── .clang-format
 │
 ├── Packages/
+│   ├── M6502/                     # standalone 6502 CPU library; no C64 knowledge
+│   │   ├── CMakeLists.txt
+│   │   ├── Package.swift
+│   │   └── Sources/M6502/
 │   └── C64Core/
 │       ├── Package.swift
 │       └── Sources/
@@ -1045,8 +1049,7 @@ emu-c64/
 │               │   └── module.modulemap
 │               ├── core/
 │               ├── machine/
-│               ├── cpu/
-│               ├── memory/
+││               ├── memory/
 │               ├── video/
 │               ├── audio/
 │               ├── io/
@@ -1103,12 +1106,11 @@ emu-c64/
 
 - `core/`: shared types, the bus interface and error helpers that every component may include.
 - `machine/`: machine lifecycle, clock, scheduler and machine profiles; wires the components together.
-- `cpu/`: 6510 execution, addressing, disassembly, trace.
 - `memory/`: RAM, color RAM, ROM banks, CPU/VIC memory views.
 - `video/`: VIC-II registers, raster pipeline, frame generation, frame exchange.
 - `audio/`: SID registers, oscillators, envelopes, filters, PCM ring buffer.
 - `io/`: CIA devices, keyboard matrix, joystick lines.
-- `hardware/`: PLA, system bus, cartridge connector, IEC bus abstractions.
+- `hardware/`: PLA, the 6510 processor port (a thin layer over the standalone 6502 library `Packages/M6502`; see `docs/cpu-6510.md`), system bus, cartridge connector, IEC bus abstractions.
 - `peripherals/`: 1541 drive, datasette, drive-side CPU/VIA.
 - `media/`: PRG/D64/TAP/CRT parsers and mount representations.
 - `state/`: explicit save-state encoder/decoder.

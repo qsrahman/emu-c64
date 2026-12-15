@@ -5,24 +5,23 @@
 #include <string.h>
 
 #include "cJSON.h"
-#include "cpu/cpu6502.h"
-#include "cpu/opcodes.h"
-#include "memory/memory.h"
+#include "m6502.h"
+#include "opcodes.h"
 
 #define FILE_LIMIT (16u * 1024u * 1024u)
 #define MAX_CYCLES 16
 
 typedef struct Machine {
-    C64Ram* ram;
+    uint8_t memory[65536];
     unsigned count;
     struct {
-        C64Word address;
-        C64Byte value;
+        uint16_t address;
+        uint8_t value;
         bool write;
     } log[MAX_CYCLES];
 } Machine;
 
-static void record(Machine* m, C64Word address, C64Byte value, bool write) {
+static void record(Machine* m, uint16_t address, uint8_t value, bool write) {
     if (m->count < MAX_CYCLES) {
         m->log[m->count].address = address;
         m->log[m->count].value = value;
@@ -31,18 +30,16 @@ static void record(Machine* m, C64Word address, C64Byte value, bool write) {
     m->count++;
 }
 
-static C64Byte bus_read(void* context, C64Word address, C64BusSource source) {
+static uint8_t bus_read(void* context, uint16_t address) {
     Machine* m = context;
-    const C64Byte value = c64_ram_read(m->ram, address);
-    (void)source;
+    const uint8_t value = m->memory[address];
     record(m, address, value, false);
     return value;
 }
 
-static void bus_write(void* context, C64Word address, C64Byte value, C64BusSource source) {
+static void bus_write(void* context, uint16_t address, uint8_t value) {
     Machine* m = context;
-    (void)source;
-    c64_ram_write(m->ram, address, value);
+    m->memory[address] = value;
     record(m, address, value, true);
 }
 
@@ -57,34 +54,34 @@ static unsigned element(const cJSON* array, int index) {
 }
 
 /* Returns true if the CPU matches the case. */
-static bool run_case(Machine* m, C64Cpu* cpu, const cJSON* test) {
+static bool run_case(Machine* m, M6502* cpu, const cJSON* test) {
     const cJSON* initial = cJSON_GetObjectItemCaseSensitive(test, "initial");
     const cJSON* final = cJSON_GetObjectItemCaseSensitive(test, "final");
     const cJSON* cycles = cJSON_GetObjectItemCaseSensitive(test, "cycles");
     const cJSON* entry;
     const cJSON* cycle;
-    C64CpuState state;
+    M6502State state;
     unsigned i = 0;
     bool ok;
 
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(initial, "ram")) {
-        c64_ram_write(m->ram, (C64Word)element(entry, 0), (C64Byte)element(entry, 1));
+        m->memory[(uint16_t)element(entry, 0)] = (uint8_t)element(entry, 1);
     }
-    state.pc = (C64Word)number(initial, "pc");
-    state.sp = (C64Byte)number(initial, "s");
-    state.a = (C64Byte)number(initial, "a");
-    state.x = (C64Byte)number(initial, "x");
-    state.y = (C64Byte)number(initial, "y");
-    state.p = (C64Byte)number(initial, "p");
-    c64_cpu_set_state(cpu, &state);
+    state.pc = (uint16_t)number(initial, "pc");
+    state.sp = (uint8_t)number(initial, "s");
+    state.a = (uint8_t)number(initial, "a");
+    state.x = (uint8_t)number(initial, "x");
+    state.y = (uint8_t)number(initial, "y");
+    state.p = (uint8_t)number(initial, "p");
+    m6502_set_state(cpu, &state);
     m->count = 0;
-    (void)c64_cpu_step(cpu);
-    c64_cpu_get_state(cpu, &state);
+    (void)m6502_step(cpu);
+    m6502_get_state(cpu, &state);
 
     ok = state.pc == number(final, "pc") && state.sp == number(final, "s") &&
          state.a == number(final, "a") && state.x == number(final, "x") &&
          state.y == number(final, "y") &&
-         state.p == ((number(final, "p") | C64_FLAG_U) & ~C64_FLAG_B) &&
+         state.p == ((number(final, "p") | M6502_FLAG_U) & ~M6502_FLAG_B) &&
          m->count == (unsigned)cJSON_GetArraySize(cycles) && m->count <= MAX_CYCLES;
     cJSON_ArrayForEach(cycle, cycles) {
         const cJSON* kind = cJSON_GetArrayItem(cycle, 2);
@@ -93,7 +90,7 @@ static bool run_case(Machine* m, C64Cpu* cpu, const cJSON* test) {
         i++;
     }
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(final, "ram")) {
-        ok = ok && c64_ram_read(m->ram, (C64Word)element(entry, 0)) == element(entry, 1);
+        ok = ok && m->memory[(uint16_t)element(entry, 0)] == element(entry, 1);
     }
     return ok;
 }
@@ -117,9 +114,8 @@ static char* read_file(const char* path) {
 
 int main(int argc, char** argv) {
     static Machine machine;
-    C64Error error = { 0 };
-    C64Bus bus = { bus_read, bus_write, &machine };
-    C64Cpu* cpu;
+    const M6502Bus bus = { bus_read, bus_write, NULL, &machine };
+    M6502* cpu;
     unsigned long cases = 0;
     unsigned long failures = 0;
     unsigned opcodes = 0;
@@ -130,11 +126,9 @@ int main(int argc, char** argv) {
         (void)fprintf(stderr, "usage: c64_singlestep DIRECTORY\n");
         return EXIT_FAILURE;
     }
-    machine.ram = c64_ram_create(&error);
-    cpu = machine.ram != NULL ? c64_cpu_create(&bus, &error) : NULL;
+    cpu = m6502_create(&bus);
     if (cpu == NULL) {
-        (void)fprintf(stderr, "%s\n", error.message);
-        c64_ram_destroy(machine.ram);
+        (void)fprintf(stderr, "could not create the CPU\n");
         return EXIT_FAILURE;
     }
 
@@ -146,7 +140,7 @@ int main(int argc, char** argv) {
         unsigned long bad = 0;
 
         /* Not modeled: the exact bus pattern of a jammed chip. */
-        if (c64_opcode((C64Byte)value).mnemonic == C64_OP_JAM) {
+        if (m6502_opcode((uint8_t)value).mnemonic == M6502_OP_JAM) {
             skipped++;
             continue;
         }
@@ -182,7 +176,6 @@ int main(int argc, char** argv) {
 
     (void)printf("%u opcodes, %lu cases, %lu failed, %u opcodes not modeled, %u without data\n",
                  opcodes, cases, failures, skipped, missing);
-    c64_cpu_destroy(cpu);
-    c64_ram_destroy(machine.ram);
+    m6502_destroy(cpu);
     return failures == 0 && missing == 0 && cases > 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

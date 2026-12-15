@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "cpu/cpu6502.h"
+#include "m6502.h"
 
 #define FEEDBACK 0xBFFCu
 #define START 0x0400u
@@ -14,34 +14,31 @@
 #define TRAP_REPEATS 16
 
 typedef struct Machine {
-    C64Byte memory[65536];
-    C64Cpu* cpu;
+    uint8_t memory[65536];
+    M6502* cpu;
 } Machine;
 
-static C64Byte bus_read(void* context, C64Word address, C64BusSource source) {
+static uint8_t bus_read(void* context, uint16_t address) {
     const Machine* m = context;
-    (void)source;
     return m->memory[address];
 }
 
-static void bus_write(void* context, C64Word address, C64Byte value, C64BusSource source) {
+static void bus_write(void* context, uint16_t address, uint8_t value) {
     Machine* m = context;
-    (void)source;
     m->memory[address] = value;
     if (address == FEEDBACK) {
-        c64_cpu_set_irq(m->cpu, C64_LINE_EXTERNAL, (value & 0x01u) != 0);
-        c64_cpu_set_nmi(m->cpu, C64_LINE_EXTERNAL, (value & 0x02u) != 0);
+        m6502_set_irq(m->cpu, (value & 0x01u) != 0);
+        m6502_set_nmi(m->cpu, (value & 0x02u) != 0);
     }
 }
 
 int main(int argc, char** argv) {
     static Machine machine;
-    const C64Bus bus = { bus_read, bus_write, &machine };
-    C64CpuState state = { .pc = START, .sp = 0xFF };
-    C64Error error = { 0 };
+    const M6502Bus bus = { bus_read, bus_write, NULL, &machine };
+    M6502State state = { .pc = START, .sp = 0xFF };
     FILE* file;
     size_t length;
-    C64Word previous = 0;
+    uint16_t previous = 0;
     int repeats = 0;
     int status;
 
@@ -55,23 +52,23 @@ int main(int argc, char** argv) {
         (void)fprintf(stderr, "expected a 64 KiB image, got %zu bytes\n", length);
         return EXIT_FAILURE;
     }
-    machine.cpu = c64_cpu_create(&bus, &error);
+    machine.cpu = m6502_create(&bus);
     if (machine.cpu == NULL) {
-        (void)fprintf(stderr, "%s\n", error.message);
+        (void)fprintf(stderr, "could not create the CPU\n");
         return EXIT_FAILURE;
     }
-    (void)c64_cpu_step(machine.cpu); /* reset */
-    c64_cpu_set_state(machine.cpu, &state);
+    (void)m6502_step(machine.cpu); /* reset */
+    m6502_set_state(machine.cpu, &state);
 
     for (unsigned long i = 0; i < INSTRUCTION_LIMIT && repeats < TRAP_REPEATS; i++) {
-        (void)c64_cpu_step(machine.cpu);
-        c64_cpu_get_state(machine.cpu, &state);
+        (void)m6502_step(machine.cpu);
+        m6502_get_state(machine.cpu, &state);
         repeats = state.pc == previous ? repeats + 1 : 0;
         previous = state.pc;
     }
     status = repeats == TRAP_REPEATS && state.pc == SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
     (void)printf("%s at $%04X after %llu cycles\n", status == EXIT_SUCCESS ? "passed" : "FAILED",
-                 (unsigned)state.pc, (unsigned long long)c64_cpu_cycles(machine.cpu));
-    c64_cpu_destroy(machine.cpu);
+                 (unsigned)state.pc, (unsigned long long)m6502_cycles(machine.cpu));
+    m6502_destroy(machine.cpu);
     return status;
 }

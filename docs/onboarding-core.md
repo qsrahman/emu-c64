@@ -46,14 +46,16 @@ All paths are under `Packages/C64Core/Sources/C64Core/`.
 |---|---|---|
 | `include/` | The public API | `C64Core.h` |
 | `machine/` | Wiring, banking, the cycle loop, power and reset | `machine.c` |
-| `cpu/` | 6502 core, 6510 port, opcode table, disassembler | `cpu6502.h` |
 | `video/` | VIC-II and the frame exchange | `vicii.h` |
 | `io/` | CIA 6526 (two of them) | `cia.h` |
 | `audio/` | SID and the sample ring | `sid.h` |
-| `hardware/` | PLA address decoding | `pla.h` |
+| `hardware/` | PLA address decoding; the 6510 port over the 6502 library | `pla.h`, `port6510.h` |
 | `memory/` | 64 KiB of RAM | `memory.h` |
 | `media/` | Media parsers (PRG, P00, D64, T64) | `d64.c` |
 | `core/` | Bus interface, errors, version | `bus.h` |
+
+The 6502 itself, with its opcode table and disassembler, is the separate library `Packages/M6502`
+(start with `Sources/M6502/include/m6502.h`).
 
 Each header opens with a comment saying what its module models and what it leaves out. Read those
 before the `.c` files.
@@ -94,7 +96,7 @@ The order is deliberate. Changing it moves interrupt and DMA timing and breaks t
 
 ## The chips
 
-**CPU.** A cycle-stepped state machine: `c64_cpu_tick` performs one bus access, including the dummy
+**CPU.** A cycle-stepped state machine: `m6502_tick` performs one bus access, including the dummy
 reads and writes of real hardware. Interrupt and reset sequences are modeled the same way. All
 opcodes are implemented except that JAM simply stops the CPU. See [cpu-6510.md](cpu-6510.md).
 

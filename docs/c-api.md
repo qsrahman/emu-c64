@@ -107,10 +107,10 @@ and `C64MachineModel`.
 
 ## Internal components
 
-The CPU, processor port, RAM, PLA, VIC-II, CIA, SID, `audio/ring.h`, `video/frames.h` and `machine/machine.h` headers are private to the core and
+The CPU (`m6502.h`), processor port, RAM, PLA, VIC-II, CIA, SID, `audio/ring.h`, `video/frames.h` and `machine/machine.h` headers are private to the core and
 its tests. Their rules:
 
 - Each `create` returns an object the caller frees with the matching `destroy`; NULL is allowed.
-- The CPU and port copy the `C64Bus` they are given and borrow its context, which must outlive them.
+- The CPU (`m6502.h`, the standalone library) copies the `M6502Bus` it is given; the port copies the `C64Bus` it is given. Both borrow their context, which must outlive them.
 - None is thread-safe. The machine gives them a single owner.
 - Ticking and memory access cannot fail and never allocate.

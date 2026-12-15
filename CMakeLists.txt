@@ -25,6 +25,9 @@ if(C64_THREAD_SANITIZE)
     add_link_options(-fsanitize=thread)
 endif()
 
+# The CPU is a library of its own (Packages/M6502) that knows nothing of the C64.
+add_subdirectory(Packages/M6502)
+
 # The same file set the SwiftPM target compiles (Packages/C64Core/Package.swift): every .c file.
 set(C64_CORE_DIR ${PROJECT_SOURCE_DIR}/Packages/C64Core/Sources/C64Core)
 file(GLOB_RECURSE C64_CORE_SOURCES CONFIGURE_DEPENDS ${C64_CORE_DIR}/*.c)
@@ -32,6 +35,7 @@ file(GLOB_RECURSE C64_CORE_SOURCES CONFIGURE_DEPENDS ${C64_CORE_DIR}/*.c)
 add_library(c64_core STATIC ${C64_CORE_SOURCES})
 target_include_directories(c64_core PUBLIC ${C64_CORE_DIR}/include PRIVATE ${C64_CORE_DIR})
 c64_target_defaults(c64_core)
+target_link_libraries(c64_core PUBLIC m6502)
 # The SID uses the math library, which is separate on some systems.
 find_library(C64_LIBM m)
 if(C64_LIBM)

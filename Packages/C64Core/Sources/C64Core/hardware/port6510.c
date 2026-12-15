@@ -1,4 +1,4 @@
-#include "cpu/port6510.h"
+#include "hardware/port6510.h"
 
 #include <stdlib.h>
 
@@ -45,20 +45,14 @@ C64Byte c64_port_pins(const C64Port* port) {
     return (C64Byte)((port->data & port->direction) | (port->inputs & ~port->direction));
 }
 
-/* The signature is fixed by C64Bus, so context cannot be const. */
-// cppcheck-suppress constParameterCallback
-static C64Byte bus_read(void* context, C64Word address, C64BusSource source) {
-    const C64Port* port = context;
-
+C64Byte c64_port_read(const C64Port* port, C64Word address, C64BusSource source) {
     if (address < 2) {
         return address == 0 ? port->direction : c64_port_pins(port);
     }
     return port->downstream.read(port->downstream.context, address, source);
 }
 
-static void bus_write(void* context, C64Word address, C64Byte value, C64BusSource source) {
-    C64Port* port = context;
-
+void c64_port_write(C64Port* port, C64Word address, C64Byte value, C64BusSource source) {
     if (address == 0) {
         port->direction = value;
     } else if (address == 1) {
@@ -68,7 +62,22 @@ static void bus_write(void* context, C64Word address, C64Byte value, C64BusSourc
     }
 }
 
-C64Bus c64_port_bus(C64Port* port) {
-    const C64Bus bus = { bus_read, bus_write, port };
+/* The signatures are fixed by M6502Bus, so context cannot be const. */
+// cppcheck-suppress constParameterCallback
+static uint8_t cpu_read(void* context, uint16_t address) {
+    return c64_port_read(context, address, C64_BUS_CPU);
+}
+
+static void cpu_write(void* context, uint16_t address, uint8_t value) {
+    c64_port_write(context, address, value, C64_BUS_CPU);
+}
+
+// cppcheck-suppress constParameterCallback
+static uint8_t cpu_peek(void* context, uint16_t address) {
+    return c64_port_read(context, address, C64_BUS_DEBUG);
+}
+
+M6502Bus c64_port_bus(C64Port* port) {
+    const M6502Bus bus = { cpu_read, cpu_write, cpu_peek, port };
     return bus;
 }

@@ -3,10 +3,11 @@
 
 #include "c64_types.h"
 #include "core/bus.h"
+#include "m6502.h"
 
 /* The 6510's on-chip I/O port, as a layer between a CPU and the rest of the bus: $0000 (data
  * direction, 1 is output) and $0001 (data) are handled here and never reach the downstream bus;
- * every other access passes through. A 6502 with this in front of its bus is a 6510. */
+ * every other access passes through. An M6502 with this in front of its bus is a 6510. */
 typedef struct C64Port C64Port;
 
 /* Copies *downstream. All pins start as inputs, with external levels $FF. The caller owns the
@@ -17,8 +18,13 @@ void c64_port_destroy(C64Port* port); /* NULL is allowed. */
 /* Makes every pin an input. Reset is one pin on the chip: reset the CPU and the port together. */
 void c64_port_reset(C64Port* port);
 
-/* The bus to give the CPU. Valid while port lives. */
-C64Bus c64_port_bus(C64Port* port);
+/* One access through the port, for anyone who needs the C64 bus view with a source. */
+C64Byte c64_port_read(const C64Port* port, C64Word address, C64BusSource source);
+void c64_port_write(C64Port* port, C64Word address, C64Byte value, C64BusSource source);
+
+/* The bus to give the CPU: its reads and writes are C64_BUS_CPU accesses, its peek a C64_BUS_DEBUG
+ * read. Valid while port lives. */
+M6502Bus c64_port_bus(C64Port* port);
 
 /* Levels driven onto the pins from outside. Pins configured as outputs ignore them. */
 void c64_port_set_inputs(C64Port* port, C64Byte levels);

@@ -8,7 +8,9 @@ string(APPEND iso "|stdalign|stdarg|stdatomic|stdbool|stddef|stdint|stdio|stdlib
 string(APPEND iso "|string|tgmath|threads|time|uchar|wchar|wctype")
 set(host "fopen|freopen|remove|rename|tmpfile|tmpnam|getenv|system")
 
-file(GLOB_RECURSE files ${core}/*.[ch])
+# The standalone CPU library is held to the same rules.
+set(m6502 ${SOURCE_DIR}/Packages/M6502/Sources/M6502)
+file(GLOB_RECURSE files ${core}/*.[ch] ${m6502}/*.[ch])
 foreach(file IN LISTS files)
     file(STRINGS ${file} includes REGEX "^[ \t]*#[ \t]*(include|import)[ \t]*<")
     foreach(include IN LISTS includes)
@@ -25,6 +27,8 @@ endforeach()
 file(GLOB_RECURSE not_c
     ${core}/*.cpp ${core}/*.cc ${core}/*.cxx ${core}/*.hpp ${core}/*.hh
     ${core}/*.m ${core}/*.mm ${core}/*.swift
+    ${m6502}/*.cpp ${m6502}/*.cc ${m6502}/*.cxx ${m6502}/*.hpp ${m6502}/*.hh ${m6502}/*.m ${m6502}/*.mm
+    ${m6502}/*.swift
     ${SOURCE_DIR}/macos/*.cpp ${SOURCE_DIR}/macos/*.m ${SOURCE_DIR}/macos/*.mm
     ${SOURCE_DIR}/tests/*.cpp)
 if(not_c)
@@ -42,16 +46,28 @@ foreach(component IN LISTS directories)
     endif()
     file(GLOB_RECURSE files ${core}/${component}/*.[ch])
     foreach(file IN LISTS files)
+        # Only the processor port builds on the CPU library.
+        set(also "")
+        if(file MATCHES "/hardware/port6510\\.[ch]$")
+            set(also "|m6502\\.h")
+        endif()
         file(STRINGS ${file} includes REGEX "^[ \t]*#[ \t]*include[ \t]*\"")
         foreach(include IN LISTS includes)
-            if(NOT include MATCHES "\"((core|${component})/|c64_[a-z0-9_]+\\.h|C64Core\\.h)")
+            if(NOT include MATCHES "\"((core|${component})/|c64_[a-z0-9_]+\\.h|C64Core\\.h${also})")
                 message(SEND_ERROR "${file} depends on another component: ${include}")
             endif()
         endforeach()
     endforeach()
 endforeach()
-file(STRINGS ${core}/cpu/cpu6502.c cpu REGEX "#[ \t]*include.*port6510")
-file(STRINGS ${core}/cpu/port6510.c port REGEX "#[ \t]*include.*cpu6502")
-if(cpu OR port)
-    message(SEND_ERROR "the CPU and the processor port must not depend on each other")
-endif()
+
+# The CPU library depends on nothing: every quoted include is one of its own headers. The 6510
+# port, which is C64 code, sits on top of it in the core and not the other way around.
+file(GLOB_RECURSE files ${m6502}/*.[ch])
+foreach(file IN LISTS files)
+    file(STRINGS ${file} includes REGEX "^[ \t]*#[ \t]*include[ \t]*\"")
+    foreach(include IN LISTS includes)
+        if(NOT include MATCHES "\"(m6502|opcodes)\\.h\"")
+            message(SEND_ERROR "${file} depends on something outside the CPU library: ${include}")
+        endif()
+    endforeach()
+endforeach()

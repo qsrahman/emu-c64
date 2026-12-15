@@ -1,22 +1,22 @@
 /* Every official opcode, with expected results and cycle counts written by hand. */
 #include <stdio.h>
 
-#include "cpu/opcodes.h"
-#include "cpu_harness.h"
+#include "harness.h"
+#include "opcodes.h"
 #include "suites.h"
 #include "unity.h"
 
 typedef enum Mode { IMM, ZP, ZPX, ZPY, ABS, ABX, ABY, IZX, IZY, ACC } Mode;
 
 typedef struct Form {
-    C64Byte opcode;
+    uint8_t opcode;
     Mode mode;
     unsigned cycles;
     unsigned page_cross_extra;
 } Form;
 
 typedef struct Registers {
-    C64Byte a, x, y, m, p;
+    uint8_t a, x, y, m, p;
 } Registers;
 
 /* One instruction: the same inputs and expected outputs for all of its addressing modes. */
@@ -206,14 +206,14 @@ static unsigned place_operand(const Form* form, const Registers* in, bool cross)
 }
 
 static void run_form(const Operation* op, const Form* form, bool cross) {
-    C64CpuState state = { .pc = PROGRAM, .sp = 0xFD };
+    M6502State state = { .pc = PROGRAM, .sp = 0xFD };
     char label[48];
     unsigned target;
     unsigned cycles;
 
     (void)snprintf(label, sizeof label, "%s $%02X%s", op->name, (unsigned)form->opcode,
                    cross ? " crossing a page" : "");
-    harness_start(PLAIN_6502);
+    harness_start();
     poke(PROGRAM, form->opcode);
     target = place_operand(form, &op->in, cross);
     state.a = form->mode == ACC ? op->in.m : op->in.a;
@@ -234,7 +234,7 @@ static void run_form(const Operation* op, const Form* form, bool cross) {
     if (form->mode != ACC) {
         TEST_ASSERT_EQUAL_HEX8_MESSAGE(op->out.m, peek_ram(target), label);
     }
-    TEST_ASSERT_EQUAL_HEX16_MESSAGE(PROGRAM + c64_opcode_length(form->opcode), state.pc, label);
+    TEST_ASSERT_EQUAL_HEX16_MESSAGE(PROGRAM + m6502_opcode_length(form->opcode), state.pc, label);
     opcode_covered[form->opcode] = true;
 }
 
@@ -253,9 +253,9 @@ static void test_memory_instructions_in_every_addressing_mode(void) {
 static void test_implied_instructions(void) {
     /* {opcode, before {a,x,y,sp,p}, after {a,x,y,sp,p}} */
     static const struct {
-        C64Byte opcode;
-        C64Byte before[5];
-        C64Byte after[5];
+        uint8_t opcode;
+        uint8_t before[5];
+        uint8_t after[5];
     } cases[] = {
         { 0xEA, { 1, 2, 3, 4, 0x20 }, { 1, 2, 3, 4, 0x20 } },          /* NOP */
         { 0x18, { 1, 2, 3, 4, 0x21 }, { 1, 2, 3, 4, 0x20 } },          /* CLC */
@@ -278,14 +278,14 @@ static void test_implied_instructions(void) {
     };
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        const C64Byte* in = cases[i].before;
-        const C64Byte* out = cases[i].after;
-        const C64CpuState before = { PROGRAM, in[0], in[1], in[2], in[3], in[4] };
+        const uint8_t* in = cases[i].before;
+        const uint8_t* out = cases[i].after;
+        const M6502State before = { PROGRAM, in[0], in[1], in[2], in[3], in[4] };
         char label[16];
-        C64CpuState after;
+        M6502State after;
 
         (void)snprintf(label, sizeof label, "$%02X", (unsigned)cases[i].opcode);
-        harness_start(PLAIN_6502);
+        harness_start();
         poke(PROGRAM, cases[i].opcode);
         set_regs(&before);
         TEST_ASSERT_EQUAL_UINT_MESSAGE(2, step(), label);
@@ -302,9 +302,9 @@ static void test_implied_instructions(void) {
 
 static void test_branches(void) {
     static const struct {
-        C64Byte opcode;
-        C64Byte taken_p;
-        C64Byte not_taken_p;
+        uint8_t opcode;
+        uint8_t taken_p;
+        uint8_t not_taken_p;
     } branches[] = {
         { 0x10, 0x20, 0xA0 }, { 0x30, 0xA0, 0x20 }, { 0x50, 0x20, 0x60 }, { 0x70, 0x60, 0x20 },
         { 0x90, 0x20, 0x21 }, { 0xB0, 0x21, 0x20 }, { 0xD0, 0x20, 0x22 }, { 0xF0, 0x22, 0x20 },
@@ -318,10 +318,10 @@ static void test_branches(void) {
     for (size_t i = 0; i < sizeof branches / sizeof branches[0]; i++) {
         for (size_t t = 0; t < sizeof targets / sizeof targets[0]; t++) {
             for (int taken = 0; taken < 2; taken++) {
-                C64CpuState state = { .sp = 0xFD };
-                state.pc = (C64Word)targets[t][0];
+                M6502State state = { .sp = 0xFD };
+                state.pc = (uint16_t)targets[t][0];
                 state.p = taken ? branches[i].taken_p : branches[i].not_taken_p;
-                harness_start(PLAIN_6502);
+                harness_start();
                 poke(targets[t][0], branches[i].opcode);
                 poke(targets[t][0] + 1, targets[t][1]);
                 set_regs(&state);
@@ -335,9 +335,9 @@ static void test_branches(void) {
 }
 
 static void test_jumps_and_subroutines(void) {
-    static const C64Byte program[] = { 0x20, 0x00, 0x03 }; /* JSR $0300 */
+    static const uint8_t program[] = { 0x20, 0x00, 0x03 }; /* JSR $0300 */
 
-    harness_start(PLAIN_6502);
+    harness_start();
     load_program(PROGRAM, program, sizeof program);
     poke(0x0300, 0x60); /* RTS */
     TEST_ASSERT_EQUAL_UINT(6, step());
@@ -349,14 +349,14 @@ static void test_jumps_and_subroutines(void) {
     TEST_ASSERT_EQUAL_HEX16(PROGRAM + 3, regs().pc);
     TEST_ASSERT_EQUAL_HEX8(0xFD, regs().sp);
 
-    harness_start(PLAIN_6502);
+    harness_start();
     poke(PROGRAM, 0x4C); /* JMP $1234 */
     poke(PROGRAM + 1, 0x34);
     poke(PROGRAM + 2, 0x12);
     TEST_ASSERT_EQUAL_UINT(3, step());
     TEST_ASSERT_EQUAL_HEX16(0x1234, regs().pc);
 
-    harness_start(PLAIN_6502);
+    harness_start();
     poke(PROGRAM, 0x6C); /* JMP ($10FF) takes its high byte from $1000, not $1100 */
     poke(PROGRAM + 1, 0xFF);
     poke(PROGRAM + 2, 0x10);
@@ -370,10 +370,10 @@ static void test_jumps_and_subroutines(void) {
 }
 
 static void test_stack_instructions(void) {
-    static const C64Byte program[] = { 0x48, 0x08, 0x68, 0x28 }; /* PHA PHP PLA PLP */
-    const C64CpuState before = { PROGRAM, 0xC3, 0, 0, 0x01, 0x21 };
+    static const uint8_t program[] = { 0x48, 0x08, 0x68, 0x28 }; /* PHA PHP PLA PLP */
+    const M6502State before = { PROGRAM, 0xC3, 0, 0, 0x01, 0x21 };
 
-    harness_start(PLAIN_6502);
+    harness_start();
     load_program(PROGRAM, program, sizeof program);
     set_regs(&before);
     TEST_ASSERT_EQUAL_UINT(3, step());
@@ -391,9 +391,9 @@ static void test_stack_instructions(void) {
 }
 
 static void test_brk_and_rti(void) {
-    const C64CpuState before = { PROGRAM, 0, 0, 0, 0xFD, 0x21 };
+    const M6502State before = { PROGRAM, 0, 0, 0, 0xFD, 0x21 };
 
-    harness_start(PLAIN_6502);
+    harness_start();
     poke(PROGRAM, 0x00);
     poke(0xFFFE, 0x00);
     poke(0xFFFF, 0x04);
@@ -415,14 +415,14 @@ static void test_all_official_opcodes_were_executed(void) {
     for (unsigned value = 0; value < 256; value++) {
         char label[16];
         (void)snprintf(label, sizeof label, "$%02X", value);
-        TEST_ASSERT_EQUAL_MESSAGE(c64_opcode_is_official((C64Byte)value), opcode_covered[value],
+        TEST_ASSERT_EQUAL_MESSAGE(m6502_opcode_is_official((uint8_t)value), opcode_covered[value],
                                   label);
         count += opcode_covered[value];
     }
     TEST_ASSERT_EQUAL_UINT(151, count);
 }
 
-void run_cpu_opcode_tests(void) {
+void run_opcode_tests(void) {
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_memory_instructions_in_every_addressing_mode);
     RUN_TEST(test_implied_instructions);

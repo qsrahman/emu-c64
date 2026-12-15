@@ -51,9 +51,8 @@ CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 |---|---|
 | `include/` | Public headers: `C64Core.h`, `c64_types.h` |
 | `core/` | Bus interface, error helper, version |
-| `cpu/` | 6502 CPU, 6510 processor port, opcode table and disassembler |
 | `memory/` | RAM |
-| `hardware/` | PLA address decoding |
+| `hardware/` | PLA address decoding; the 6510 processor port, on top of the 6502 library |
 | `io/` | CIA 6526 |
 | `audio/` | SID and the sample ring |
 | `video/` | VIC-II and frame exchange |
@@ -61,8 +60,22 @@ CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 | `machine/` | The machine: wiring, firmware, profiles |
 
 A component includes only the public headers, `core/` and itself; the `core_boundary` test enforces
-this. `machine/` is the one place they are combined. The PLA does not know about the processor port:
+this. The one exception is `hardware/port6510`, which also includes `m6502.h`. `machine/` is the one place they are combined. The PLA does not know about the processor port:
 the machine copies the port's pins into the PLA's lines after every CPU tick.
+
+## The 6502 library
+
+The CPU is not part of `C64Core`. `Packages/M6502` is a separate library (CMake target `m6502`, SwiftPM
+product `M6502`) that depends on nothing but ISO C: its bus is a read function, a write function and
+an optional side-effect-free peek, and its pins are plain levels. `C64Core` depends on it, never the
+reverse; the `core_boundary` test checks both directions. The C64-specific parts stay in the core:
+
+- `hardware/port6510` turns a `C64Bus` into the `M6502Bus` the CPU needs, adding the 6510's I/O port at
+  `$0000` and `$0001`.
+- The machine combines the IRQ and NMI sources (CIA 1 and the VIC-II, CIA 2 and RESTORE), drives RDY
+  from the VIC-II's BA and reads the CPU's state for the cycle hook.
+
+[Packages/M6502/README.md](../Packages/M6502/README.md) describes the library for reuse.
 
 ## Memory map
 

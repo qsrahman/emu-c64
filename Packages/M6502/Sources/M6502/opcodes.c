@@ -1,11 +1,11 @@
-#include "cpu/opcodes.h"
+#include "opcodes.h"
 
 #include <stdio.h>
 
-#define O(mnemonic, mode) { C64_OP_##mnemonic, C64_MODE_##mode }
+#define O(mnemonic, mode) { M6502_OP_##mnemonic, M6502_MODE_##mode }
 
 /* clang-format off */
-static const C64Opcode table[256] = {
+static const M6502Opcode table[256] = {
     /* 00 */ O(BRK,IMP), O(ORA,IZX), O(JAM,IMP), O(SLO,IZX), O(NOP,ZP),  O(ORA,ZP),  O(ASL,ZP),  O(SLO,ZP),
     /* 08 */ O(PHP,IMP), O(ORA,IMM), O(ASL,ACC), O(ANC,IMM), O(NOP,ABS), O(ORA,ABS), O(ASL,ABS), O(SLO,ABS),
     /* 10 */ O(BPL,REL), O(ORA,IZY), O(JAM,IMP), O(SLO,IZY), O(NOP,ZPX), O(ORA,ZPX), O(ASL,ZPX), O(SLO,ZPX),
@@ -40,7 +40,7 @@ static const C64Opcode table[256] = {
     /* F8 */ O(SED,IMP), O(SBC,ABY), O(NOP,IMP), O(ISC,ABY), O(NOP,ABX), O(SBC,ABX), O(INC,ABX), O(ISC,ABX),
 };
 
-static const char names[C64_OP_COUNT][4] = {
+static const char names[M6502_OP_COUNT][4] = {
     "ADC", "AND", "ASL", "BCC", "BCS", "BEQ", "BIT", "BMI", "BNE", "BPL", "BRK", "BVC", "BVS",
     "CLC", "CLD", "CLI", "CLV", "CMP", "CPX", "CPY", "DEC", "DEX", "DEY", "EOR", "INC", "INX",
     "INY", "JMP", "JSR", "LDA", "LDX", "LDY", "LSR", "NOP", "ORA", "PHA", "PHP", "PLA", "PLP",
@@ -51,85 +51,85 @@ static const char names[C64_OP_COUNT][4] = {
 };
 /* clang-format on */
 
-C64Opcode c64_opcode(C64Byte value) {
+M6502Opcode m6502_opcode(uint8_t value) {
     return table[value];
 }
 
-bool c64_opcode_is_official(C64Byte value) {
-    const C64Mnemonic mnemonic = table[value].mnemonic;
+bool m6502_opcode_is_official(uint8_t value) {
+    const M6502Mnemonic mnemonic = table[value].mnemonic;
 
-    if (mnemonic == C64_OP_NOP) {
+    if (mnemonic == M6502_OP_NOP) {
         return value == 0xEA;
     }
-    return mnemonic < C64_OP_SLO && value != 0xEB; /* $EB duplicates SBC #imm */
+    return mnemonic < M6502_OP_SLO && value != 0xEB; /* $EB duplicates SBC #imm */
 }
 
-bool c64_opcode_is_unstable(C64Byte value) {
-    const C64Mnemonic mnemonic = table[value].mnemonic;
+bool m6502_opcode_is_unstable(uint8_t value) {
+    const M6502Mnemonic mnemonic = table[value].mnemonic;
 
-    return mnemonic >= C64_OP_ANE && mnemonic <= C64_OP_TAS;
+    return mnemonic >= M6502_OP_ANE && mnemonic <= M6502_OP_TAS;
 }
 
-unsigned c64_opcode_length(C64Byte value) {
+unsigned m6502_opcode_length(uint8_t value) {
     switch (table[value].mode) {
-        case C64_MODE_IMP:
-        case C64_MODE_ACC:
+        case M6502_MODE_IMP:
+        case M6502_MODE_ACC:
             return 1;
-        case C64_MODE_ABS:
-        case C64_MODE_ABX:
-        case C64_MODE_ABY:
-        case C64_MODE_IND:
+        case M6502_MODE_ABS:
+        case M6502_MODE_ABX:
+        case M6502_MODE_ABY:
+        case M6502_MODE_IND:
             return 3;
         default:
             return 2;
     }
 }
 
-unsigned c64_disassemble(const C64Byte bytes[3], C64Word pc, char* out, size_t size) {
-    const C64Opcode opcode = table[bytes[0]];
-    const char* prefix = c64_opcode_is_official(bytes[0]) ? "" : "*";
+unsigned m6502_disassemble(const uint8_t bytes[3], uint16_t pc, char* out, size_t size) {
+    const M6502Opcode opcode = table[bytes[0]];
+    const char* prefix = m6502_opcode_is_official(bytes[0]) ? "" : "*";
     const char* name = names[opcode.mnemonic];
     const unsigned zp = bytes[1];
     const unsigned word = (unsigned)bytes[1] | ((unsigned)bytes[2] << 8);
     char operand[16] = "";
 
     switch (opcode.mode) {
-        case C64_MODE_IMP:
+        case M6502_MODE_IMP:
             break;
-        case C64_MODE_ACC:
+        case M6502_MODE_ACC:
             (void)snprintf(operand, sizeof operand, " A");
             break;
-        case C64_MODE_IMM:
+        case M6502_MODE_IMM:
             (void)snprintf(operand, sizeof operand, " #$%02X", zp);
             break;
-        case C64_MODE_ZP:
+        case M6502_MODE_ZP:
             (void)snprintf(operand, sizeof operand, " $%02X", zp);
             break;
-        case C64_MODE_ZPX:
+        case M6502_MODE_ZPX:
             (void)snprintf(operand, sizeof operand, " $%02X,X", zp);
             break;
-        case C64_MODE_ZPY:
+        case M6502_MODE_ZPY:
             (void)snprintf(operand, sizeof operand, " $%02X,Y", zp);
             break;
-        case C64_MODE_ABS:
+        case M6502_MODE_ABS:
             (void)snprintf(operand, sizeof operand, " $%04X", word);
             break;
-        case C64_MODE_ABX:
+        case M6502_MODE_ABX:
             (void)snprintf(operand, sizeof operand, " $%04X,X", word);
             break;
-        case C64_MODE_ABY:
+        case M6502_MODE_ABY:
             (void)snprintf(operand, sizeof operand, " $%04X,Y", word);
             break;
-        case C64_MODE_IND:
+        case M6502_MODE_IND:
             (void)snprintf(operand, sizeof operand, " ($%04X)", word);
             break;
-        case C64_MODE_IZX:
+        case M6502_MODE_IZX:
             (void)snprintf(operand, sizeof operand, " ($%02X,X)", zp);
             break;
-        case C64_MODE_IZY:
+        case M6502_MODE_IZY:
             (void)snprintf(operand, sizeof operand, " ($%02X),Y", zp);
             break;
-        case C64_MODE_REL: {
+        case M6502_MODE_REL: {
             /* The offset is signed and relative to the following instruction. */
             const unsigned target = (unsigned)pc + 2u + zp - (zp >= 0x80 ? 0x100u : 0u);
             (void)snprintf(operand, sizeof operand, " $%04X", target & 0xFFFFu);
@@ -137,5 +137,5 @@ unsigned c64_disassemble(const C64Byte bytes[3], C64Word pc, char* out, size_t s
         }
     }
     (void)snprintf(out, size, "%s%s%s", prefix, name, operand);
-    return c64_opcode_length(bytes[0]);
+    return m6502_opcode_length(bytes[0]);
 }

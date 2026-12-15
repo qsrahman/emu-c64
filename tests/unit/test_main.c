@@ -16,9 +16,6 @@ int main(void) {
     run_video_tests();
     run_d64_tests();
     run_t64_tests();
-    run_cpu_opcode_tests();
-    run_cpu_behavior_tests();
-    run_cpu_undocumented_tests();
-    run_cpu_decimal_tests();
+    run_port6510_tests();
     return UNITY_END();
 }

@@ -4,20 +4,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "cpu/cpu6502.h"
-#include "memory/memory.h"
+#include "m6502.h"
 
 #define START 0x0400u
 #define SUCCESS 0x3469u
 #define INSTRUCTION_LIMIT 100000000ul
 
+static uint8_t image[65536];
+
+static uint8_t bus_read(void* context, uint16_t address) {
+    (void)context;
+    return image[address];
+}
+
+static void bus_write(void* context, uint16_t address, uint8_t value) {
+    (void)context;
+    image[address] = value;
+}
+
 int main(int argc, char** argv) {
-    static C64Byte image[C64_RAM_SIZE];
-    C64CpuState state = { .pc = START, .sp = 0xFF };
-    C64Error error = { 0 };
-    C64Ram* ram;
-    C64Cpu* cpu;
-    C64Bus bus;
+    M6502State state = { .pc = START, .sp = 0xFF };
+    const M6502Bus bus = { bus_read, bus_write, NULL, NULL };
+    M6502* cpu;
     FILE* file;
     size_t length;
     int status = EXIT_FAILURE;
@@ -33,35 +41,26 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
 
-    ram = c64_ram_create(&error);
-    if (ram == NULL || c64_ram_load(ram, 0, image, length, &error) != C64_RESULT_OK) {
-        (void)fprintf(stderr, "%s\n", error.message);
-        c64_ram_destroy(ram);
-        return EXIT_FAILURE;
-    }
-    bus = c64_ram_bus(ram);
-    cpu = c64_cpu_create(&bus, &error);
+    cpu = m6502_create(&bus);
     if (cpu == NULL) {
-        (void)fprintf(stderr, "%s\n", error.message);
-        c64_ram_destroy(ram);
+        (void)fprintf(stderr, "could not create the CPU\n");
         return EXIT_FAILURE;
     }
-    (void)c64_cpu_step(cpu); /* reset */
-    c64_cpu_set_state(cpu, &state);
+    (void)m6502_step(cpu); /* reset */
+    m6502_set_state(cpu, &state);
 
     for (unsigned long i = 0; i < INSTRUCTION_LIMIT; i++) {
-        const C64Word before = state.pc;
-        (void)c64_cpu_step(cpu);
-        c64_cpu_get_state(cpu, &state);
+        const uint16_t before = state.pc;
+        (void)m6502_step(cpu);
+        m6502_get_state(cpu, &state);
         if (state.pc == before) {
             status = state.pc == SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
             break;
         }
     }
     (void)printf("%s at $%04X after %llu cycles\n", status == EXIT_SUCCESS ? "passed" : "FAILED",
-                 (unsigned)state.pc, (unsigned long long)c64_cpu_cycles(cpu));
+                 (unsigned)state.pc, (unsigned long long)m6502_cycles(cpu));
 
-    c64_cpu_destroy(cpu);
-    c64_ram_destroy(ram);
+    m6502_destroy(cpu);
     return status;
 }

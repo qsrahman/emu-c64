@@ -5,11 +5,7 @@ target_include_directories(c64_unity SYSTEM PUBLIC ${PROJECT_SOURCE_DIR}/third_p
 add_executable(c64_core_tests
     unit/test_main.c
     unit/test_foundation.c
-    unit/cpu_harness.c
-    unit/test_cpu_opcodes.c
-    unit/test_cpu_behavior.c
-    unit/test_cpu_undocumented.c
-    unit/test_cpu_decimal.c
+    unit/test_port6510.c
     unit/test_pla.c
     unit/test_machine.c
     unit/test_vicii.c
@@ -24,15 +20,27 @@ target_include_directories(c64_core_tests PRIVATE ${C64_CORE_DIR})
 c64_target_defaults(c64_core_tests)
 
 add_test(NAME c64_core_tests COMMAND c64_core_tests)
+
+# The CPU alone: this executable links the m6502 library and Unity, and no C64 code.
+add_executable(m6502_tests
+    m6502/test_main.c
+    m6502/harness.c
+    m6502/test_api.c
+    m6502/test_opcodes.c
+    m6502/test_behavior.c
+    m6502/test_undocumented.c
+    m6502/test_decimal.c)
+target_link_libraries(m6502_tests PRIVATE m6502 c64_unity)
+c64_target_defaults(m6502_tests)
+add_test(NAME m6502_tests COMMAND m6502_tests)
 add_test(NAME core_boundary
     COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_core_boundary.cmake)
 
-# External CPU suites. Nothing is downloaded here: fetch the data first (docs/cpu-6510.md), then
-# point these cache variables at it.
+# External CPU suites. They link only the m6502 library. Nothing is downloaded here: fetch the
+# data first (docs/cpu-6510.md), then point these cache variables at it.
 add_executable(c64_klaus external/klaus.c)
-target_link_libraries(c64_klaus PRIVATE c64_core)
-target_include_directories(c64_klaus PRIVATE ${C64_CORE_DIR})
+target_link_libraries(c64_klaus PRIVATE m6502)
 c64_target_defaults(c64_klaus)
 set(C64_KLAUS_BIN "" CACHE FILEPATH "6502_functional_test.bin")
 if(C64_KLAUS_BIN)
@@ -40,8 +48,7 @@ if(C64_KLAUS_BIN)
 endif()
 
 add_executable(c64_klaus_interrupt external/klaus_interrupt.c)
-target_link_libraries(c64_klaus_interrupt PRIVATE c64_core)
-target_include_directories(c64_klaus_interrupt PRIVATE ${C64_CORE_DIR})
+target_link_libraries(c64_klaus_interrupt PRIVATE m6502)
 c64_target_defaults(c64_klaus_interrupt)
 set(C64_INTERRUPT_BIN "" CACHE FILEPATH "interrupt.bin from external/build_interrupt_test.cmake")
 if(C64_INTERRUPT_BIN)
@@ -53,8 +60,7 @@ target_include_directories(c64_cjson SYSTEM PUBLIC ${PROJECT_SOURCE_DIR}/third_p
 # Vendored code calls sprintf, which Apple's headers deprecate.
 target_compile_options(c64_cjson PRIVATE -Wno-deprecated-declarations)
 add_executable(c64_singlestep external/singlestep.c)
-target_link_libraries(c64_singlestep PRIVATE c64_core c64_cjson)
-target_include_directories(c64_singlestep PRIVATE ${C64_CORE_DIR})
+target_link_libraries(c64_singlestep PRIVATE m6502 c64_cjson)
 c64_target_defaults(c64_singlestep)
 set(C64_SINGLESTEP_DIR "" CACHE PATH "Vectors fetched by tests/external/fetch_singlestep.cmake")
 if(C64_SINGLESTEP_DIR)

@@ -9,10 +9,10 @@
 #include "audio/sid.h"
 #include "core/bus.h"
 #include "core/error.h"
-#include "cpu/cpu6502.h"
-#include "cpu/port6510.h"
+#include "hardware/port6510.h"
 #include "hardware/pla.h"
 #include "io/cia.h"
+#include "m6502.h"
 #include "media/prg.h"
 #include "memory/memory.h"
 #include "video/frames.h"
@@ -62,7 +62,7 @@ static const uint32_t palettes[C64_PALETTE_COUNT][16] = {
 
 struct C64Machine {
     C64MachineModel model;
-    C64Cpu* cpu;
+    M6502* cpu;
     C64Port* port;
     C64Ram* ram;
     C64VicII vic;
@@ -279,9 +279,9 @@ static C64Byte vic_read(void* context, C64Word address) {
 // cppcheck-suppress constParameterCallback
 static C64Byte vic_cpu_bus(void* context) {
     const C64Machine* m = context;
-    C64CpuState state;
+    M6502State state;
 
-    c64_cpu_get_state(m->cpu, &state);
+    m6502_get_state(m->cpu, &state);
     return c64_machine_peek(m, state.pc);
 }
 
@@ -351,7 +351,7 @@ void c64_machine_set_palette(C64Machine* machine, C64Palette palette) {
 C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64Error* error) {
     C64Machine* m;
     C64Bus system;
-    C64Bus cpu_bus;
+    M6502Bus cpu_bus;
 
     if (out == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine pointer");
@@ -385,7 +385,10 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
     m->port = m->ram != NULL ? c64_port_create(&system, error) : NULL;
     if (m->port != NULL) {
         cpu_bus = c64_port_bus(m->port);
-        m->cpu = c64_cpu_create(&cpu_bus, error);
+        m->cpu = m6502_create(&cpu_bus);
+        if (m->cpu == NULL) {
+            (void)c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not allocate the CPU");
+        }
     }
     if (m->cpu == NULL) {
         c64_machine_destroy(m);
@@ -399,7 +402,7 @@ void c64_machine_destroy(C64Machine* machine) {
     if (machine == NULL) {
         return;
     }
-    c64_cpu_destroy(machine->cpu);
+    m6502_destroy(machine->cpu);
     c64_port_destroy(machine->port);
     c64_ram_destroy(machine->ram);
     free(machine);
@@ -443,7 +446,7 @@ static void fill_ram(C64Ram* ram) {
 }
 
 C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
-    static const C64CpuState cold = { 0 };
+    static const M6502State cold = { 0 };
 
     if (machine == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
@@ -461,8 +464,7 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     machine->keys = 0;
     machine->restore = false;
     machine->joysticks[0] = machine->joysticks[1] = 0;
-    c64_cpu_set_nmi(machine->cpu, C64_LINE_RESTORE, false);
-    c64_cpu_set_state(machine->cpu, &cold);
+    m6502_set_state(machine->cpu, &cold);
     c64_port_set_inputs(machine->port, PORT_INPUT_LEVELS);
     machine->powered = true;
     c64_machine_reset(machine);
@@ -479,7 +481,7 @@ void c64_machine_reset(C64Machine* machine) {
     if (machine == NULL || !machine->powered) {
         return;
     }
-    c64_cpu_reset(machine->cpu);
+    m6502_reset(machine->cpu);
     c64_port_reset(machine->port);
     update_banking(machine);
     c64_vicii_reset(&machine->vic);
@@ -487,20 +489,16 @@ void c64_machine_reset(C64Machine* machine) {
     machine->debug_exit = -1;
     c64_cia_reset(&machine->cia[0]);
     c64_cia_reset(&machine->cia[1]);
-    c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, false);
-    c64_cpu_set_irq(machine->cpu, C64_LINE_CIA1, false);
-    c64_cpu_set_nmi(machine->cpu, C64_LINE_CIA2, false);
-    c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, false);
 }
 
 static void report_cycle(C64Machine* m, C64Cycle cycle) {
-    C64CpuState state;
+    M6502State state;
 
-    c64_cpu_get_state(m->cpu, &state);
+    m6502_get_state(m->cpu, &state);
     m->trace.cycle = cycle;
     m->trace.raster_line = (C64Word)m->vic.line;
     m->trace.raster_cycle = (C64Byte)m->vic.cycle;
-    m->trace.cpu_cycle = (C64Byte)c64_cpu_instruction_cycle(m->cpu);
+    m->trace.cpu_cycle = (C64Byte)m6502_instruction_cycle(m->cpu);
     m->trace.pc = state.pc;
     m->trace.ba = m->vic.ba;
     m->trace.irq = m->cia[0].irq || c64_vicii_irq(&m->vic);
@@ -521,12 +519,12 @@ C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* 
         c64_vicii_tick(&machine->vic);
         c64_cia_tick(&machine->cia[0]);
         c64_cia_tick(&machine->cia[1]);
-        c64_cpu_set_irq(machine->cpu, C64_LINE_CIA1, machine->cia[0].irq);
-        c64_cpu_set_nmi(machine->cpu, C64_LINE_CIA2, machine->cia[1].irq);
-        c64_cpu_set_irq(machine->cpu, C64_LINE_VIC, c64_vicii_irq(&machine->vic));
-        c64_cpu_set_rdy_hold(machine->cpu, C64_LINE_VIC, machine->vic.ba);
+        /* The IRQ and NMI lines are wired-OR; BA from the VIC-II is what holds RDY. */
+        m6502_set_irq(machine->cpu, machine->cia[0].irq || c64_vicii_irq(&machine->vic));
+        m6502_set_nmi(machine->cpu, machine->cia[1].irq || machine->restore);
+        m6502_set_rdy_hold(machine->cpu, machine->vic.ba);
         machine->trace.access = C64_BUS_NONE;
-        c64_cpu_tick(machine->cpu);
+        m6502_tick(machine->cpu);
         if (machine->hook != NULL) {
             report_cycle(machine, machine->cycles + i);
         }
@@ -549,7 +547,6 @@ void c64_machine_set_key(C64Machine* machine, C64Key key, bool pressed) {
     }
     if (key == C64_KEY_RESTORE) {
         machine->restore = pressed;
-        c64_cpu_set_nmi(machine->cpu, C64_LINE_RESTORE, pressed);
     } else if (pressed) {
         machine->keys |= 1ull << (unsigned)key;
     } else {
@@ -621,15 +618,15 @@ C64Result c64_machine_load_prg(C64Machine* machine, const void* bytes, size_t le
 }
 
 void c64_machine_get_snapshot(const C64Machine* machine, C64MachineSnapshot* out) {
-    C64CpuState cpu;
+    M6502State cpu;
 
     if (machine == NULL || out == NULL) {
         return;
     }
-    c64_cpu_get_state(machine->cpu, &cpu);
+    m6502_get_state(machine->cpu, &cpu);
     *out = (C64MachineSnapshot){
         .powered = machine->powered,
-        .jammed = c64_cpu_is_jammed(machine->cpu),
+        .jammed = m6502_is_jammed(machine->cpu),
         .clock_hz = profiles[machine->model.video_standard].clock_hz,
         .cycles = machine->cycles,
         .pc = cpu.pc,
@@ -655,14 +652,12 @@ int c64_machine_debug_exit(const C64Machine* machine) {
 
 C64Byte c64_machine_peek(const C64Machine* machine, C64Word address) {
     if (address < 2) {
-        C64Bus bus = c64_port_bus(machine->port);
-        return bus.read(bus.context, address, C64_BUS_DEBUG);
+        return c64_port_read(machine->port, address, C64_BUS_DEBUG);
     }
     return peek_system(machine, address);
 }
 
 void c64_machine_poke(C64Machine* machine, C64Word address, C64Byte value) {
-    C64Bus bus = c64_port_bus(machine->port);
-    bus.write(bus.context, address, value, C64_BUS_DEBUG);
+    c64_port_write(machine->port, address, value, C64_BUS_DEBUG);
     update_banking(machine);
 }

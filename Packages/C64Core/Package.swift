@@ -10,8 +10,11 @@ let package = Package(
     products: [
         .library(name: "C64Core", targets: ["C64Core"])
     ],
+    dependencies: [
+        .package(path: "../M6502")
+    ],
     targets: [
-        .target(name: "C64Core", cSettings: [.headerSearchPath(".")])
+        .target(name: "C64Core", dependencies: [.product(name: "M6502", package: "M6502")], cSettings: [.headerSearchPath(".")])
     ],
     cLanguageStandard: .c17
 )

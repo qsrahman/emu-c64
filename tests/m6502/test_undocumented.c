@@ -1,15 +1,15 @@
 /* The modeled undocumented opcodes, so they are checked even without the external vectors. */
 #include <stdio.h>
 
-#include "cpu_harness.h"
+#include "harness.h"
 #include "suites.h"
 #include "unity.h"
 
 typedef struct Case {
     const char* name;
-    C64Byte opcode, operand;
-    C64Byte a, x, sp, m, p;                               /* before */
-    C64Byte a_after, x_after, sp_after, m_after, p_after; /* after */
+    uint8_t opcode, operand;
+    uint8_t a, x, sp, m, p;                               /* before */
+    uint8_t a_after, x_after, sp_after, m_after, p_after; /* after */
     unsigned cycles;
 } Case;
 
@@ -39,9 +39,9 @@ static const Case cases[] = {
 static void test_modeled_undocumented_opcodes(void) {
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         const Case* c = &cases[i];
-        const C64CpuState before = { PROGRAM, c->a, c->x, 0, c->sp, c->p };
+        const M6502State before = { PROGRAM, c->a, c->x, 0, c->sp, c->p };
 
-        harness_start(PLAIN_6502);
+        harness_start();
         poke(PROGRAM, c->opcode);
         poke(PROGRAM + 1, c->operand);
         poke(ZP_OPERAND, c->m);
@@ -57,9 +57,9 @@ static void test_modeled_undocumented_opcodes(void) {
 
 /* LAS $0300,Y: A, X and SP all become memory AND SP. */
 static void test_las(void) {
-    const C64CpuState before = { PROGRAM, 0, 0, 0, 0xF3, 0x20 };
+    const M6502State before = { PROGRAM, 0, 0, 0, 0xF3, 0x20 };
 
-    harness_start(PLAIN_6502);
+    harness_start();
     poke(PROGRAM, 0xBB);
     poke(PROGRAM + 1, 0x00);
     poke(PROGRAM + 2, 0x03);
@@ -72,7 +72,7 @@ static void test_las(void) {
     TEST_ASSERT_EQUAL_HEX8(0xA0, regs().p);
 }
 
-void run_cpu_undocumented_tests(void) {
+void run_undocumented_tests(void) {
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_modeled_undocumented_opcodes);
     RUN_TEST(test_las);
