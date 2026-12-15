@@ -139,6 +139,7 @@ final class InputController {
         }
         state.port2 = switches(for: settings.port2)
         state.port1 = switches(for: settings.port1)
+        state.autofireRate = settings.autofire ? settings.autofireRate : 0
         return state
     }
 

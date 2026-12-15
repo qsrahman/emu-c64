@@ -52,6 +52,8 @@ struct Configuration: Codable, Equatable {
         var port2: String?
         var deadZone: Double?
         var jumpButton: Bool?
+        var autofire: Bool?
+        var autofireRate: Int?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case keyboardProfile = "keyboard_profile"
@@ -59,6 +61,8 @@ struct Configuration: Codable, Equatable {
             case port2 = "joystick_port_2"
             case deadZone = "dead_zone"
             case jumpButton = "jump_button"
+            case autofire
+            case autofireRate = "autofire_rate"
         }
     }
 
@@ -69,6 +73,14 @@ struct Configuration: Codable, Equatable {
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case enabled, muted, volume
+        }
+    }
+
+    struct General: Codable, Equatable {
+        var pauseInBackground: Bool?
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case pauseInBackground = "pause_in_background"
         }
     }
 
@@ -88,6 +100,7 @@ struct Configuration: Codable, Equatable {
     var input: Input?
     var audio: Audio?
     var media: Media?
+    var general: General?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
@@ -97,6 +110,7 @@ struct Configuration: Codable, Equatable {
         case input
         case audio
         case media
+        case general
     }
 
     static let `default` = Configuration(

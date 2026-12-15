@@ -30,6 +30,11 @@ struct InputSettings: Equatable, Sendable {
     var deadZone = 0.35
     /// Button B also pushes up, which many games use to jump.
     var jumpButton = false
+    /// Holding fire shoots again and again.
+    var autofire = false
+    /// Shots a second while it does. At most 25, so that each press lasts a PAL frame.
+    var autofireRate = 10
+    static let autofireRates = 1...25
 
     init() {}
 
@@ -40,12 +45,17 @@ struct InputSettings: Equatable, Sendable {
         port2 = configuration?.port2.flatMap(PortDevice.init) ?? .controller
         deadZone = min(max(configuration?.deadZone ?? 0.35, 0.05), 0.95)
         jumpButton = configuration?.jumpButton ?? false
+        autofire = configuration?.autofire ?? false
+        autofireRate = min(
+            max(configuration?.autofireRate ?? 10, Self.autofireRates.lowerBound),
+            Self.autofireRates.upperBound)
     }
 
     var configuration: Configuration.Input {
         Configuration.Input(
             keyboardProfile: profile.rawValue, port1: port1.rawValue, port2: port2.rawValue,
-            deadZone: deadZone, jumpButton: jumpButton)
+            deadZone: deadZone, jumpButton: jumpButton, autofire: autofire,
+            autofireRate: autofireRate)
     }
 
     mutating func swapPorts() {

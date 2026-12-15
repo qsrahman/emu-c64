@@ -18,10 +18,19 @@ Loading (`c64_machine_load_prg`):
   are set too. A BASIC program saved from another start address is not relinked and counts as
   machine code.
 
-In the app, opening a PRG (File > Open, Open Recent, or dropping it on the window) power
+In the app, opening a PRG (File > Open, Open Recent, or dropping it on the Run side of the window) power
 cycles the machine, runs it unpaced until BASIC is at its prompt (`$9D` is `$80`), loads the
 program and, for BASIC, types `RUN`. For machine code it reports the load address; the user starts
 it with `SYS`. A file that is refused leaves the machine as it was.
+
+While a file is dragged over the window, two targets are shown:
+
+| Target | PRG, P00 | D64, T64 |
+|---|---|---|
+| Run | Load, and run if BASIC | Mount and run the first program |
+| Load without running | Power cycle and load; no `RUN` | Mount and show the files |
+
+A drop also brings the app to the front.
 
 Recent files are kept as plain paths under `media.recent` in `config.json`. The app is not
 sandboxed, so no security-scoped bookmarks are needed.

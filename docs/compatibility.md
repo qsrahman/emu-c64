@@ -58,6 +58,8 @@ Apple silicon only. macOS 14 is the deployment target; the app has been run only
 |---|---|
 | "Cannot power on" | A firmware image is missing or the wrong size: see [ROMs](roms.md) |
 | A game ignores the joystick | Most read port 2. **Settings > Input**: set port 2 to Keyboard or Game controller |
+| The emulator stops when you switch apps | **Settings > Machine**: turn off Pause while in the background |
+| Typing gives odd characters while firing | A real C64 does that too: joysticks share lines with the keyboard |
 | Arrows and Space do not type | A port is set to Keyboard joystick; set it to something else |
 | A game stops at "loading" | It loads more files from disk or tape, which is not supported yet |
 | A machine-code program does nothing | Start it with `SYS` and the address the app reported |

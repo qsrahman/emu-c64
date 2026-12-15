@@ -1,6 +1,16 @@
 import Foundation
 import Observation
 
+/// What to do with a file being opened.
+enum OpenMode {
+    /// From a menu or Finder: run a program, show a disk.
+    case open
+    /// Run a program, or the first one on a disk.
+    case run
+    /// Load without running: a program stays in memory, a disk is only mounted.
+    case load
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -38,6 +48,8 @@ final class AppModel {
     private(set) var mediaURL: URL?
     /// Counts mounts, so the main window knows when to bring up the Media window.
     private(set) var mediaMounts = 0
+    /// Set when going to the background paused the machine, so that coming back resumes it.
+    @ObservationIgnored private var pausedInBackground = false
 
     /// Prepares the data directory and loads the configuration. Problems become diagnostics: the
     /// app always opens.
@@ -155,6 +167,29 @@ final class AppModel {
         emulator.shutdown()
     }
 
+    var pausesInBackground: Bool { configuration.general?.pauseInBackground ?? false }
+
+    func setPausesInBackground(_ pauses: Bool) {
+        let general = Configuration.General(pauseInBackground: pauses)
+        configuration.general = general
+        save { try ConfigurationStore.save(general: general, to: $0) }
+    }
+
+    /// Pauses as the app goes to the background, if asked to, and on return resumes only what it
+    /// paused itself.
+    func setAppActive(_ active: Bool) async {
+        if active {
+            guard pausedInBackground else { return }
+            pausedInBackground = false
+            await perform { try await emulator.setPaused(false) }
+        } else {
+            let mode = emulator.mode
+            guard pausesInBackground, mode.powered, !mode.paused else { return }
+            pausedInBackground = true
+            await perform { try await emulator.setPaused(true) }
+        }
+    }
+
     func setInputSettings(_ new: InputSettings) {
         inputSettings = new
         configuration.input = new.configuration
@@ -264,24 +299,26 @@ final class AppModel {
         (configuration.media?.recent ?? []).map { URL(filePath: $0) }
     }
 
-    /// A PRG or P00 is started straight away. A D64 or T64 is mounted for the user to pick a file
-    /// from. A file that is none of these, or not a good one, leaves the machine and the mounted
-    /// media as they were.
-    func openFile(_ url: URL) async {
+    /// A PRG or P00 is loaded into a restarted machine. A D64 or T64 is mounted, and with `.run`
+    /// its first program is started. A file that is none of these, or not a good one, leaves the
+    /// machine and the mounted media as they were.
+    func openFile(_ url: URL, mode: OpenMode = .open) async {
         let name = url.lastPathComponent
         do {
             switch url.pathExtension.lowercased() {
             case "prg":
                 // No PRG is larger than 64 KiB and its address. One byte more is enough for the
                 // core to refuse it, so no more is read.
-                try await open(Self.read(url, upTo: 0x10003), from: url)
+                try await open(Self.read(url, upTo: 0x10003), from: url, mode: mode)
             case let type where type.wholeMatch(of: /p[0-9][0-9]/) != nil:
                 let data = try Self.read(url, upTo: 0x10003 + P00.headerSize)
-                try await open(P00.program(in: data), from: url)
+                try await open(P00.program(in: data), from: url, mode: mode)
             case "d64":
-                mount(try Disk(Self.read(url, upTo: Disk.largestImage + 1)), from: url)
+                let disk = try Disk(Self.read(url, upTo: Disk.largestImage + 1))
+                await mount(disk, from: url, mode: mode)
             case "t64":
-                mount(try TapeArchive(Self.read(url, upTo: TapeArchive.largestImage + 1)), from: url)
+                let archive = try TapeArchive(Self.read(url, upTo: TapeArchive.largestImage + 1))
+                await mount(archive, from: url, mode: mode)
             default:
                 programNotice =
                     "\(name) was not opened: only PRG, P00, D64 and T64 files are supported so far."
@@ -291,17 +328,22 @@ final class AppModel {
         }
     }
 
-    private func open(_ program: Data, from url: URL) async throws {
-        if try await run(program, name: url.lastPathComponent) {
+    private func open(_ program: Data, from url: URL, mode: OpenMode) async throws {
+        if try await start(program, name: url.lastPathComponent, run: mode != .load) {
             rememberProgram(url)
         }
     }
 
-    private func mount(_ image: any MediaImage, from url: URL) {
+    private func mount(_ image: any MediaImage, from url: URL, mode: OpenMode) async {
         media = image
         mediaURL = url
-        mediaMounts += 1
         rememberProgram(url)
+        if mode == .run, let file = image.files.first(where: { $0.kind == .prg }) {
+            await runMediaFile(file)
+        } else {
+            // Brings up the Media window.
+            mediaMounts += 1
+        }
     }
 
     /// Restarts the machine and loads the file from the mounted media, as if it were a PRG.
@@ -311,7 +353,7 @@ final class AppModel {
             return
         }
         do {
-            _ = try await run(media.read(file), name: file.name)
+            _ = try await start(media.read(file), name: file.name, run: true)
         } catch {
             report(error, opening: file.name)
         }
@@ -322,14 +364,14 @@ final class AppModel {
         mediaURL = nil
     }
 
-    /// Restarts the machine and loads a PRG image. A BASIC program is run; for anything else the
-    /// user is told where it went. False if the machine could not be started.
-    private func run(_ data: Data, name: String) async throws -> Bool {
+    /// Restarts the machine and loads a PRG image. With `run` a BASIC program is run; for anything
+    /// else the user is told where it went. False if the machine could not be started.
+    private func start(_ data: Data, name: String, run: Bool) async throws -> Bool {
         let program = try Program.inspect(data)
         await powerCycle()
         // Missing firmware and the like are already on screen.
         guard actionError == nil else { return false }
-        try await emulator.startProgram(data)
+        try await emulator.startProgram(data, run: run)
         if !program.isBasic {
             programNotice = String(
                 format: "%@ is loaded at $%04X (%d). It is not a BASIC program, so start it "
@@ -385,6 +427,8 @@ final class AppModel {
         }
         renderer?.isNTSC = machineModel.isNTSC
         renderer?.showsPicture = true
+        // A new machine starts running.
+        pausedInBackground = false
         await perform {
             try await emulator.powerOn(model: machineModel, images: images)
         }
@@ -406,6 +450,7 @@ final class AppModel {
     }
 
     func togglePause() async {
+        pausedInBackground = false
         await perform { try await emulator.setPaused(!emulator.status.paused) }
     }
 

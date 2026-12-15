@@ -13,6 +13,18 @@ struct EmuC64App: App {
                 ) { _ in
                     model.shutdown()
                 }
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: NSApplication.didResignActiveNotification)
+                ) { _ in
+                    Task { await model.setAppActive(false) }
+                }
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: NSApplication.didBecomeActiveNotification)
+                ) { _ in
+                    Task { await model.setAppActive(true) }
+                }
         }
         .commands {
             CommandGroup(replacing: .newItem) {

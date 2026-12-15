@@ -28,7 +28,7 @@ struct MediaView: View {
             }
             .frame(minWidth: 320, minHeight: 300)
             // A selection means nothing in another listing.
-            .onChange(of: model.mediaMounts) { selection = nil }
+            .onChange(of: model.mediaURL) { selection = nil }
         } else {
             ContentUnavailableView {
                 Label("No Media", systemImage: "opticaldiscdrive")

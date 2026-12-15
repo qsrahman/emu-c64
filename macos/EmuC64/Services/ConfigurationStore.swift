@@ -86,6 +86,12 @@ enum ConfigurationStore {
             to: dataDirectory)
     }
 
+    static func save(general: Configuration.General, to dataDirectory: URL) throws {
+        try save(
+            general, as: "general",
+            keys: Configuration.General.CodingKeys.allCases.map(\.rawValue), to: dataDirectory)
+    }
+
     /// Replaces one object of `config.json`, keeping every other key, including ones inside it that
     /// this app does not know. Refuses to write over a file it cannot use, so that nothing the user
     /// wrote is lost.

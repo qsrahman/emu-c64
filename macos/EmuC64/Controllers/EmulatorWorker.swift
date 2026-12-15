@@ -37,8 +37,8 @@ enum MachineCommand: Sendable {
     case setInput(InputState)
     /// PETSCII to type, a keyboard buffer at a time.
     case type([UInt8])
-    /// A PRG image to load once BASIC is up, and to run if it is a BASIC program.
-    case startProgram(Data)
+    /// A PRG image to load once BASIC is up, and with `run`, to run if it is a BASIC program.
+    case startProgram(Data, run: Bool)
     /// The audio device's sample rate; 0 when nothing is playing.
     case setSampleRate(UInt32)
     case setVoiceMute(UInt32)
@@ -88,6 +88,7 @@ final class EmulatorWorker: @unchecked Sendable {
     private var warp = false
     private var palette = PaletteChoice.pepto
     private var input = InputState()
+    private var autofire = [Autofire(), Autofire()]
     private var keys = KeyPacer()
     private var sampleRate: UInt32 = 0
     private var voiceMute: UInt32 = 0
@@ -190,11 +191,12 @@ final class EmulatorWorker: @unchecked Sendable {
                 try new.load(image)
             }
             try new.powerOn()
-            // What is held now is held on the new machine.
-            new.setJoysticks(input.port1, input.port2)
             keys.restart()
             typing = []
             machine = new
+            // What is held now is held on the new machine.
+            autofire = [Autofire(), Autofire()]
+            applyJoysticks()
             paused = false
             catchUps = 0
             warp = false
@@ -228,10 +230,10 @@ final class EmulatorWorker: @unchecked Sendable {
         case .setInput(let value):
             input = value
             // Joysticks act at once; keys are paced.
-            machine?.setJoysticks(value.port1, value.port2)
+            applyJoysticks()
             keys.push(value.keys)
-        case .startProgram(let data):
-            try start(data)
+        case .startProgram(let data, let run):
+            try start(data, run: run)
         case .type(let bytes):
             if machine != nil {
                 typing.append(contentsOf: bytes)
@@ -243,7 +245,7 @@ final class EmulatorWorker: @unchecked Sendable {
     }
 
     /// Runs the machine unpaced and unheard up to BASIC's prompt, so the program starts at once.
-    private func start(_ data: Data) throws {
+    private func start(_ data: Data, run: Bool) throws {
         guard let machine else { throw ProgramError.machineOff }
         machine.setAudio(nil, sampleRate: 0)
         defer {
@@ -256,9 +258,20 @@ final class EmulatorWorker: @unchecked Sendable {
             try machine.run(cycles: Self.warpChunk)
             cycles += Self.warpChunk
         }
-        if try machine.loadProgram(data).isBasic {
+        if try machine.loadProgram(data).isBasic && run {
             typing = ArraySlice(PETSCII.encode("RUN\n"))
         }
+    }
+
+    private func applyJoysticks() {
+        guard let machine else { return }
+        let snapshot = machine.snapshot
+        let ports = [input.port1, input.port2].enumerated().map { index, held in
+            autofire[index].apply(
+                to: held, shotsPerSecond: input.autofireRate, cycles: snapshot.cycles,
+                clockHz: snapshot.clock_hz)
+        }
+        machine.setJoysticks(ports[0], ports[1])
     }
 
     /// Drops samples that are now stale and connects the SID, unless there is nothing to hear:
@@ -296,6 +309,7 @@ final class EmulatorWorker: @unchecked Sendable {
         if !keys.isIdle, let next = keys.next(at: machine.snapshot.cycles) {
             machine.setKeys(next)
         }
+        applyJoysticks()
         if !typing.isEmpty {
             typing.removeFirst(machine.type(Array(typing.prefix(10))))
         }

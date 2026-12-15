@@ -244,6 +244,57 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    func testLoadingWithoutRunningAndRunningADisk() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        let url = temporary.appending(path: "games.d64")
+        try SyntheticDisk.image().write(to: url)
+
+        await model.openFile(url, mode: .load)
+        XCTAssertEqual(model.mediaMounts, 1)
+        XCTAssertFalse(model.emulator.status.powered)
+
+        // Running starts the first program and leaves the Media window alone.
+        await model.openFile(url, mode: .run)
+        XCTAssertNil(model.programNotice)
+        XCTAssertEqual(model.mediaMounts, 1)
+        try await waitFor(model) { $0.powered }
+
+        let code = try writeProgram("code.prg", [0x00, 0xC0, 0x60])
+        await model.openFile(code, mode: .load)
+        XCTAssertTrue(model.programNotice?.contains("$C000") == true)
+        model.emulator.shutdown()
+    }
+
+    func testPausingInTheBackgroundResumesOnlyWhatItPaused() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        await model.powerOn()
+        try await waitFor(model) { $0.powered }
+
+        // Off by default.
+        await model.setAppActive(false)
+        XCTAssertFalse(model.emulator.mode.paused)
+
+        model.setPausesInBackground(true)
+        await model.setAppActive(false)
+        try await waitFor(model) { $0.paused }
+        await model.setAppActive(true)
+        try await waitFor(model) { !$0.paused }
+
+        // Paused by the user: coming back leaves it paused.
+        await model.togglePause()
+        try await waitFor(model) { $0.paused }
+        await model.setAppActive(false)
+        await model.setAppActive(true)
+        XCTAssertTrue(model.emulator.mode.paused)
+        model.emulator.shutdown()
+
+        let again = makeModel()
+        XCTAssertTrue(again.pausesInBackground)
+        again.emulator.shutdown()
+    }
+
     func testBadProgramsAreRefusedWithoutDisturbingTheMachine() async throws {
         let model = makeModel()
         try writeROMs(under: data.appending(path: "roms"))

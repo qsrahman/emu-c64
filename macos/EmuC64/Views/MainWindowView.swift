@@ -26,10 +26,8 @@ struct MainWindowView: View {
             }
             .frame(minWidth: 560, minHeight: 420)
             .navigationSubtitle(summary(of: status))
-            .dropDestination(for: URL.self) { urls, _ in
-                guard let url = urls.first else { return false }
-                Task { await model.openFile(url) }
-                return true
+            .fileDrop { url, mode in
+                Task { await model.openFile(url, mode: mode) }
             }
             // A file opened from Finder, or dropped on the Dock icon.
             .onOpenURL { url in

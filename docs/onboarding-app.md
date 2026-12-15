@@ -90,7 +90,8 @@ powered.
 frame, copies it into a texture, releases it and draws. The same code serves screenshots.
 
 **Opening a file.** `AppModel.openFile` reads and validates it. For a PRG it power cycles, then
-sends `.startProgram`: the worker runs the machine to BASIC's prompt, loads and types `RUN`. A D64
+sends `.startProgram`: the worker runs the machine to BASIC's prompt, loads and, unless the file was
+dropped on "Load without running" (`OpenMode`), types `RUN`. A D64
 or T64 becomes a `MediaImage` (in `Bridge/`) shown by `MediaView`; picking a file there takes the
 same path.
 
@@ -114,6 +115,9 @@ unknown value must mean the default.
   beside or below the display. Put messages over it, or status in the title bar.
 - **Saving settings never rewrites the whole file.** `ConfigurationStore` replaces one section and
   keeps keys it does not know. A file it cannot parse is left alone.
+- **What the joystick ports get is not always what is held.** The worker applies `Autofire` on
+  every tick, in emulated time.
+- **Pause in the background resumes only its own pause.** `AppModel.setAppActive` remembers it.
 - **Release keys on focus loss.** The key-up events never arrive. See `releaseAll`.
 - **The app is not sandboxed**, so recent files are plain paths. Sandboxing would need
   security-scoped bookmarks.

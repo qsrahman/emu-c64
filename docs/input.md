@@ -44,6 +44,11 @@ controllers, the first controller connected is port 2.
 On a controller, the d-pad and left stick steer; A, X and the right trigger fire; B fires too, or
 pushes up if "Button B pushes up" is on. The stick's dead zone is adjustable.
 
+With **Autofire while fire is held** on, holding fire presses and releases it 1 to 25 times a second,
+on either port and whether it comes from the keyboard or a controller. The shots are timed in
+emulated cycles, so they keep step with the game under pause and warp. Only what the machine
+receives changes.
+
 ## Settings
 
 The `input` object of `config.json`:
@@ -54,11 +59,16 @@ The `input` object of `config.json`:
   "joystick_port_1": "none",
   "joystick_port_2": "game-controller",
   "dead_zone": 0.35,
-  "jump_button": false
+  "jump_button": false,
+  "autofire": false,
+  "autofire_rate": 10
 }
 ```
 
 Port values are `none`, `keyboard` and `game-controller`.
+
+As on a real C64, a joystick shares lines with the keyboard matrix: pressing fire or a direction
+while keys are held can type something else. Port 1 also types on its own.
 
 ## Not supported
 

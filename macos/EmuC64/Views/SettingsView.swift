@@ -43,6 +43,11 @@ private struct MachineSettingsView: View {
                 Task { await model.powerCycle() }
             }
             .disabled(!model.emulator.mode.powered)
+            Toggle(
+                "Pause while in the background",
+                isOn: Binding(
+                    get: { model.pausesInBackground },
+                    set: { model.setPausesInBackground($0) }))
         }
         .formStyle(.grouped)
     }
@@ -151,6 +156,11 @@ private struct InputSettingsView: View {
                 Text("Stick dead zone")
             }
             Toggle("Button B pushes up (jump)", isOn: binding(\.jumpButton))
+            Toggle("Autofire while fire is held", isOn: binding(\.autofire))
+            Stepper(value: binding(\.autofireRate), in: InputSettings.autofireRates) {
+                Text("Autofire: \(model.inputSettings.autofireRate) shots a second")
+            }
+            .disabled(!model.inputSettings.autofire)
         }
         .formStyle(.grouped)
     }

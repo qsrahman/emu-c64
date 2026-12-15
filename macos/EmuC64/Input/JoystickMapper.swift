@@ -44,4 +44,6 @@ struct InputState: Equatable, Sendable {
     var keys: Set<C64KeyID> = []
     var port1 = JoystickSwitches()
     var port2 = JoystickSwitches()
+    /// Shots a second while fire is held; 0 leaves fire as it is.
+    var autofireRate = 0
 }
