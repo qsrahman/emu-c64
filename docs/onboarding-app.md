@@ -38,7 +38,7 @@ types Finder can open are declared in `macos/Info.plist`.
 | `Bridge/` | Swift wrappers over the C API | `Machine.swift` |
 | `Views/` | SwiftUI views and the Metal view host | `MainWindowView.swift` |
 | `Graphics/` | Renderer, shaders, picture geometry | `DisplayRenderer.swift` |
-| `Input/` | Keyboard, joysticks, the display's `NSView` | `InputController.swift` |
+| `Input/` | Keyboard, joysticks, mouse and paddles, the display's `NSView` | `InputController.swift` |
 | `Audio/` | Audio device and rate correction | `AudioOutput.swift` |
 | `Services/` | Files: data folder, config, ROMs, screenshots, save-state slots | `DataDirectory.swift` |
 
@@ -99,8 +99,19 @@ same path.
 bytes (`.saveState`, answered through a `StateSink`) and writes them with `StateStore` on the main
 actor: file access never runs on the emulator thread. `loadState` reads and inspects the file
 (`StateInfo`), then `.loadState` makes a *new* `Machine` of the state's model, loads it, and swaps
-it in only on success. Rewind uses the same calls on a ten-second ring of snapshots the worker
-keeps itself (`recordHistory`). See [save-states.md](save-states.md).
+it in only on success. Rewind uses the same calls on a ring of snapshots the worker keeps itself
+(`recordHistory`; its length is a setting, 0 turns it off). Export, import and opening a `.c64state`
+from Finder go through `StateStore` and `AppModel` (`exportState`, `importState`, `loadStateFile`);
+`selectSlot` moves the current slot that the File menu's quick commands use. See
+[save-states.md](save-states.md).
+
+**Mouse and paddles.** The pointer is an input device only when a control port is set to it.
+`EmulatorView` passes mouse events to `InputController`. For a 1351 mouse, a click captures the
+pointer (`setMouseCaptured`, which hides it and freezes its place) and movement goes straight to the
+worker as `.moveMouse`, because it is a count, not a state. For paddles, the pointer's place over the
+picture becomes `PaddleValues` in `InputState`, and the worker's `applyPaddles` tells the machine
+when they change. Buttons are joystick switches either way. A controller's buttons map to switches
+through `InputSettings.buttonMap`.
 
 ## Making a change
 
@@ -125,7 +136,10 @@ unknown value must mean the default.
 - **What the joystick ports get is not always what is held.** The worker applies `Autofire` on
   every tick, in emulated time.
 - **Pause in the background resumes only its own pause.** `AppModel.setAppActive` remembers it.
-- **Release keys on focus loss.** The key-up events never arrive. See `releaseAll`.
+- **Release keys on focus loss.** The key-up events never arrive. See `releaseAll`, which also gives
+  back a captured mouse.
+- **Accessibility goes on the `NSView`.** SwiftUI's modifiers do not reach a hosted view, so
+  `EmulatorView` overrides the `accessibility…` methods itself.
 - **The app is not sandboxed**, so recent files are plain paths. Sandboxing would need
   security-scoped bookmarks.
 - **AppKit and GameController types stop in `Input/`.** The worker and core see C64 keys and
@@ -139,11 +153,14 @@ unknown value must mean the default.
   it can be tested without UI. Follow that when you can.
 - `AppModelTests` drives a whole model against `SyntheticFirmware`, a few bytes standing in for a
   KERNAL.
+- `PointerInputTests` shows how to test input without a window: call `InputController`'s methods and
+  read `state`.
 - File tests subclass `TemporaryDirectoryTestCase`, which gives a folder with a space in its name.
 
 SwiftUI previews use `AppModel.preview()`, which has its own temporary data folder.
 
 ## Further reading
 
-[architecture.md](architecture.md), [input.md](input.md), [roms.md](roms.md),
+[architecture.md](architecture.md), [input.md](input.md), [save-states.md](save-states.md),
+[release.md](release.md), [roms.md](roms.md),
 [media-formats.md](media-formats.md) and [development.md](development.md).

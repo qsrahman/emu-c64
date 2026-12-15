@@ -113,6 +113,12 @@ host's rate.
 **PLA.** A pure decode of LORAM, HIRAM, CHAREN, GAME and EXROM. Cartridge mappings are already
 decoded, but no cartridge is connected yet.
 
+**Paddles and the mouse.** The host sets them: `c64_machine_set_paddles` and
+`c64_machine_move_mouse` store what the SID's POT lines should read for each control port
+(`pot` and `mouse_counter` in `machine_internal.h`). The SID does not model the lines; `memory_map.c`
+answers reads of `$D419` and `$D41A` itself, for the port that CIA 1's port A bits 7 and 6 select.
+They are host input, like keys, so they are not in a saved state. Buttons are ordinary joystick lines.
+
 **Open bus.** An address that nothing drives returns the VIC-II's last first-half fetch.
 
 ## The public API
@@ -171,6 +177,7 @@ implement it, add it to [c-api.md](c-api.md), and wrap it in the app's `Bridge/M
 | `singlestep` | Every opcode's bus cycles | downloaded data |
 | `klaus_functional`, `klaus_interrupt` | CPU test ROMs | downloaded data |
 | `boot_basic` | Boots real firmware | your ROMs |
+| `soak_short`, `c64_soak` | Two machines, same random input, states compared; long runs | your ROMs |
 | VICE testbench | Whole-machine timing | ROMs and a checkout |
 
 External tests are only registered when you point CMake at their data.
@@ -181,6 +188,9 @@ External tests are only registered when you point CMake at their data.
   tests can depend on it.
 - Writes under ROM reach the RAM beneath.
 - A read of some I/O registers changes state (collisions, CIA interrupt flags). Use peek in tools.
+- A saved state includes the SID's output stage and the VIC-II's row being drawn, which only
+  advance when an audio ring and a frame exchange are attached. Two machines are only comparable if
+  both have them (the soak test does this).
 - A write to `$D7FF` is recorded: the VICE test programs report their result there.
 - There is no 1541, tape or cartridge yet. `cia2_pins` shows where the serial bus is stubbed.
 

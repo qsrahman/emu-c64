@@ -68,6 +68,11 @@ button and the right button the second's. "Reverse the paddles" turns both the o
 direction real paddles turn is not documented in the sources used here, so if a game steers
 backwards, switch it.
 
+A program that reads them has to cope with the KERNAL, which also uses CIA 1's port A: its keyboard
+scan (stop it by clearing bit 0 of `$DC0E`) and its screen scroll routine (it writes `$DC00` to look
+at the CTRL key) both change the port selection, so a BASIC test should print in one place with
+`CHR$(19)` and select the port again before each reading.
+
 Programs choose which port the SID reads with CIA 1's port A bits 7 and 6 (01 is port 1, 10 is port
 2); with both or neither the value is 255. The settling time of the real POT lines is not modeled.
 

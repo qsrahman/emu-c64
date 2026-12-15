@@ -66,7 +66,10 @@ final class InputController {
         guard captured != mouseCaptured else { return }
         mouseCaptured = captured
         residue = .zero
-        if !captured {
+        if captured, let port = mousePort {
+            // A mouse that is attached reads its position, not 255, from the start.
+            sendMouseMove(port, 0, 0)
+        } else if !captured {
             buttons = (false, false)
         }
         captureHandler?(captured)

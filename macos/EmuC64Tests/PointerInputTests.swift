@@ -30,14 +30,14 @@ final class PointerInputTests: XCTestCase {
         input.setMouseCaptured(true)
         XCTAssertTrue(input.mouseCaptured)
         input.mouseMoved(dx: 10, dy: -6)
-        XCTAssertEqual(moves, [[2, 5, -3]], "one count for each two points, to the mouse's port")
+        XCTAssertEqual(moves, [[2, 0, 0], [2, 5, -3]], "a first report on capture, then one count for each two points")
     }
 
     func testPartCountsAddUpInsteadOfBeingLost() {
         use(port1: .mouse)
         input.setMouseCaptured(true)
         for _ in 0..<4 { input.mouseMoved(dx: 1, dy: 0) }
-        XCTAssertEqual(moves, [[1, 1, 0], [1, 1, 0]])
+        XCTAssertEqual(Array(moves.dropFirst()), [[1, 1, 0], [1, 1, 0]])
     }
 
     func testCapturingNeedsAMouseOnAPort() {
