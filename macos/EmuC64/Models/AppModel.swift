@@ -33,11 +33,11 @@ final class AppModel {
     var showingOpenProgram = false
     /// Something to tell the user about the program just opened.
     var programNotice: String?
-    /// The disk image in the Disk window. The machine itself has no drive yet.
-    private(set) var disk: Disk?
-    private(set) var diskURL: URL?
-    /// Counts mounts, so the main window knows when to bring up the Disk window.
-    private(set) var diskMounts = 0
+    /// The disk or archive in the Media window. The machine itself has no drive yet.
+    private(set) var media: (any MediaImage)?
+    private(set) var mediaURL: URL?
+    /// Counts mounts, so the main window knows when to bring up the Media window.
+    private(set) var mediaMounts = 0
 
     /// Prepares the data directory and loads the configuration. Problems become diagnostics: the
     /// app always opens.
@@ -264,8 +264,9 @@ final class AppModel {
         (configuration.media?.recent ?? []).map { URL(filePath: $0) }
     }
 
-    /// A PRG is started straight away. A D64 is mounted for the user to pick a file from. A file
-    /// that is neither, or not a good one, leaves the machine and the mounted disk as they were.
+    /// A PRG or P00 is started straight away. A D64 or T64 is mounted for the user to pick a file
+    /// from. A file that is none of these, or not a good one, leaves the machine and the mounted
+    /// media as they were.
     func openFile(_ url: URL) async {
         let name = url.lastPathComponent
         do {
@@ -273,40 +274,52 @@ final class AppModel {
             case "prg":
                 // No PRG is larger than 64 KiB and its address. One byte more is enough for the
                 // core to refuse it, so no more is read.
-                let data = try Self.read(url, upTo: 0x10003)
-                if try await run(data, name: name) {
-                    rememberProgram(url)
-                }
+                try await open(Self.read(url, upTo: 0x10003), from: url)
+            case let type where type.wholeMatch(of: /p[0-9][0-9]/) != nil:
+                let data = try Self.read(url, upTo: 0x10003 + P00.headerSize)
+                try await open(P00.program(in: data), from: url)
             case "d64":
-                disk = try Disk(Self.read(url, upTo: Disk.largestImage + 1))
-                diskURL = url
-                diskMounts += 1
-                rememberProgram(url)
+                mount(try Disk(Self.read(url, upTo: Disk.largestImage + 1)), from: url)
+            case "t64":
+                mount(try TapeArchive(Self.read(url, upTo: TapeArchive.largestImage + 1)), from: url)
             default:
                 programNotice =
-                    "\(name) was not opened: only PRG and D64 files are supported so far."
+                    "\(name) was not opened: only PRG, P00, D64 and T64 files are supported so far."
             }
         } catch {
             report(error, opening: name)
         }
     }
 
-    /// Restarts the machine and loads the file from the mounted disk, as if it were a PRG.
-    func runDiskFile(_ file: DiskFile) async {
-        guard let disk, file.kind == .prg else {
+    private func open(_ program: Data, from url: URL) async throws {
+        if try await run(program, name: url.lastPathComponent) {
+            rememberProgram(url)
+        }
+    }
+
+    private func mount(_ image: any MediaImage, from url: URL) {
+        media = image
+        mediaURL = url
+        mediaMounts += 1
+        rememberProgram(url)
+    }
+
+    /// Restarts the machine and loads the file from the mounted media, as if it were a PRG.
+    func runMediaFile(_ file: MediaFile) async {
+        guard let media, file.kind == .prg else {
             programNotice = "\(file.name) is not a program."
             return
         }
         do {
-            _ = try await run(disk.read(file), name: file.name)
+            _ = try await run(media.read(file), name: file.name)
         } catch {
             report(error, opening: file.name)
         }
     }
 
-    func ejectDisk() {
-        disk = nil
-        diskURL = nil
+    func ejectMedia() {
+        media = nil
+        mediaURL = nil
     }
 
     /// Restarts the machine and loads a PRG image. A BASIC program is run; for anything else the

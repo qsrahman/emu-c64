@@ -330,6 +330,48 @@ bool c64_disk_get_entry(const C64Disk* disk, unsigned index, C64DiskEntry* out);
 C64Result c64_disk_read_file(const C64Disk* disk, unsigned index, void* buffer, size_t capacity,
                              size_t* length, C64Error* error);
 
+/* ---- T64 and P00 files ----
+ *
+ * Both wrap programs that load like a PRG. A P00 holds one, behind a header. A T64 is an archive of
+ * several; despite its name it is not a tape signal and needs no datasette. */
+
+#define C64_P00_HEADER_SIZE 26u
+
+/* Checks a P00 header. The PRG it wraps is the bytes from C64_P00_HEADER_SIZE on, for
+ * c64_prg_inspect and c64_machine_load_prg. name, which may be NULL, receives the C64 file name,
+ * PETSCII padded with $00. */
+C64Result c64_p00_inspect(const void* bytes, size_t length, uint8_t name[16], C64Error* error);
+
+typedef struct C64T64 C64T64;
+
+#define C64_T64_NAME_SIZE 24u
+#define C64_T64_MAX_SIZE 16777216u /* 16 MiB */
+
+typedef struct C64T64Info {
+    uint8_t name[C64_T64_NAME_SIZE]; /* PETSCII, padded with spaces */
+    unsigned file_count;
+} C64T64Info;
+
+typedef struct C64T64Entry {
+    uint8_t name[C64_DISK_NAME_SIZE]; /* PETSCII, padded with spaces */
+    uint16_t address;                 /* where it loads */
+    size_t length;                    /* bytes of data, without the load address */
+} C64T64Entry;
+
+/* Copies a T64; bytes is not retained. On success *out owns the copy and must be passed to
+ * c64_t64_close; on failure *out is NULL. Many T64 files record wrong end addresses, so a file's
+ * length is taken from where the next one starts. */
+C64Result c64_t64_open(const void* bytes, size_t length, C64T64** out, C64Error* error);
+void c64_t64_close(C64T64* archive); /* NULL is allowed. */
+void c64_t64_get_info(const C64T64* archive, C64T64Info* out);
+/* Files in directory order, free slots and memory snapshots left out. False past the last. */
+bool c64_t64_get_entry(const C64T64* archive, unsigned index, C64T64Entry* out);
+/* Writes a file as a PRG image: its load address, then its data. *length receives the size. With
+ * buffer NULL nothing is written, to ask for the size. Fails for a file whose data is not inside
+ * the archive, and if capacity is too small. */
+C64Result c64_t64_read_file(const C64T64* archive, unsigned index, void* buffer, size_t capacity,
+                            size_t* length, C64Error* error);
+
 /* Publishes each completed frame to frames, which is borrowed and must outlive the machine or be
  * replaced first. NULL stops publishing. */
 void c64_machine_set_frame_exchange(C64Machine* machine, C64FrameExchange* frames);

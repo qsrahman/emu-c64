@@ -31,7 +31,7 @@ struct MainWindowView: View {
                 Task { await model.openFile(url) }
                 return true
             }
-            .onChange(of: model.diskMounts) { openWindow(id: "disk") }
+            .onChange(of: model.mediaMounts) { openWindow(id: "media") }
             // Any file can be chosen: few Macs know these types, and the check is ours anyway.
             .fileImporter(
                 isPresented: $model.showingOpenProgram, allowedContentTypes: [.data]

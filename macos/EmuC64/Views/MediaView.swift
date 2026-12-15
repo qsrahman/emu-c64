@@ -1,51 +1,52 @@
 import SwiftUI
 
-/// The mounted disk's directory. Double-clicking a program restarts the machine and loads it.
-struct DiskView: View {
+/// The mounted disk's or archive's directory. Double-clicking a program restarts the machine and
+/// loads it.
+struct MediaView: View {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
     @State private var selection: Int?
 
     var body: some View {
-        if let disk = model.disk {
+        if let media = model.media {
             VStack(spacing: 0) {
-                header(for: disk)
+                header(for: media)
                 Divider()
-                List(disk.files, selection: $selection) { file in
+                List(media.files, selection: $selection) { file in
                     row(for: file)
                 }
                 .contextMenu(forSelectionType: Int.self) { ids in
-                    Button("Run") { run(ids, on: disk) }
-                        .disabled(!isProgram(ids, on: disk))
+                    Button("Run") { run(ids, on: media) }
+                        .disabled(!isProgram(ids, on: media))
                 } primaryAction: { ids in
-                    if isProgram(ids, on: disk) {
-                        run(ids, on: disk)
+                    if isProgram(ids, on: media) {
+                        run(ids, on: media)
                     }
                 }
                 Divider()
-                footer(for: disk)
+                footer(for: media)
             }
             .frame(minWidth: 320, minHeight: 300)
-            // A selection means nothing on another disk.
-            .onChange(of: model.diskMounts) { selection = nil }
+            // A selection means nothing in another listing.
+            .onChange(of: model.mediaMounts) { selection = nil }
         } else {
             ContentUnavailableView {
-                Label("No Disk", systemImage: "opticaldiscdrive")
+                Label("No Media", systemImage: "opticaldiscdrive")
             } description: {
-                Text("Open a D64 disk image, or drop one on the main window.")
+                Text("Open a D64 or T64 file, or drop one on the main window.")
             }
             .frame(minWidth: 320, minHeight: 300)
         }
     }
 
-    private func header(for disk: Disk) -> some View {
+    private func header(for media: any MediaImage) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\"\(disk.name)\" \(disk.id)")
+            Text(media.title)
                 .font(.system(.headline, design: .monospaced))
-            Text(model.diskURL?.lastPathComponent ?? "")
+            Text(model.mediaURL?.lastPathComponent ?? "")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if disk.isDamaged {
+            if media.isDamaged {
                 Label(
                     "The directory is damaged: files may be missing.",
                     systemImage: "exclamationmark.triangle"
@@ -57,7 +58,7 @@ struct DiskView: View {
         .padding(10)
     }
 
-    private func row(for file: DiskFile) -> some View {
+    private func row(for file: MediaFile) -> some View {
         HStack {
             Text("\(file.blocks)")
                 .frame(width: 40, alignment: .trailing)
@@ -69,35 +70,35 @@ struct DiskView: View {
         .foregroundStyle(file.kind == .prg ? .primary : .secondary)
     }
 
-    private func footer(for disk: Disk) -> some View {
+    private func footer(for media: any MediaImage) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("\(disk.blocksFree) blocks free")
+                Text(media.summary)
                 Spacer()
-                Button("Eject") { model.ejectDisk() }
+                Button("Eject") { model.ejectMedia() }
             }
-            Text("Double-click a program to run it. There is no disk drive yet, so a program that "
-                + "loads more from the disk will not work.")
+            Text("Double-click a program to run it. There is no drive yet, so a program that loads "
+                + "more files will not work.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .padding(10)
     }
 
-    private func isProgram(_ ids: Set<Int>, on disk: Disk) -> Bool {
-        disk.files.contains { ids.contains($0.id) && $0.kind == .prg }
+    private func isProgram(_ ids: Set<Int>, on media: any MediaImage) -> Bool {
+        media.files.contains { ids.contains($0.id) && $0.kind == .prg }
     }
 
-    private func run(_ ids: Set<Int>, on disk: Disk) {
-        guard let file = disk.files.first(where: { ids.contains($0.id) }) else { return }
+    private func run(_ ids: Set<Int>, on media: any MediaImage) {
+        guard let file = media.files.first(where: { ids.contains($0.id) }) else { return }
         // To the machine's window, which takes the keyboard and shows anything to be said.
         openWindow(id: "main")
-        Task { await model.runDiskFile(file) }
+        Task { await model.runMediaFile(file) }
     }
 }
 
 #if DEBUG
-    #Preview("Disk, empty") {
-        DiskView(model: .preview())
+    #Preview("Media, empty") {
+        MediaView(model: .preview())
     }
 #endif

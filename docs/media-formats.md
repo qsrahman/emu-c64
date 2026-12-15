@@ -1,7 +1,7 @@
 # Media formats
 
 The app reads the file and passes its bytes to the core, which validates them and copies what it
-keeps. PRG and D64 are supported so far; TAP, CRT, T64 and P00 follow in Phase 7.
+keeps. PRG, P00, D64 and T64 are supported so far; TAP and CRT follow in Phase 7.
 
 ## PRG
 
@@ -57,6 +57,44 @@ protection will not run. That needs 1541 emulation (Phase 9).
 
 The image is never written. 40-track images and writing are not implemented.
 
-In the app, opening a D64 shows its directory in the Disk window (File > Show Disk). Double-clicking
+In the app, opening a D64 shows its directory in the Media window (File > Show Media). Double-clicking
 a PRG there power cycles the machine and loads it as above. Other file types cannot be run.
 Graphics characters in names are shown as `·`.
+
+## P00
+
+PC64's container for a single file: `C64File` and a zero, the 16-byte C64 name, a zero, the record
+size for a relative file, then the file as DOS holds it. For a program that is a PRG from byte 26 on.
+The extension is `.p00` to `.p99`; the app opens all of them as programs. `S00`, `U00` and `R00`
+hold other file types and are not opened.
+
+## T64
+
+An archive of programs made for the C64S emulator. It is not a tape signal (that is TAP).
+
+| Where | What |
+|---|---|
+| `$00` | signature, starting `C64` |
+| `$22` | number of directory slots |
+| `$28` | archive name, 24 bytes padded with spaces |
+| `$40` on | 32-byte slots |
+| Slot `+0` | 1 for a file; 0 is free, others are memory snapshots |
+| Slot `+2`, `+4` | load address and end address |
+| Slot `+8` | where the data is in the archive |
+| Slot `+16` | name, 16 bytes padded with spaces |
+
+The data does not include the load address: that comes from the directory.
+
+Real archives are often wrong, so:
+
+- The end address is frequently `$C3C6` whatever the size. A file is taken to reach to the next
+  file's data. The last file takes its recorded length if that fits, else the rest of the archive.
+- The count of used slots is ignored: every slot is looked at.
+- An archive claiming no slots is read as having one.
+
+Refused: no `C64` signature, more than 16 MiB, or a directory cut short. A file whose data lies
+outside the archive is listed but cannot be run. Memory snapshots are not listed.
+
+The layout follows Peter Schepers' format notes; VICE was consulted for the handling of broken
+files.
+

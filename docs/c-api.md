@@ -60,6 +60,17 @@ thread at a time may use it without other care.
 
 See [media formats](media-formats.md) for what is checked.
 
+## T64 and P00
+
+| Function | |
+|---|---|
+| `c64_p00_inspect` | checks a P00 header; the PRG follows it |
+| `c64_t64_open` | copies a T64; NULL on failure |
+| `c64_t64_close` | frees it; NULL is allowed |
+| `c64_t64_get_info` | name and number of files |
+| `c64_t64_get_entry` | one file's name, load address and length |
+| `c64_t64_read_file` | writes a file as a PRG image, or with NULL gives its size |
+
 ## Sound
 
 | Function | Notes |

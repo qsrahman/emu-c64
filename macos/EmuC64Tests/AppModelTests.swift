@@ -177,20 +177,19 @@ final class AppModelTests: TemporaryDirectoryTestCase {
 
         await model.openFile(url)
         XCTAssertNil(model.programNotice)
-        XCTAssertEqual(model.diskMounts, 1)
+        XCTAssertEqual(model.mediaMounts, 1)
         XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["games.D64"])
-        let disk = try XCTUnwrap(model.disk)
-        XCTAssertEqual(disk.name, "TEST")
-        XCTAssertEqual(disk.id, "AB 2A")
-        XCTAssertEqual(disk.blocksFree, 34)
+        let disk = try XCTUnwrap(model.media)
+        XCTAssertEqual(disk.title, "\"TEST\" AB 2A")
+        XCTAssertEqual(disk.summary, "34 blocks free")
         XCTAssertFalse(disk.isDamaged)
         XCTAssertEqual(disk.files.map(\.name), ["HELLO", "NOTES"])
         XCTAssertEqual(disk.files.map(\.typeText), ["PRG", "SEQ"])
         XCTAssertEqual(try disk.read(disk.files[0]), Data([0x01, 0x08, 0x00, 0x00]))
 
-        await model.runDiskFile(disk.files[0])
+        await model.runMediaFile(disk.files[0])
         XCTAssertNil(model.programNotice)
-        await model.runDiskFile(disk.files[1])
+        await model.runMediaFile(disk.files[1])
         XCTAssertTrue(model.programNotice?.contains("not a program") == true)
 
         // A bad image leaves the mounted disk alone.
@@ -198,10 +197,49 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         try Data(count: 100).write(to: bad)
         await model.openFile(bad)
         XCTAssertTrue(model.programNotice?.contains("bad.d64") == true)
-        XCTAssertEqual(model.diskURL, url)
+        XCTAssertEqual(model.mediaURL, url)
 
-        model.ejectDisk()
-        XCTAssertNil(model.disk)
+        model.ejectMedia()
+        XCTAssertNil(model.media)
+        model.emulator.shutdown()
+    }
+
+    func testOpeningAP00RunsIt() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        var bytes = Array("C64File".utf8) + [UInt8](repeating: 0, count: 19)
+        bytes += [0x00, 0xC0, 0x60]
+        let url = try writeProgram("code.P00", bytes)
+
+        await model.openFile(url)
+        XCTAssertTrue(model.programNotice?.contains("$C000 (49152)") == true)
+        XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["code.P00"])
+        model.emulator.shutdown()
+    }
+
+    func testOpeningAT64ListsItAndRunsAFile() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        var bytes = Array("C64 tape image file".utf8) + [UInt8](repeating: 0, count: 13)
+        bytes += [0, 1, 1, 0, 1, 0, 0, 0] + Array("ARCHIVE".utf8)
+        bytes += [UInt8](repeating: 0x20, count: 64 - bytes.count)
+        // One entry: a BASIC program of two bytes at $0801, its data at 96.
+        bytes += [1, 0x82, 0x01, 0x08, 0x03, 0x08, 0, 0, 96, 0, 0, 0, 0, 0, 0, 0]
+        bytes += Array("HELLO".utf8) + [UInt8](repeating: 0x20, count: 11)
+        bytes += [0, 0]
+        let url = try writeProgram("tape.t64", bytes)
+
+        await model.openFile(url)
+        XCTAssertNil(model.programNotice)
+        let archive = try XCTUnwrap(model.media)
+        XCTAssertEqual(archive.title, "\"ARCHIVE\"")
+        XCTAssertEqual(archive.summary, "1 file")
+        XCTAssertEqual(archive.files.map(\.name), ["HELLO"])
+        XCTAssertEqual(try archive.read(archive.files[0]), Data([0x01, 0x08, 0x00, 0x00]))
+
+        await model.runMediaFile(archive.files[0])
+        XCTAssertNil(model.programNotice)
+        XCTAssertNil(model.actionError)
         model.emulator.shutdown()
     }
 

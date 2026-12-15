@@ -9,6 +9,7 @@ void run_cia_tests(void);
 void run_sid_tests(void);
 void run_video_tests(void);
 void run_d64_tests(void);
+void run_t64_tests(void);
 void run_cpu_opcode_tests(void);
 void run_cpu_behavior_tests(void);
 void run_cpu_undocumented_tests(void);

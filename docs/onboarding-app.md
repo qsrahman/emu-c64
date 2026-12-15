@@ -90,7 +90,8 @@ frame, copies it into a texture, releases it and draws. The same code serves scr
 
 **Opening a file.** `AppModel.openFile` reads and validates it. For a PRG it power cycles, then
 sends `.startProgram`: the worker runs the machine to BASIC's prompt, loads and types `RUN`. A D64
-becomes a `Disk` (in `Bridge/`) shown by `DiskView`; picking a file there takes the same path.
+or T64 becomes a `MediaImage` (in `Bridge/`) shown by `MediaView`; picking a file there takes the
+same path.
 
 ## Making a change
 

@@ -6,8 +6,8 @@ and [PLAN.md](PLAN.md).
 **Status: Phase 6 (timing).** With your own ROMs the machine boots to BASIC, shows it, takes keyboard
 and joystick input and plays SID sound. Video and CPU timing are checked against
 [VICE's test programs](docs/timing.md#test-programs) but are not cycle-accurate. It opens PRG
-programs and lists D64 disk images; there is **no disk drive, tape or cartridge support** yet (Phase 7,
-[media formats](docs/media-formats.md)).
+and P00 programs and lists D64 disk images and T64 archives; there is **no disk drive, tape or
+cartridge support** yet (Phase 7, [media formats](docs/media-formats.md)).
 
 ## Requirements
 
@@ -61,8 +61,8 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 
 ## Known limitations
 
-- No disk drive, tape or cartridge support. Programs load from PRG files or are picked out of a D64,
-  so one that loads more from disk will not work.
+- No disk drive, tape or cartridge support. Programs load from PRG or P00 files or are picked out of
+  a D64 or T64, so one that loads more files will not work.
 - The SID is a digital approximation, the 6581 filter especially; see [docs/timing.md](docs/timing.md).
 - The VIC-II and CIAs are not proven cycle-exact; see [docs/timing.md](docs/timing.md).
 - Keyboard and joystick details are in [docs/input.md](docs/input.md).

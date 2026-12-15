@@ -29,9 +29,9 @@ struct EmuC64App: App {
                 }
                 .disabled(model.recentPrograms.isEmpty)
                 Divider()
-                ShowDiskButton()
-                Button("Eject Disk") { model.ejectDisk() }
-                    .disabled(model.disk == nil)
+                ShowMediaButton()
+                Button("Eject") { model.ejectMedia() }
+                    .disabled(model.media == nil)
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save Screenshot") { model.saveScreenshot() }
@@ -49,8 +49,8 @@ struct EmuC64App: App {
             }
         }
 
-        Window("Disk", id: "disk") {
-            DiskView(model: model)
+        Window("Media", id: "media") {
+            MediaView(model: model)
         }
         .defaultSize(width: 360, height: 440)
 
@@ -66,10 +66,10 @@ struct EmuC64App: App {
 }
 
 /// A view of its own, because `openWindow` comes from the environment.
-private struct ShowDiskButton: View {
+private struct ShowMediaButton: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Show Disk") { openWindow(id: "disk") }
+        Button("Show Media") { openWindow(id: "media") }
     }
 }
