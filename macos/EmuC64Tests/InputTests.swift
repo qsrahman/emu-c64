@@ -153,15 +153,51 @@ final class InputControllerTests: XCTestCase {
         var settings = InputSettings()
         settings.port1 = .controller
         controller.apply(settings)
+        controller.registerPad(ObjectIdentifier(first))
         controller.setPad(ObjectIdentifier(first), PadState(buttons: [.a]))
         XCTAssertEqual(controller.state.port2, .fire)  // the first serves port 2
         XCTAssertEqual(controller.state.port1, [])
+        controller.registerPad(ObjectIdentifier(second))
         controller.setPad(ObjectIdentifier(second), PadState(dpad: .left))
         XCTAssertEqual(controller.state.port1, .left)
         controller.removePad(ObjectIdentifier(first))
         XCTAssertEqual(controller.state.port2, .left)
         controller.removePad(ObjectIdentifier(second))
         XCTAssertEqual(sink.states.last, InputState())
+    }
+
+    func testALateChangeFromADisconnectedControllerIsIgnored() {
+        var settings = InputSettings()
+        settings.port2 = .controller
+        controller.apply(settings)
+        controller.registerPad(ObjectIdentifier(first))
+        controller.setPad(ObjectIdentifier(first), PadState(buttons: [.a]))
+        XCTAssertEqual(controller.state.port2, .fire)
+        controller.removePad(ObjectIdentifier(first))
+        XCTAssertEqual(controller.state.port2, [])
+        // The change was already queued when the controller went away.
+        controller.setPad(ObjectIdentifier(first), PadState(buttons: [.a]))
+        XCTAssertEqual(controller.state.port2, [], "it must not come back holding fire")
+        // It can connect again.
+        controller.registerPad(ObjectIdentifier(first))
+        controller.setPad(ObjectIdentifier(first), PadState(dpad: .left))
+        XCTAssertEqual(controller.state.port2, .left)
+    }
+
+    func testDeactivatingLetsGoOfControllerButtonsButKeepsTheController() {
+        var settings = InputSettings()
+        settings.port2 = .controller
+        controller.apply(settings)
+        controller.registerPad(ObjectIdentifier(first))
+        controller.setPad(ObjectIdentifier(first), PadState(dpad: .up, buttons: [.a]))
+        XCTAssertEqual(controller.state.port2, [.up, .fire])
+        // The app goes to the background: no further events will arrive for the held buttons.
+        controller.releaseAll()
+        XCTAssertEqual(controller.state.port2, [])
+        XCTAssertEqual(sink.states.last, InputState())
+        // Back in front, the controller's next change is used.
+        controller.setPad(ObjectIdentifier(first), PadState(buttons: [.x]))
+        XCTAssertEqual(controller.state.port2, .fire)
     }
 
     func testReleaseAllAndOnlyChangesAreSent() {

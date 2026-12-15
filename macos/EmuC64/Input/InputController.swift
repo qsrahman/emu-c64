@@ -145,10 +145,15 @@ final class InputController {
         update()
     }
 
-    /// For focus loss and deactivation: the key-up events will never arrive.
+    /// For focus loss and deactivation: the key-up events will never arrive. A controller's buttons
+    /// are let go too, because the system stops delivering controller events to an app in the
+    /// background; the controller's next change sets them again.
     func releaseAll() {
         setMouseCaptured(false)
         buttons = (false, false)
+        for index in pads.indices {
+            pads[index].state = PadState()
+        }
         mapper.releaseAll()
         joystickKeys = [:]
         screenKeys = []
@@ -179,7 +184,7 @@ final class InputController {
             let id = ObjectIdentifier(controller)
             guard !pads.contains(where: { $0.id == id }), let gamepad = controller.extendedGamepad
             else { continue }
-            pads.append((id, PadState()))
+            registerPad(id)
             controller.handlerQueue = .main
             gamepad.valueChangedHandler = { [weak self] gamepad, _ in
                 let state = PadState(gamepad)
@@ -189,12 +194,18 @@ final class InputController {
         update()
     }
 
+    /// A controller that has appeared. Its changes count from now on.
+    func registerPad(_ id: ObjectIdentifier) {
+        guard !pads.contains(where: { $0.id == id }) else { return }
+        pads.append((id, PadState()))
+        update()
+    }
+
+    /// A change from a controller. One that is not registered, such as a change queued just
+    /// before it disconnected, is ignored: it would otherwise come back holding its buttons.
     func setPad(_ id: ObjectIdentifier, _ state: PadState) {
-        if let index = pads.firstIndex(where: { $0.id == id }) {
-            pads[index].state = state
-        } else {
-            pads.append((id, state))
-        }
+        guard let index = pads.firstIndex(where: { $0.id == id }) else { return }
+        pads[index].state = state
         update()
     }
 

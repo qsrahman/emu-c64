@@ -15,6 +15,8 @@ struct CapturedFrame: Equatable {
     var pixels = Data()
     var width = 0
     var height = 0
+    /// Bytes from one row to the next in `pixels`.
+    var stride = 0
     var display = CGRect.zero
     var bordered = CGRect.zero
     var sequence: UInt64 = 0
@@ -28,12 +30,15 @@ struct CapturedFrame: Equatable {
     }
 }
 
-/// Presents the emulator's frames. It copies the newest one into its own memory and draws that.
+/// Presents the emulator's frames. It copies the newest one into its own memory, releases the
+/// lease at once, and draws from that copy: the textures are filled from `lastFrame`, never from
+/// the core's memory.
 @MainActor
 final class DisplayRenderer: NSObject, MTKViewDelegate {
     static let pixelFormat = MTLPixelFormat.bgra8Unorm
     static let clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-    /// Textures in rotation, so one the GPU may still be reading is not overwritten.
+    /// Textures in rotation, so one the GPU may still be reading is not overwritten. A semaphore
+    /// of the same size lets that many pictures be with the GPU at once; they finish in order.
     private static let textureCount = 3
 
     let device: MTLDevice
@@ -48,7 +53,10 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
     private let nearest: MTLSamplerState
     private let linear: MTLSamplerState
     private let textures: [MTLTexture]
+    private let inFlight = DispatchSemaphore(value: DisplayRenderer.textureCount)
     private var textureIndex = 0
+    /// The sequence number of the frame in the texture being shown.
+    private(set) var uploadedSequence: UInt64 = 0
     private(set) var lastFrame = CapturedFrame()
 
     init?(frames: FrameExchange, device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
@@ -94,20 +102,36 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
             height: source.height)
     }
 
-    /// Takes a newer frame if there is one, releasing the lease before drawing.
+    /// Takes a newer frame if there is one, copying it and releasing the lease before anything
+    /// else. It touches no texture, so it is safe to call whenever a copy is wanted (screenshots).
     func update() {
         frames.withLatestFrame { frame in
             guard frame.sequence != lastFrame.sequence, let pixels = frame.pixels else { return }
+            // A frame the textures cannot hold, or that is not what it says, is not drawn.
+            guard frame.width > 0, frame.height > 0, frame.width <= C64_FRAME_MAX_WIDTH,
+                frame.height <= C64_FRAME_MAX_HEIGHT, frame.stride >= frame.width * 4
+            else { return }
             let count = Int(frame.stride) * Int(frame.height)
             lastFrame = CapturedFrame(
                 pixels: Data(bytes: pixels, count: count), width: Int(frame.width),
-                height: Int(frame.height), display: CGRect(frame.display),
-                bordered: CGRect(frame.bordered), sequence: frame.sequence)
-            textureIndex = (textureIndex + 1) % Self.textureCount
+                height: Int(frame.height), stride: Int(frame.stride),
+                display: CGRect(frame.display), bordered: CGRect(frame.bordered),
+                sequence: frame.sequence)
+        }
+    }
+
+    /// Puts `lastFrame` in the next texture of the rotation, if it is not in one already. Only
+    /// for a texture the GPU is done with: `draw` makes sure of that.
+    private func upload() {
+        guard uploadedSequence != lastFrame.sequence, lastFrame.sequence != 0 else { return }
+        textureIndex = (textureIndex + 1) % Self.textureCount
+        lastFrame.pixels.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
             textures[textureIndex].replace(
                 region: MTLRegionMake2D(0, 0, lastFrame.width, lastFrame.height), mipmapLevel: 0,
-                withBytes: pixels, bytesPerRow: Int(frame.stride))
+                withBytes: base, bytesPerRow: lastFrame.stride)
         }
+        uploadedSequence = lastFrame.sequence
     }
 
     /// Encodes the current picture into `pass`, `size` pixels large, and returns the uncommitted
@@ -121,6 +145,7 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
         else { return nil }
         defer { encoder.endEncoding() }
         guard showsPicture, lastFrame.sequence != 0 else { return commands }
+        upload()
 
         let crop = lastFrame.crop(for: settings.border)
         let target = DisplayGeometry.viewport(
@@ -150,11 +175,22 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
+        // The GPU is three pictures behind: leave this one for later rather than wait, or
+        // overwrite a texture it is still reading.
+        guard inFlight.wait(timeout: .now()) == .success else {
+            view.needsDisplay = true
+            return
+        }
         update()
         (view as? EmulatorView)?.pictureSize = pictureSize
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
             let commands = encode(pass, size: view.drawableSize)
-        else { return }
+        else {
+            inFlight.signal()
+            return
+        }
+        let finished = inFlight
+        commands.addCompletedHandler { _ in finished.signal() }
         commands.present(drawable)
         commands.commit()
     }

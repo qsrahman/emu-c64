@@ -69,6 +69,22 @@ final class DisplayRendererTests: XCTestCase {
         XCTAssertEqual(try pixel(draw(width: 8, height: 8), 4, 4, width: 8), [0, 0, 0, 255])
     }
 
+    func testCopyingAFrameTouchesNoTextureAndDrawingUploadsIt() throws {
+        try publishFrame()
+        renderer.showsPicture = true
+        renderer.update()
+        XCTAssertNotEqual(renderer.lastFrame.sequence, 0)
+        XCTAssertEqual(renderer.lastFrame.stride, renderer.lastFrame.pixels.count / renderer.lastFrame.height)
+        // A screenshot only asks for the copy: the textures the GPU may be reading stay as they are.
+        XCTAssertEqual(renderer.uploadedSequence, 0)
+        _ = try draw(width: 8, height: 8)
+        XCTAssertEqual(renderer.uploadedSequence, renderer.lastFrame.sequence)
+        // The same picture is not uploaded again.
+        let uploaded = renderer.uploadedSequence
+        _ = try draw(width: 8, height: 8)
+        XCTAssertEqual(renderer.uploadedSequence, uploaded)
+    }
+
     func testFrameIsCopiedAndDrawnLetterboxed() throws {
         try publishFrame()
         renderer.showsPicture = true

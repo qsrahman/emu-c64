@@ -21,7 +21,9 @@ final class SaveStateTests: TemporaryDirectoryTestCase {
         return model
     }
 
-    /// The status arrives on the main queue after the command returns.
+    /// The status arrives on the main queue after the command returns. The wait ends as soon as the
+    /// condition holds; the limit is generous because a sanitizer runs the machine at under a third
+    /// of its speed.
     private func waitFor(
         _ model: AppModel, seconds: Double = 2, _ condition: (MachineStatus) -> Bool
     ) async throws {
@@ -124,7 +126,7 @@ final class SaveStateTests: TemporaryDirectoryTestCase {
         XCTAssertNotNil(model.actionError, "right at power on there is nothing to go back to")
 
         let clock: UInt64 = 985_248
-        try await waitFor(model, seconds: 8) { $0.cycles > 3 * clock + clock / 2 }
+        try await waitFor(model, seconds: 40) { $0.cycles > 3 * clock + clock / 2 }
         let before = model.emulator.status.cycles
         await model.rewind()
         XCTAssertNil(model.actionError)
@@ -145,7 +147,7 @@ final class SaveStateTests: TemporaryDirectoryTestCase {
 
         // Nothing is kept while it is off, however long the machine runs.
         let clock: UInt64 = 985_248
-        try await waitFor(model, seconds: 5) { $0.cycles > 3 * clock }
+        try await waitFor(model, seconds: 40) { $0.cycles > 3 * clock }
         await model.rewind()
         XCTAssertNotNil(model.actionError)
         model.emulator.shutdown()
