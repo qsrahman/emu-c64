@@ -33,6 +33,11 @@ final class AppModel {
     var showingOpenProgram = false
     /// Something to tell the user about the program just opened.
     var programNotice: String?
+    /// The disk image in the Disk window. The machine itself has no drive yet.
+    private(set) var disk: Disk?
+    private(set) var diskURL: URL?
+    /// Counts mounts, so the main window knows when to bring up the Disk window.
+    private(set) var diskMounts = 0
 
     /// Prepares the data directory and loads the configuration. Problems become diagnostics: the
     /// app always opens.
@@ -251,7 +256,7 @@ final class AppModel {
         refreshFirmware()
     }
 
-    // MARK: Programs
+    // MARK: Media
 
     private static let recentLimit = 10
 
@@ -259,44 +264,81 @@ final class AppModel {
         (configuration.media?.recent ?? []).map { URL(filePath: $0) }
     }
 
-    /// Restarts the machine and loads a PRG into it. A BASIC program is run; for anything else the
-    /// user is told where it went. A file that is not a PRG leaves the machine as it was.
-    func openProgram(_ url: URL) async {
+    /// A PRG is started straight away. A D64 is mounted for the user to pick a file from. A file
+    /// that is neither, or not a good one, leaves the machine and the mounted disk as they were.
+    func openFile(_ url: URL) async {
         let name = url.lastPathComponent
         do {
-            guard url.pathExtension.lowercased() == "prg" else {
-                programNotice = "\(name) was not opened: only PRG files are supported so far."
-                return
-            }
-            let data = try Self.readProgram(url)
-            let program = try Program.inspect(data)
-            await powerCycle()
-            // Missing firmware and the like are already on screen.
-            guard actionError == nil else { return }
-            try await emulator.startProgram(data)
-            rememberProgram(url)
-            if !program.isBasic {
-                programNotice = String(
-                    format: "%@ is loaded at $%04X (%d). It is not a BASIC program, so start it "
-                        + "with SYS and its entry address.",
-                    name, program.address, program.address)
+            switch url.pathExtension.lowercased() {
+            case "prg":
+                // No PRG is larger than 64 KiB and its address. One byte more is enough for the
+                // core to refuse it, so no more is read.
+                let data = try Self.read(url, upTo: 0x10003)
+                if try await run(data, name: name) {
+                    rememberProgram(url)
+                }
+            case "d64":
+                disk = try Disk(Self.read(url, upTo: Disk.largestImage + 1))
+                diskURL = url
+                diskMounts += 1
+                rememberProgram(url)
+            default:
+                programNotice =
+                    "\(name) was not opened: only PRG and D64 files are supported so far."
             }
         } catch {
-            programNotice = "\(name) could not be opened: \(error.localizedDescription)"
-            Log.app.error("\(error.localizedDescription, privacy: .public)")
+            report(error, opening: name)
         }
+    }
+
+    /// Restarts the machine and loads the file from the mounted disk, as if it were a PRG.
+    func runDiskFile(_ file: DiskFile) async {
+        guard let disk, file.kind == .prg else {
+            programNotice = "\(file.name) is not a program."
+            return
+        }
+        do {
+            _ = try await run(disk.read(file), name: file.name)
+        } catch {
+            report(error, opening: file.name)
+        }
+    }
+
+    func ejectDisk() {
+        disk = nil
+        diskURL = nil
+    }
+
+    /// Restarts the machine and loads a PRG image. A BASIC program is run; for anything else the
+    /// user is told where it went. False if the machine could not be started.
+    private func run(_ data: Data, name: String) async throws -> Bool {
+        let program = try Program.inspect(data)
+        await powerCycle()
+        // Missing firmware and the like are already on screen.
+        guard actionError == nil else { return false }
+        try await emulator.startProgram(data)
+        if !program.isBasic {
+            programNotice = String(
+                format: "%@ is loaded at $%04X (%d). It is not a BASIC program, so start it "
+                    + "with SYS and its entry address.",
+                name, program.address, program.address)
+        }
+        return true
+    }
+
+    private func report(_ error: Error, opening name: String) {
+        programNotice = "\(name) could not be opened: \(error.localizedDescription)"
+        Log.app.error("\(error.localizedDescription, privacy: .public)")
     }
 
     func clearRecentPrograms() {
         saveRecent([])
     }
 
-    /// No PRG is larger than 64 KiB and its address, so no more than one byte past that is read:
-    /// enough for the core to refuse it.
-    private static func readProgram(_ url: URL) throws -> Data {
+    private static func read(_ url: URL, upTo limit: Int) throws -> Data {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        return try file.read(upToCount: 0x10003) ?? Data()
+        return try file.read(upToCount: limit) ?? Data()
     }
 
     private func rememberProgram(_ url: URL) {

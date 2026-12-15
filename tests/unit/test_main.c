@@ -14,6 +14,7 @@ int main(void) {
     run_cia_tests();
     run_sid_tests();
     run_video_tests();
+    run_d64_tests();
     run_cpu_opcode_tests();
     run_cpu_behavior_tests();
     run_cpu_undocumented_tests();

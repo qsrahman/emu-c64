@@ -16,18 +16,22 @@ struct EmuC64App: App {
         }
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Open Program…") { model.showingOpenProgram = true }
+                Button("Open…") { model.showingOpenProgram = true }
                     .keyboardShortcut("o")
                 Menu("Open Recent") {
                     ForEach(model.recentPrograms, id: \.self) { url in
                         Button(url.lastPathComponent) {
-                            Task { await model.openProgram(url) }
+                            Task { await model.openFile(url) }
                         }
                     }
                     Divider()
                     Button("Clear Menu") { model.clearRecentPrograms() }
                 }
                 .disabled(model.recentPrograms.isEmpty)
+                Divider()
+                ShowDiskButton()
+                Button("Eject Disk") { model.ejectDisk() }
+                    .disabled(model.disk == nil)
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save Screenshot") { model.saveScreenshot() }
@@ -45,6 +49,11 @@ struct EmuC64App: App {
             }
         }
 
+        Window("Disk", id: "disk") {
+            DiskView(model: model)
+        }
+        .defaultSize(width: 360, height: 440)
+
         Window("Keyboard", id: "keyboard") {
             VirtualKeyboardView(input: model.input)
         }
@@ -53,5 +62,14 @@ struct EmuC64App: App {
         Settings {
             SettingsView(model: model)
         }
+    }
+}
+
+/// A view of its own, because `openWindow` comes from the environment.
+private struct ShowDiskButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Show Disk") { openWindow(id: "disk") }
     }
 }

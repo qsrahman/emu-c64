@@ -278,6 +278,58 @@ C64Result c64_prg_inspect(const void* bytes, size_t length, C64Program* out, C64
 C64Result c64_machine_load_prg(C64Machine* machine, const void* bytes, size_t length,
                                C64Program* out, C64Error* error);
 
+/* ---- disk images ----
+ *
+ * A D64 is a 35-track 1541 disk, sector by sector, optionally followed by one error code per
+ * sector. This reads the directory and files directly from the image. It is not a disk drive: the
+ * machine cannot see the disk, and software that loads for itself does not work. */
+
+typedef struct C64Disk C64Disk;
+
+#define C64_DISK_NAME_SIZE 16u
+#define C64_DISK_ID_SIZE 5u
+
+typedef enum C64FileType {
+    C64_FILE_DEL,
+    C64_FILE_SEQ,
+    C64_FILE_PRG,
+    C64_FILE_USR,
+    C64_FILE_REL,
+    C64_FILE_UNKNOWN
+} C64FileType;
+
+typedef struct C64DiskInfo {
+    uint8_t name[C64_DISK_NAME_SIZE]; /* PETSCII, padded with $A0 */
+    uint8_t id[C64_DISK_ID_SIZE];     /* the ID, a pad and the DOS type, as a listing shows them */
+    unsigned blocks_free;             /* as the block map records it */
+    unsigned file_count;
+    bool directory_broken; /* the directory's chain is invalid: the listing may be incomplete */
+    bool has_error_table;
+} C64DiskInfo;
+
+typedef struct C64DiskEntry {
+    uint8_t name[C64_DISK_NAME_SIZE]; /* PETSCII, padded with $A0 */
+    C64FileType type;
+    bool closed;     /* false for a file never closed, listed with '*' */
+    bool locked;     /* listed with '<' */
+    unsigned blocks; /* as the directory records it, which need not be the chain's length */
+} C64DiskEntry;
+
+/* Copies a D64 image; bytes is not retained. On success *out owns the copy and must be passed to
+ * c64_disk_close; on failure *out is NULL. 174848 bytes, or 175531 with the error table. The image
+ * is never changed. */
+C64Result c64_disk_open(const void* bytes, size_t length, C64Disk** out, C64Error* error);
+void c64_disk_close(C64Disk* disk); /* NULL is allowed. */
+void c64_disk_get_info(const C64Disk* disk, C64DiskInfo* out);
+/* Files in directory order, deleted ones left out. False if index is past the last. */
+bool c64_disk_get_entry(const C64Disk* disk, unsigned index, C64DiskEntry* out);
+/* Follows a file's sector chain and copies its data: for a PRG, the load address and program.
+ * *length receives the file's size. With buffer NULL nothing is copied, to ask for the size.
+ * Fails on a chain that leaves the disk or loops, on a sector the error table marks bad, and if
+ * capacity is too small; buffer may then hold part of the file. */
+C64Result c64_disk_read_file(const C64Disk* disk, unsigned index, void* buffer, size_t capacity,
+                             size_t* length, C64Error* error);
+
 /* Publishes each completed frame to frames, which is borrowed and must outlive the machine or be
  * replaced first. NULL stops publishing. */
 void c64_machine_set_frame_exchange(C64Machine* machine, C64FrameExchange* frames);

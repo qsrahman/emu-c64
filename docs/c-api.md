@@ -45,6 +45,21 @@ A soft reset keeps held keys and switches; power on releases them.
 
 The image is borrowed for the call only.
 
+## Disk images
+
+A `C64Disk` is independent of any machine and owns a copy of the image. It never changes, so one
+thread at a time may use it without other care.
+
+| Function | |
+|---|---|
+| `c64_disk_open` | copies a 35-track D64; NULL on failure |
+| `c64_disk_close` | frees it; NULL is allowed |
+| `c64_disk_get_info` | name, ID, free blocks, number of files, damage |
+| `c64_disk_get_entry` | one directory entry, deleted ones skipped |
+| `c64_disk_read_file` | follows a file's chain into a caller buffer, or with NULL gives its size |
+
+See [media formats](media-formats.md) for what is checked.
+
 ## Sound
 
 | Function | Notes |

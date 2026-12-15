@@ -88,8 +88,9 @@ powered.
 **A frame.** The machine publishes to the frame exchange. `DisplayRenderer.draw` takes the newest
 frame, copies it into a texture, releases it and draws. The same code serves screenshots.
 
-**Opening a PRG.** `AppModel.openProgram` reads and validates the file, power cycles, then sends
-`.startProgram`. The worker runs the machine to BASIC's prompt, loads and types `RUN`.
+**Opening a file.** `AppModel.openFile` reads and validates it. For a PRG it power cycles, then
+sends `.startProgram`: the worker runs the machine to BASIC's prompt, loads and types `RUN`. A D64
+becomes a `Disk` (in `Bridge/`) shown by `DiskView`; picking a file there takes the same path.
 
 ## Making a change
 

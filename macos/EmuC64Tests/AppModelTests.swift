@@ -149,16 +149,16 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         let code = try writeProgram("code.PRG", [0x00, 0xC0, 0x60])
 
         // Opening powers the machine on.
-        await model.openProgram(basic)
+        await model.openFile(basic)
         XCTAssertNil(model.programNotice)
         XCTAssertNil(model.actionError)
         try await waitFor(model) { $0.powered }
 
-        await model.openProgram(code)
+        await model.openFile(code)
         XCTAssertTrue(model.programNotice?.contains("$C000 (49152)") == true)
         XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["code.PRG", "basic.prg"])
 
-        await model.openProgram(basic)
+        await model.openFile(basic)
         XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["basic.prg", "code.PRG"])
         model.emulator.shutdown()
 
@@ -167,6 +167,42 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         reopened.clearRecentPrograms()
         XCTAssertEqual(reopened.recentPrograms, [])
         reopened.emulator.shutdown()
+    }
+
+    func testOpeningADiskListsItAndRunsAProgramFromIt() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        let url = temporary.appending(path: "games.D64")
+        try SyntheticDisk.image().write(to: url)
+
+        await model.openFile(url)
+        XCTAssertNil(model.programNotice)
+        XCTAssertEqual(model.diskMounts, 1)
+        XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["games.D64"])
+        let disk = try XCTUnwrap(model.disk)
+        XCTAssertEqual(disk.name, "TEST")
+        XCTAssertEqual(disk.id, "AB 2A")
+        XCTAssertEqual(disk.blocksFree, 34)
+        XCTAssertFalse(disk.isDamaged)
+        XCTAssertEqual(disk.files.map(\.name), ["HELLO", "NOTES"])
+        XCTAssertEqual(disk.files.map(\.typeText), ["PRG", "SEQ"])
+        XCTAssertEqual(try disk.read(disk.files[0]), Data([0x01, 0x08, 0x00, 0x00]))
+
+        await model.runDiskFile(disk.files[0])
+        XCTAssertNil(model.programNotice)
+        await model.runDiskFile(disk.files[1])
+        XCTAssertTrue(model.programNotice?.contains("not a program") == true)
+
+        // A bad image leaves the mounted disk alone.
+        let bad = temporary.appending(path: "bad.d64")
+        try Data(count: 100).write(to: bad)
+        await model.openFile(bad)
+        XCTAssertTrue(model.programNotice?.contains("bad.d64") == true)
+        XCTAssertEqual(model.diskURL, url)
+
+        model.ejectDisk()
+        XCTAssertNil(model.disk)
+        model.emulator.shutdown()
     }
 
     func testBadProgramsAreRefusedWithoutDisturbingTheMachine() async throws {
@@ -178,7 +214,7 @@ final class AppModelTests: TemporaryDirectoryTestCase {
 
         for url in [short, huge, other, temporary.appending(path: "missing.prg")] {
             model.programNotice = nil
-            await model.openProgram(url)
+            await model.openFile(url)
             XCTAssertTrue(
                 model.programNotice?.contains(url.lastPathComponent) == true,
                 url.lastPathComponent)

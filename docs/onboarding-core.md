@@ -52,7 +52,7 @@ All paths are under `Packages/C64Core/Sources/C64Core/`.
 | `audio/` | SID and the sample ring | `sid.h` |
 | `hardware/` | PLA address decoding | `pla.h` |
 | `memory/` | 64 KiB of RAM | `memory.h` |
-| `media/` | Media parsers (PRG so far) | `prg.h` |
+| `media/` | Media parsers (PRG and D64) | `d64.c` |
 | `core/` | Bus interface, errors, version | `bus.h` |
 
 Each header opens with a comment saying what its module models and what it leaves out. Read those

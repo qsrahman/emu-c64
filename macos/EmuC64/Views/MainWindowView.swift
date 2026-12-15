@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct MainWindowView: View {
     @Bindable var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let status = model.emulator.status
@@ -27,19 +28,20 @@ struct MainWindowView: View {
             .navigationSubtitle(summary(of: status))
             .dropDestination(for: URL.self) { urls, _ in
                 guard let url = urls.first else { return false }
-                Task { await model.openProgram(url) }
+                Task { await model.openFile(url) }
                 return true
             }
-            // Any file can be chosen: few Macs know the .prg type, and the check is ours anyway.
+            .onChange(of: model.diskMounts) { openWindow(id: "disk") }
+            // Any file can be chosen: few Macs know these types, and the check is ours anyway.
             .fileImporter(
                 isPresented: $model.showingOpenProgram, allowedContentTypes: [.data]
             ) { result in
                 if case .success(let url) = result {
-                    Task { await model.openProgram(url) }
+                    Task { await model.openFile(url) }
                 }
             }
             .alert(
-                "Open Program",
+                "Open",
                 isPresented: Binding(
                     get: { model.programNotice != nil },
                     set: { if !$0 { model.programNotice = nil } }),

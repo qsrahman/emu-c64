@@ -27,4 +27,27 @@ enum PETSCII {
         }
         return bytes
     }
+
+    /// PETSCII as the machine shows it in its power-on character set. Graphics characters, which
+    /// the Mac has no equivalent for, become "·".
+    static func text(_ bytes: some Sequence<UInt8>) -> String {
+        String(
+            bytes.map { byte -> Character in
+                switch byte {
+                case 0x5C: "£"
+                case 0x5E: "↑"
+                case 0x5F: "←"
+                case 0x20...0x5D: Character(UnicodeScalar(byte))
+                // The shifted letters.
+                case 0xC1...0xDA: Character(UnicodeScalar(byte - 0x80))
+                case 0xA0: " "
+                default: "·"
+                }
+            })
+    }
+
+    /// A file or disk name, which ends at the first shifted space.
+    static func name(_ bytes: some Sequence<UInt8>) -> String {
+        text(bytes.prefix { $0 != 0xA0 })
+    }
 }

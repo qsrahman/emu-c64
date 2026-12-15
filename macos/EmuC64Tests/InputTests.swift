@@ -5,6 +5,11 @@ import XCTest
 final class KeyboardMapperTests: XCTestCase {
     private var mapper = KeyboardMapper()
 
+    func testPETSCIINamesAreReadable() {
+        XCTAssertEqual(PETSCII.name([0x48, 0xC9, 0x20, 0x31, 0x5F, 0x12, 0xA0, 0x58]), "HI 1←·")
+        XCTAssertEqual(PETSCII.text([0x41, 0x42, 0xA0, 0x32, 0x41]), "AB 2A")
+    }
+
     func testSymbolicTypesTheCharacterNotThePosition() {
         // Shift+' on a US Mac types ", which a C64 types with Shift+2.
         mapper.modifiers.leftShift = true
