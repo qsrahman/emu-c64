@@ -109,7 +109,7 @@ final class ConfigurationTests: TemporaryDirectoryTestCase {
         }
         let unknown = try load(#"{"schema_version": 1, "video": {"crt_effect": "curvature"}}"#)
         XCTAssertEqual(DisplaySettings(unknown.configuration.video).effect, .off)
-        XCTAssertEqual(CRTEffect.allCases.map(\.shaderValue), [0, 1, 2])
+        XCTAssertEqual(CRTEffect.allCases.map(\.shaderValue), [0, 1, 2, 3])
     }
 
     func testEffectStrengthIsKeptWithinItsRange() throws {

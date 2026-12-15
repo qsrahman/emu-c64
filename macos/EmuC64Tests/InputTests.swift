@@ -74,15 +74,40 @@ final class JoystickTests: XCTestCase {
         var pad = PadState()
         pad.stickX = -0.3
         pad.stickY = 0.9
-        XCTAssertEqual(pad.switches(deadZone: 0.35, jumpButton: false), .up)
-        XCTAssertEqual(pad.switches(deadZone: 0.2, jumpButton: false), [.up, .left])
+        XCTAssertEqual(pad.switches(deadZone: 0.35, map: .standard), .up)
+        XCTAssertEqual(pad.switches(deadZone: 0.2, map: .standard), [.up, .left])
     }
 
-    func testSecondButtonFiresOrJumps() {
-        var pad = PadState()
-        pad.secondary = true
-        XCTAssertEqual(pad.switches(deadZone: 0.5, jumpButton: false), .fire)
-        XCTAssertEqual(pad.switches(deadZone: 0.5, jumpButton: true), .up)
+    func testButtonsDoWhatTheyAreMappedTo() {
+        let pad = PadState(buttons: [.b, .y])
+        XCTAssertEqual(pad.switches(deadZone: 0.5, map: .standard), .fire, "Y does nothing by default")
+        var map = ButtonMap.standard
+        map[.b] = .up
+        map[.y] = .left
+        XCTAssertEqual(pad.switches(deadZone: 0.5, map: map), [.up, .left])
+        XCTAssertEqual(pad.switches(deadZone: 0.5, map: [:]), [], "a button not listed does nothing")
+    }
+
+    func testTheButtonMapIsKeptAndUnknownEntriesAreDropped() throws {
+        var settings = InputSettings()
+        settings.buttonMap[.y] = .down
+        settings.buttonMap[.a] = nil
+        XCTAssertEqual(InputSettings(settings.configuration), settings)
+        var configuration = settings.configuration
+        configuration.buttonMap?["paddle"] = "fire"
+        configuration.buttonMap?["x"] = "teleport"
+        let loaded = InputSettings(configuration)
+        XCTAssertEqual(loaded.buttonMap[.y], .down)
+        XCTAssertNil(loaded.buttonMap[.x], "an action that is not known means nothing")
+    }
+
+    func testAnOldJumpButtonSettingBecomesBPushingUp() {
+        var configuration = InputSettings().configuration
+        configuration.buttonMap = nil
+        configuration.jumpButton = true
+        XCTAssertEqual(InputSettings(configuration).buttonMap[.b], .up)
+        configuration.jumpButton = nil
+        XCTAssertEqual(InputSettings(configuration).buttonMap, .standard)
     }
 }
 
@@ -111,11 +136,24 @@ final class InputControllerTests: XCTestCase {
         XCTAssertEqual(controller.state.port2, .fire)
     }
 
+    func testTheKeyboardJoystickCanUseWASD() {
+        var settings = InputSettings()
+        settings.port2 = .keyboard
+        settings.keyboardJoystick = .wasd
+        controller.apply(settings)
+        XCTAssertTrue(controller.keyDown(13, characters: "w"))
+        XCTAssertEqual(controller.state.port2, .up)
+        // The arrows are the C64's cursor keys again.
+        XCTAssertTrue(controller.keyDown(125, characters: ""))
+        XCTAssertTrue(controller.state.keys.contains(.cursorDown))
+        XCTAssertEqual(controller.state.port2, .up)
+    }
+
     func testControllersFillPortsAndReleaseWhenRemoved() {
         var settings = InputSettings()
         settings.port1 = .controller
         controller.apply(settings)
-        controller.setPad(ObjectIdentifier(first), PadState(fire: true))
+        controller.setPad(ObjectIdentifier(first), PadState(buttons: [.a]))
         XCTAssertEqual(controller.state.port2, .fire)  // the first serves port 2
         XCTAssertEqual(controller.state.port1, [])
         controller.setPad(ObjectIdentifier(second), PadState(dpad: .left))

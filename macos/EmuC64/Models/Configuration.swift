@@ -58,6 +58,8 @@ struct Configuration: Codable, Equatable {
         var autofire: Bool?
         var autofireRate: Int?
         var paddlesReversed: Bool?
+        var buttonMap: [String: String]?
+        var keyboardJoystick: String?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case keyboardProfile = "keyboard_profile"
@@ -68,6 +70,8 @@ struct Configuration: Codable, Equatable {
             case autofire
             case autofireRate = "autofire_rate"
             case paddlesReversed = "paddles_reversed"
+            case buttonMap = "button_map"
+            case keyboardJoystick = "keyboard_joystick"
         }
     }
 

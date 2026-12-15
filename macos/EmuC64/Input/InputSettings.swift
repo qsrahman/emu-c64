@@ -32,8 +32,9 @@ struct InputSettings: Equatable, Sendable {
     var port2 = PortDevice.controller
     /// How far a stick must move to count.
     var deadZone = 0.35
-    /// Button B also pushes up, which many games use to jump.
-    var jumpButton = false
+    /// What each controller button does; one left out (or `.none`, which is not kept) does nothing.
+    var buttonMap = ButtonMap.standard
+    var keyboardJoystick = KeyboardJoystickLayout.arrows
     /// Holding fire shoots again and again.
     var autofire = false
     /// Shots a second while it does. At most 25, so that each press lasts a PAL frame.
@@ -50,7 +51,21 @@ struct InputSettings: Equatable, Sendable {
         port1 = configuration?.port1.flatMap(PortDevice.init) ?? .none
         port2 = configuration?.port2.flatMap(PortDevice.init) ?? .controller
         deadZone = min(max(configuration?.deadZone ?? 0.35, 0.05), 0.95)
-        jumpButton = configuration?.jumpButton ?? false
+        keyboardJoystick =
+            configuration?.keyboardJoystick.flatMap(KeyboardJoystickLayout.init) ?? .arrows
+        if let saved = configuration?.buttonMap {
+            // Unknown buttons and actions are dropped; a button not listed does nothing.
+            buttonMap = saved.reduce(into: [:]) { map, pair in
+                if let button = PadButton(rawValue: pair.key),
+                    let action = PadAction(rawValue: pair.value), action != .none
+                {
+                    map[button] = action
+                }
+            }
+        } else if configuration?.jumpButton == true {
+            // Before the buttons could be set, B could push up.
+            buttonMap[.b] = .up
+        }
         autofire = configuration?.autofire ?? false
         paddlesReversed = configuration?.paddlesReversed ?? false
         autofireRate = min(
@@ -61,8 +76,13 @@ struct InputSettings: Equatable, Sendable {
     var configuration: Configuration.Input {
         Configuration.Input(
             keyboardProfile: profile.rawValue, port1: port1.rawValue, port2: port2.rawValue,
-            deadZone: deadZone, jumpButton: jumpButton, autofire: autofire,
-            autofireRate: autofireRate, paddlesReversed: paddlesReversed)
+            deadZone: deadZone, autofire: autofire, autofireRate: autofireRate,
+            paddlesReversed: paddlesReversed,
+            buttonMap: Dictionary(
+                uniqueKeysWithValues: PadButton.allCases.map {
+                    ($0.rawValue, (buttonMap[$0] ?? .none).rawValue)
+                }),
+            keyboardJoystick: keyboardJoystick.rawValue)
     }
 
     mutating func swapPorts() {

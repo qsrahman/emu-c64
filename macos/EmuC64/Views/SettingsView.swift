@@ -173,7 +173,14 @@ private struct InputSettingsView: View {
             Slider(value: binding(\.deadZone), in: 0.05...0.95) {
                 Text("Stick dead zone")
             }
-            Toggle("Button B pushes up (jump)", isOn: binding(\.jumpButton))
+            Picker("Keyboard joystick keys", selection: binding(\.keyboardJoystick)) {
+                ForEach(KeyboardJoystickLayout.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            ForEach(PadButton.allCases, id: \.self) { button in
+                Picker(button.title, selection: buttonBinding(button)) {
+                    ForEach(PadAction.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+            }
             Toggle("Autofire while fire is held", isOn: binding(\.autofire))
             Stepper(value: binding(\.autofireRate), in: InputSettings.autofireRates) {
                 Text("Autofire: \(model.inputSettings.autofireRate) shots a second")
@@ -181,6 +188,16 @@ private struct InputSettingsView: View {
             .disabled(!model.inputSettings.autofire)
         }
         .formStyle(.grouped)
+    }
+
+    private func buttonBinding(_ button: PadButton) -> Binding<PadAction> {
+        Binding(
+            get: { model.inputSettings.buttonMap[button] ?? .none },
+            set: { action in
+                var settings = model.inputSettings
+                settings.buttonMap[button] = action == .none ? nil : action
+                model.setInputSettings(settings)
+            })
     }
 
     private func binding<Value>(_ path: WritableKeyPath<InputSettings, Value>) -> Binding<Value> {

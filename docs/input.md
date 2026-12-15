@@ -36,13 +36,15 @@ keyboard buffer, so it works with BASIC and programs that read the keyboard thro
 
 ## Joysticks
 
-Each control port takes nothing, the keyboard (arrows and Space) or a game controller, set in
+Each control port takes nothing, the keyboard (arrows and Space, or W, A, S, D and Space) or a game controller, set in
 **Settings > Input**; ⇧⌘J swaps the ports. While the keyboard is a joystick, those five keys do not
 type. By default port 2 is a game controller, which most games use. With both ports set to game
 controllers, the first controller connected is port 2.
 
-On a controller, the d-pad and left stick steer; A, X and the right trigger fire; B fires too, or
-pushes up if "Button B pushes up" is on. The stick's dead zone is adjustable.
+On a controller, the d-pad and left stick steer, and each button does what Settings > Input says:
+none, fire, up, down, left or right. By default A, B, X and the right trigger fire and the others do
+nothing. Set B to Up for games that jump with it. The stick's dead zone is adjustable. With the keyboard
+joystick on W, A, S, D, the arrow keys type as cursor keys again.
 
 With **Autofire while fire is held** on, holding fire presses and releases it 1 to 25 times a second,
 on either port and whether it comes from the keyboard or a controller. The shots are timed in
@@ -79,18 +81,23 @@ The `input` object of `config.json`:
   "joystick_port_1": "none",
   "joystick_port_2": "game-controller",
   "dead_zone": 0.35,
-  "jump_button": false,
+  "keyboard_joystick": "arrows",
+  "button_map": { "a": "fire", "b": "fire", "x": "fire", "y": "none" },
   "autofire": false,
   "autofire_rate": 10,
   "paddles_reversed": false
 }
 ```
 
-Port values are `none`, `keyboard`, `game-controller`, `mouse` and `paddles`.
+`keyboard_joystick` is `arrows` or `wasd`. `button_map` names `a`, `b`, `x`, `y`, `left-shoulder`,
+`right-shoulder`, `left-trigger` and `right-trigger`, each with `none`, `fire`, `up`, `down`, `left` or
+`right`; a button left out does nothing. A file from before the map, with `"jump_button": true`, reads as B
+pushing up. Port values are `none`, `keyboard`, `game-controller`, `mouse` and `paddles`.
 
 As on a real C64, a joystick shares lines with the keyboard matrix: pressing fire or a direction
 while keys are held can type something else. Port 1 also types on its own.
 
 ## Not supported
 
-Light pens, configurable key-by-key mappings and remapping controller buttons.
+Light pens and a full key-by-key editor for the C64 keyboard (only the keyboard joystick's keys and the
+controller's buttons can be changed).

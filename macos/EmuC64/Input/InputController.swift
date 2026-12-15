@@ -113,7 +113,7 @@ final class InputController {
     // MARK: Keyboard
 
     func keyDown(_ keyCode: UInt16, characters: String) -> Bool {
-        if usesKeyboardJoystick, let direction = JoystickSwitches.keys[keyCode] {
+        if usesKeyboardJoystick, let direction = settings.keyboardJoystick.keys[keyCode] {
             joystickKeys[keyCode] = direction
         } else if !mapper.keyDown(keyCode, characters: characters) {
             return false
@@ -207,7 +207,7 @@ final class InputController {
         let keyboard = joystickKeys.values.reduce(into: JoystickSwitches()) { $0.formUnion($1) }
         // The first controller serves port 2, which most games use; a second serves port 1.
         var spare = pads.map {
-            $0.state.switches(deadZone: settings.deadZone, jumpButton: settings.jumpButton)
+            $0.state.switches(deadZone: settings.deadZone, map: settings.buttonMap)
         }[...]
         func switches(for device: PortDevice) -> JoystickSwitches {
             switch device {
@@ -258,9 +258,14 @@ extension PadState {
         if gamepad.dpad.right.isPressed { dpad.insert(.right) }
         stickX = Double(gamepad.leftThumbstick.xAxis.value)
         stickY = Double(gamepad.leftThumbstick.yAxis.value)
-        fire =
-            gamepad.buttonA.isPressed || gamepad.buttonX.isPressed
-            || gamepad.rightTrigger.isPressed
-        secondary = gamepad.buttonB.isPressed
+        let pressed: [(PadButton, GCControllerButtonInput?)] = [
+            (.a, gamepad.buttonA), (.b, gamepad.buttonB), (.x, gamepad.buttonX),
+            (.y, gamepad.buttonY), (.leftShoulder, gamepad.leftShoulder),
+            (.rightShoulder, gamepad.rightShoulder), (.leftTrigger, gamepad.leftTrigger),
+            (.rightTrigger, gamepad.rightTrigger),
+        ]
+        for (button, input) in pressed where input?.isPressed == true {
+            buttons.insert(button)
+        }
     }
 }

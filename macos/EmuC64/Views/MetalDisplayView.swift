@@ -9,6 +9,8 @@ struct MetalDisplayView: NSViewRepresentable {
     /// Not read here: the renderer has its own copy. A change makes SwiftUI update the view.
     let settings: DisplaySettings
     let animating: Bool
+    /// What VoiceOver reads as the display's value.
+    let summary: String
 
     func makeNSView(context: Context) -> EmulatorView {
         let view = EmulatorView(frame: .zero, device: renderer.device)
@@ -20,6 +22,7 @@ struct MetalDisplayView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: EmulatorView, context: Context) {
+        view.statusSummary = summary
         view.isPaused = !animating
         view.enableSetNeedsDisplay = !animating
         view.needsDisplay = true

@@ -24,13 +24,14 @@ enum BorderChoice: String, CaseIterable, Sendable {
 
 /// A screen effect drawn over the picture. The raw value is what the configuration file holds.
 enum CRTEffect: String, CaseIterable, Sendable {
-    case off, scanlines, crt
+    case off, scanlines, crt, curved
 
     var title: String {
         switch self {
         case .off: "Off"
         case .scanlines: "Scanlines"
         case .crt: "CRT (scanlines, phosphor mask, vignette)"
+        case .curved: "Curved CRT (adds a rounded screen and glow)"
         }
     }
 
@@ -40,6 +41,7 @@ enum CRTEffect: String, CaseIterable, Sendable {
         case .off: 0
         case .scanlines: 1
         case .crt: 2
+        case .curved: 3
         }
     }
 }
