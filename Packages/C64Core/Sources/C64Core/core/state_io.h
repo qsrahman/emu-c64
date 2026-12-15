@@ -47,8 +47,8 @@ uint16_t c64_state_get_u16_max(C64StateReader* reader, uint16_t max);
 uint32_t c64_state_get_u32_max(C64StateReader* reader, uint32_t max);
 /* Only 0 and 1 are valid. */
 bool c64_state_get_bool(C64StateReader* reader);
-/* NaN and infinity are not valid. */
-float c64_state_get_f32(C64StateReader* reader);
+/* NaN, infinity and magnitudes above limit set the error flag and return 0. */
+float c64_state_get_f32(C64StateReader* reader, float limit);
 void c64_state_get_bytes(C64StateReader* reader, void* out, size_t length);
 /* True if nothing went wrong and every byte was read: sections have an exact size. */
 bool c64_state_reader_done(const C64StateReader* reader);

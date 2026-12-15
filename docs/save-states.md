@@ -46,7 +46,8 @@ leaves the machine exactly as it was. Results: `C64_RESULT_UNSUPPORTED_FORMAT` (
 newer format), `C64_RESULT_CORRUPT_DATA` (damaged, truncated, impossible), `C64_RESULT_INCOMPATIBLE`
 (another video standard, SID model or ROM), `C64_RESULT_MISSING_FIRMWARE`.
 
-SID filter state is stored as IEEE 754 floats and the sample position is exact; a state is exact
+The SID's filter levels are stored as IEEE 754 floats (finite, within a limit); its coefficients are
+not stored but recomputed from the registers on load, so no state can make the filter unstable. The sample position is exact; a state is exact
 between builds that compute the SID the same way. Format version 1 is not promised to load into a
 later core that changes the SID's arithmetic, which is what the section versions are for.
 

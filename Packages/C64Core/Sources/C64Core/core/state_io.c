@@ -134,12 +134,12 @@ bool c64_state_get_bool(C64StateReader* reader) {
     return c64_state_get_u8_max(reader, 1) != 0;
 }
 
-float c64_state_get_f32(C64StateReader* reader) {
+float c64_state_get_f32(C64StateReader* reader, float limit) {
     const uint32_t bits = c64_state_get_u32(reader);
     float value;
 
     memcpy(&value, &bits, sizeof value);
-    if (!isfinite(value)) {
+    if (!isfinite(value) || fabsf(value) > limit) {
         reader->error = true;
         return 0.0f;
     }

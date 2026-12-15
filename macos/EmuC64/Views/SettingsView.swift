@@ -76,7 +76,9 @@ private struct VideoSettingsView: View {
             }
             Toggle("Scale by whole numbers only", isOn: binding(\.integerScaling))
             Toggle("Smooth pixels", isOn: binding(\.smoothing))
-            Toggle("Scanlines", isOn: binding(\.scanlines))
+            Picker("Screen effect", selection: binding(\.effect)) {
+                ForEach(CRTEffect.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
         }
         .formStyle(.grouped)
     }

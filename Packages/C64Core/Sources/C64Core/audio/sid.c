@@ -268,7 +268,7 @@ bool c64_sid_tick(C64Sid* sid, int16_t* sample) {
     sid->blocker_output = sid->smooth2 - sid->blocker_input + 0.999f * sid->blocker_output;
     sid->blocker_input = sid->smooth2;
     float scaled = sid->blocker_output * 24000.0f;
-    if (scaled > 32767.0f) {
+    if (!(scaled <= 32767.0f)) { /* also catches NaN, which cannot be converted */
         scaled = 32767.0f;
     } else if (scaled < -32768.0f) {
         scaled = -32768.0f;
@@ -357,6 +357,10 @@ void c64_sid_write(C64Sid* sid, unsigned reg, C64Byte value) {
 
 /* ---- save states ---- */
 
+/* Far beyond any level the filter reaches with its coefficients, and small enough that a state
+ * with the largest allowed values still cannot overflow in the next samples. */
+#define FILTER_STATE_LIMIT 1000.0f
+
 void c64_sid_save_state(const C64Sid* sid, C64StateWriter* writer) {
     for (unsigned i = 0; i < 3; i++) {
         const C64SidVoice* voice = &sid->voices[i];
@@ -382,8 +386,6 @@ void c64_sid_save_state(const C64Sid* sid, C64StateWriter* writer) {
     c64_state_put_u8(writer, sid->bus);
     c64_state_put_f32(writer, sid->low);
     c64_state_put_f32(writer, sid->band);
-    c64_state_put_f32(writer, sid->cutoff_step);
-    c64_state_put_f32(writer, sid->damping);
     c64_state_put_u64(writer, sid->sample_phase);
     c64_state_put_f32(writer, sid->smooth1);
     c64_state_put_f32(writer, sid->smooth2);
@@ -417,17 +419,17 @@ bool c64_sid_load_state(C64Sid* sid, C64StateReader* reader) {
     sid->routing = c64_state_get_u8(reader);
     sid->mode = c64_state_get_u8(reader);
     sid->bus = c64_state_get_u8(reader);
-    sid->low = c64_state_get_f32(reader);
-    sid->band = c64_state_get_f32(reader);
-    sid->cutoff_step = c64_state_get_f32(reader);
-    sid->damping = c64_state_get_f32(reader);
+    sid->low = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
+    sid->band = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
     sid->sample_phase = c64_state_get_u64(reader);
-    sid->smooth1 = c64_state_get_f32(reader);
-    sid->smooth2 = c64_state_get_f32(reader);
-    sid->blocker_input = c64_state_get_f32(reader);
-    sid->blocker_output = c64_state_get_f32(reader);
+    sid->smooth1 = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
+    sid->smooth2 = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
+    sid->blocker_input = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
+    sid->blocker_output = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
     if (sid->sample_phase >= sid->clock_hz) {
         reader->error = true; /* a sample is due before it can build up this much */
     }
+    /* The filter's coefficients follow from the registers, so a state cannot make them unstable. */
+    update_filter(sid);
     return !reader->error;
 }

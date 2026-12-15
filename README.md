@@ -76,4 +76,4 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Vendored code keeps its own license ([third_party/README.md](third_party/README.md)).
+MIT, see [LICENSE](LICENSE). Vendored code keeps its own license ([third_party/README.md](third_party/README.md)). Notices: [docs/third-party-notices.md](docs/third-party-notices.md).

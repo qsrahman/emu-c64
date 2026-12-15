@@ -6,7 +6,7 @@ private struct DisplayUniforms {
     var origin: SIMD2<Float>
     var size: SIMD2<Float>
     var texture: SIMD2<Float>
-    var scanlines: Float
+    var effect: Float
     var padding: Float = 0
 }
 
@@ -132,7 +132,7 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
             origin: SIMD2(Float(crop.minX), Float(crop.minY)),
             size: SIMD2(Float(crop.width), Float(crop.height)),
             texture: SIMD2(Float(C64_FRAME_MAX_WIDTH), Float(C64_FRAME_MAX_HEIGHT)),
-            scanlines: settings.scanlines ? 1 : 0)
+            effect: settings.effect.shaderValue)
         encoder.setViewport(
             MTLViewport(
                 originX: target.minX, originY: target.minY, width: target.width,

@@ -63,6 +63,20 @@ cmake --build --preset macos-debug --target format-check analyze cppcheck
 ISO C, filesystem and environment calls, other languages, and one component including another. A
 module that combines components must be listed in `may_combine` in `tests/check_core_boundary.cmake`.
 
+## Fuzzing
+
+`test_mutated_states_are_refused_or_run_safely` damages sections of a save state, repairs the
+checksums so the damage reaches the chips' range checks, and loads the result. Whatever is accepted
+runs for 20,000 cycles and must save to a state that loads again. It runs 600 rounds in every test
+run; for a long hunt under the sanitizer:
+
+```bash
+C64_FUZZ_ITERATIONS=20000 build/macos-asan/tests/c64_core_tests
+```
+
+The D64, T64 and P00 parsers have randomized damage tests of their own (`test_random_damage`,
+`test_random_t64_damage`).
+
 ## Thread Sanitizer
 
 It checks the handoff of frames and samples between threads. Run the core tests with the preset:

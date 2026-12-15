@@ -100,4 +100,15 @@ final class ConfigurationTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(bad.diagnostic?.contains("SECAM"), true)
         XCTAssertEqual(MachineModel(bad.configuration.machine), MachineModel())
     }
+
+    func testScreenEffectsReadTheirNamesAndUnknownOnesMeanOff() throws {
+        for effect in CRTEffect.allCases {
+            let loaded = try load(
+                #"{"schema_version": 1, "video": {"crt_effect": "\#(effect.rawValue)"}}"#)
+            XCTAssertEqual(DisplaySettings(loaded.configuration.video).effect, effect)
+        }
+        let unknown = try load(#"{"schema_version": 1, "video": {"crt_effect": "curvature"}}"#)
+        XCTAssertEqual(DisplaySettings(unknown.configuration.video).effect, .off)
+        XCTAssertEqual(CRTEffect.allCases.map(\.shaderValue), [0, 1, 2])
+    }
 }

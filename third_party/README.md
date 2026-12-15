@@ -11,3 +11,6 @@ Vendored unmodified: Unity's `src/unity.c`, `src/unity.h`, `src/unity_internals.
 Test data downloaded on request, never committed: Klaus Dormann's 6502 functional and interrupt tests
 (GPL-3.0)
 and SingleStepTests/65x02 (MIT). See [docs/cpu-6510.md](../docs/cpu-6510.md).
+
+A fuller notice, with what the app does and does not contain, is in
+[docs/third-party-notices.md](../docs/third-party-notices.md).

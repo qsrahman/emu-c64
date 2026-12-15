@@ -141,6 +141,67 @@ static void drain_audio(const Rig* rig) {
     (void)c64_audio_read(rig->audio, samples, c64_audio_available(rig->audio));
 }
 
+/* ---- the byte reader and writer ---- */
+
+static void test_the_writer_counts_and_stops_at_its_end(void) {
+    uint8_t buffer[6];
+    C64StateWriter counting;
+    C64StateWriter bounded;
+
+    c64_state_writer_init(&counting, NULL, 0);
+    c64_state_put_u32(&counting, 1);
+    c64_state_put_u16(&counting, 2);
+    c64_state_put_u64(&counting, 3);
+    TEST_ASSERT_EQUAL_UINT(14, counting.size);
+    TEST_ASSERT_FALSE(counting.overflow);
+
+    c64_state_writer_init(&bounded, buffer, sizeof buffer);
+    c64_state_put_u32(&bounded, 0x04030201u);
+    TEST_ASSERT_EQUAL_HEX8(0x01, buffer[0]); /* little-endian */
+    TEST_ASSERT_EQUAL_HEX8(0x04, buffer[3]);
+    c64_state_put_u32(&bounded, 5);
+    TEST_ASSERT_TRUE(bounded.overflow);
+}
+
+static void test_the_reader_refuses_what_is_not_there_or_not_valid(void) {
+    static const uint8_t bytes[] = {
+        2, 0x00, 0x00, 0x80, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x20, 0x44
+    };
+    C64StateReader reader;
+    float value;
+
+    c64_state_reader_init(&reader, bytes, sizeof bytes);
+    (void)c64_state_get_bool(&reader); /* 2 is neither 0 nor 1 */
+    TEST_ASSERT_TRUE(reader.error);
+
+    c64_state_reader_init(&reader, bytes + 1, 4); /* 0x7F800000: infinity */
+    (void)c64_state_get_f32(&reader, 1e30f);
+    TEST_ASSERT_TRUE(reader.error);
+
+    c64_state_reader_init(&reader, bytes + 5, 4); /* zero */
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, c64_state_get_f32(&reader, 1.0f));
+    TEST_ASSERT_TRUE(c64_state_reader_done(&reader));
+
+    c64_state_reader_init(&reader, bytes + 7, 4); /* 0x44200000 = 640 */
+    value = c64_state_get_f32(&reader, 1000.0f);
+    TEST_ASSERT_EQUAL_FLOAT(640.0f, value);
+    c64_state_reader_init(&reader, bytes + 7, 4);
+    (void)c64_state_get_f32(&reader, 100.0f); /* above the limit */
+    TEST_ASSERT_TRUE(reader.error);
+
+    c64_state_reader_init(&reader, bytes, 3);
+    (void)c64_state_get_u32(&reader); /* only three bytes */
+    TEST_ASSERT_TRUE(reader.error);
+    c64_state_reader_init(&reader, bytes, 2);
+    (void)c64_state_get_u8(&reader);
+    TEST_ASSERT_FALSE(c64_state_reader_done(&reader)); /* a byte is left over */
+}
+
+static void test_the_checksum_is_the_standard_crc32(void) {
+    TEST_ASSERT_EQUAL_HEX32(0xCBF43926u, c64_crc32("123456789", 9));
+    TEST_ASSERT_EQUAL_HEX32(0u, c64_crc32("", 0));
+}
+
 /* ---- the same machine ---- */
 
 /* Saves at `at`, runs on, and compares with a different machine that loads the state and runs
@@ -518,6 +579,75 @@ static void test_impossible_contents_are_refused(void) {
     rig_destroy(&control);
 }
 
+/* Damage that keeps every checksum right, as a state from a buggy or hostile writer would: the
+ * range checks are all that stand between such a state and an out-of-bounds access. Whatever is
+ * accepted must run, and must save to a state that loads again. The sanitizer builds are what
+ * catch a bad access; C64_FUZZ_ITERATIONS raises the count for a long run. */
+static void test_mutated_states_are_refused_or_run_safely(void) {
+    static const char* const sections[] = {
+        "CPU ", "PORT", "CRAM", "VIC ", "CIA1", "CIA2", "SID "
+    };
+    static const uint8_t favorites[] = { 0x00, 0x01, 0x7F, 0x80, 0xFF };
+    const char* env = getenv("C64_FUZZ_ITERATIONS");
+    const unsigned iterations = env != NULL ? (unsigned)strtoul(env, NULL, 10) : 600;
+    uint32_t random = 0x2545F491u;
+    unsigned accepted = 0;
+    unsigned refused = 0;
+    Rig rig;
+    size_t length;
+    size_t again_length;
+    uint8_t* good;
+    uint8_t* bad;
+
+    rig_create(&rig, C64_VIDEO_PAL, C64_SID_6581, 0);
+    power_on(&rig);
+    run(&rig, 40000);
+    good = save(&rig, &length, NULL, 0);
+    bad = malloc(length);
+    TEST_ASSERT_NOT_NULL(bad);
+
+    for (unsigned i = 0; i < iterations; i++) {
+#define NEXT() (random ^= random << 13, random ^= random >> 17, random ^= random << 5, random)
+        const size_t at = find_section(good, length, sections[NEXT() % 7]);
+        const size_t payload = (size_t)good[at + 8] | ((size_t)good[at + 9] << 8);
+
+        memcpy(bad, good, length);
+        for (unsigned change = NEXT() % 4 + 1; change > 0; change--) {
+            const size_t where = at + 16 + NEXT() % payload;
+
+            bad[where] =
+                NEXT() % 2 == 0 ? favorites[NEXT() % sizeof favorites] : (uint8_t)(NEXT() >> 8);
+        }
+        fix_section_crc(bad, length, at);
+        if (c64_machine_load_state(rig.machine, bad, length, &error) == C64_RESULT_OK) {
+            uint8_t* again;
+
+            accepted++;
+            run(&rig, 20000);
+            again = save(&rig, &again_length, NULL, 0);
+            {
+                char message[160];
+                const C64Result reload =
+                    c64_machine_load_state(rig.machine, again, again_length, &error);
+
+                (void)snprintf(message, sizeof message,
+                               "round %u, section %.4s: a state the core wrote could not be "
+                               "loaded: %s",
+                               i, good + at, error.message);
+                TEST_ASSERT_EQUAL_INT_MESSAGE(C64_RESULT_OK, reload, message);
+            }
+            free(again);
+        } else {
+            refused++;
+        }
+    }
+    TEST_ASSERT_GREATER_THAN_UINT(0, accepted);
+    TEST_ASSERT_GREATER_THAN_UINT(0, refused);
+    free(good);
+    free(bad);
+    rig_destroy(&rig);
+}
+
 static void test_an_unknown_optional_section_is_skipped_and_a_required_one_refused(void) {
     Rig rig;
     size_t length;
@@ -575,6 +705,9 @@ static void test_an_unknown_optional_section_is_skipped_and_a_required_one_refus
 }
 
 void run_state_tests(void) {
+    RUN_TEST(test_the_writer_counts_and_stops_at_its_end);
+    RUN_TEST(test_the_reader_refuses_what_is_not_there_or_not_valid);
+    RUN_TEST(test_the_checksum_is_the_standard_crc32);
     RUN_TEST(test_a_loaded_state_continues_exactly);
     RUN_TEST(test_every_cycle_can_be_saved);
     RUN_TEST(test_a_state_is_the_same_each_time);
@@ -583,5 +716,6 @@ void run_state_tests(void) {
     RUN_TEST(test_another_machine_or_rom_is_refused);
     RUN_TEST(test_damage_is_found_and_changes_nothing);
     RUN_TEST(test_impossible_contents_are_refused);
+    RUN_TEST(test_mutated_states_are_refused_or_run_safely);
     RUN_TEST(test_an_unknown_optional_section_is_skipped_and_a_required_one_refused);
 }

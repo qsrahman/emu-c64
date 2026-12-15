@@ -104,7 +104,7 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         var settings = model.settings
         settings.palette = .colodore
         settings.border = .full
-        settings.scanlines = true
+        settings.effect = .crt
         model.setSettings(settings)
         model.setMachineModel(MachineModel(isNTSC: true, is8580: true))
         XCTAssertNil(model.actionError)
