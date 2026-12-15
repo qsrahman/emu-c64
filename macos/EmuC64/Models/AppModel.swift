@@ -48,6 +48,8 @@ final class AppModel {
     private(set) var mediaURL: URL?
     /// Counts mounts, so the main window knows when to bring up the Media window.
     private(set) var mediaMounts = 0
+    /// What the save slots hold, as of the last save, load or look.
+    private(set) var stateEntries: [StateSlot: StateEntry] = [:]
     /// Set when going to the background paused the machine, so that coming back resumes it.
     @ObservationIgnored private var pausedInBackground = false
 
@@ -100,6 +102,7 @@ final class AppModel {
         applyAudio()
         refreshFirmware()
         showingSetup = dataDirectory != nil && !missingFirmware.isEmpty
+        refreshStates()
     }
 
     var missingFirmware: [FirmwareReport] {
@@ -409,8 +412,8 @@ final class AppModel {
 
     // MARK: Machine
 
-    /// Loads the firmware afresh and starts the machine, or says which images are missing.
-    func powerOn() async {
+    /// Loads the firmware afresh and returns it, or says which images are missing and returns nil.
+    private func usableFirmware(for action: String) -> [FirmwareImage]? {
         let images = refreshFirmware()
         let problems = firmware.filter { $0.role.isRequired && !$0.isUsable }
         guard dataDirectory != nil, problems.isEmpty else {
@@ -422,9 +425,15 @@ final class AppModel {
             actionError =
                 list.isEmpty
                 ? "There is no data directory to load firmware from"
-                : "Cannot power on. " + list.joined(separator: "; ")
-            return
+                : "Cannot \(action). " + list.joined(separator: "; ")
+            return nil
         }
+        return images
+    }
+
+    /// Loads the firmware afresh and starts the machine, or says which images are missing.
+    func powerOn() async {
+        guard let images = usableFirmware(for: "power on") else { return }
         renderer?.isNTSC = machineModel.isNTSC
         renderer?.showsPicture = true
         // A new machine starts running.
@@ -458,6 +467,71 @@ final class AppModel {
         await perform { try await emulator.setWarp(!emulator.status.warp) }
     }
 
+    // MARK: Save states
+
+    private var stateStore: StateStore? {
+        dataDirectory.map { StateStore(directory: $0.appending(path: "states")) }
+    }
+
+    /// Looks at the slots' files again.
+    func refreshStates() {
+        guard let stateStore else { return }
+        stateEntries = Dictionary(
+            uniqueKeysWithValues: StateSlot.all.compactMap { slot in
+                stateStore.entry(for: slot).map { (slot, $0) }
+            })
+    }
+
+    /// Keeps the running machine in the slot, with a picture of what is on the screen.
+    func saveState(to slot: StateSlot = .quick) async {
+        guard let stateStore, emulator.mode.powered else { return }
+        var picture: Data?
+        if let renderer {
+            renderer.update()
+            picture = Screenshot.pngData(renderer.lastFrame, border: .normal)
+        }
+        await perform(doing: "save \(slot.title)") {
+            let state = try await emulator.saveState(thumbnail: picture)
+            try stateStore.write(state, to: slot)
+        }
+        refreshStates()
+    }
+
+    /// Replaces the machine with the one in the slot, which carries its own machine model. A state
+    /// that cannot be loaded leaves the running machine as it was.
+    func loadState(from slot: StateSlot = .quick) async {
+        guard let stateStore else { return }
+        guard stateStore.entry(for: slot) != nil else {
+            actionError = "\(slot.title) is empty"
+            return
+        }
+        guard let images = usableFirmware(for: "load \(slot.title)") else { return }
+        await perform(doing: "load \(slot.title)") {
+            let state = try stateStore.read(slot)
+            let info = try StateInfo.inspect(state)
+            try await emulator.loadState(state, model: info.model, images: images)
+            renderer?.isNTSC = info.model.isNTSC
+            renderer?.showsPicture = true
+            pausedInBackground = false
+        }
+        refreshStates()
+    }
+
+    func deleteState(in slot: StateSlot) {
+        do {
+            try stateStore?.delete(slot)
+            actionError = nil
+        } catch {
+            report(error)
+        }
+        refreshStates()
+    }
+
+    /// Goes back a few seconds.
+    func rewind() async {
+        await perform(doing: "rewind") { try await emulator.rewind() }
+    }
+
     func saveScreenshot() {
         guard let dataDirectory, let renderer else { return }
         do {
@@ -477,6 +551,17 @@ final class AppModel {
             actionError = nil
         } catch {
             report(error)
+        }
+    }
+
+    /// `perform` for something the user named: a failure says what was being done.
+    private func perform(doing what: String, _ action: () async throws -> Void) async {
+        do {
+            try await action()
+            actionError = nil
+        } catch {
+            actionError = "Could not \(what): \(error.localizedDescription)"
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
         }
     }
 

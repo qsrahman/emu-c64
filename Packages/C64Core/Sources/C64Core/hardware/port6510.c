@@ -81,3 +81,15 @@ M6502Bus c64_port_bus(C64Port* port) {
     const M6502Bus bus = { cpu_read, cpu_write, cpu_peek, port };
     return bus;
 }
+
+void c64_port_save_state(const C64Port* port, C64StateWriter* writer) {
+    c64_state_put_u8(writer, port->direction);
+    c64_state_put_u8(writer, port->data);
+    c64_state_put_u8(writer, port->inputs);
+}
+
+void c64_port_load_state(C64Port* port, C64StateReader* reader) {
+    port->direction = c64_state_get_u8(reader);
+    port->data = c64_state_get_u8(reader);
+    port->inputs = c64_state_get_u8(reader);
+}

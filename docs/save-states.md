@@ -1,0 +1,64 @@
+# Save states
+
+A save state holds everything the emulated machine is in the middle of, so it can be saved and
+loaded at any cycle: mid-instruction, mid-line, mid-frame. Loading a state and running on gives
+exactly the bytes, in RAM and in the chips, that the saved machine would have reached
+(`tests/unit/test_state.c` checks this at every cycle of a stretch and at many other points).
+
+## What is and is not in a state
+
+In: CPU (registers and the position inside the current instruction or interrupt sequence), the 6510
+port, RAM, color RAM, the VIC-II (counters, bad-line and sprite state, the pixels in flight), both
+CIAs, the SID (voices, envelopes, filter and output filters), the master cycle count, the video
+standard and SID model, and the SHA-256 fingerprints of the three ROMs.
+
+Not in: what the host owns or chooses. Keys and joystick switches, the palette, the audio sample
+rate and muted voices, the frame buffers and the audio ring. After a load the host clears its audio
+ring, and the first frame may be partly stale. Media and the 1541 are not machine state yet; they
+join the state with Phase 9.
+
+## Container
+
+All numbers are little-endian. The core writes every field one by one; no struct is copied.
+
+| Header (24 bytes)  |                                                                  |
+|--------------------|------------------------------------------------------------------|
+| 8                  | `EMUC64ST`                                                       |
+| u16, u16           | format version (1), reserved (0)                                 |
+| u32, u32           | section count, total length of the file                          |
+| u32                | CRC-32 of the first 20 bytes                                     |
+
+Each section follows: `u32` four-character id, `u16` section version, `u16` flags (bit 0 =
+required), `u32` payload length, `u32` CRC-32 of the payload, then the payload.
+
+Sections: `PROF` (model, cycles, fingerprints), `CPU `, `PORT`, `RAM `, `CRAM`, `VIC `, `CIA1`,
+`CIA2`, `SID `, and the optional `THMB`, a thumbnail the host supplies (a PNG; the core does not
+look inside it). An unknown optional section is skipped; an unknown required one, or a section
+version this build does not read, is refused.
+
+## Loading
+
+`c64_machine_load_state` is transactional: it checks the container, then that the machine model
+and the three ROM fingerprints match, then parses every section into copies of the live
+components and range-checks every field (a raster line past the last, a noise register wider than
+23 bits, a CPU step that does not exist). Only when all of it is good does it commit. Any failure
+leaves the machine exactly as it was. Results: `C64_RESULT_UNSUPPORTED_FORMAT` (not a state, or a
+newer format), `C64_RESULT_CORRUPT_DATA` (damaged, truncated, impossible), `C64_RESULT_INCOMPATIBLE`
+(another video standard, SID model or ROM), `C64_RESULT_MISSING_FIRMWARE`.
+
+SID filter state is stored as IEEE 754 floats and the sample position is exact; a state is exact
+between builds that compute the SID the same way. Format version 1 is not promised to load into a
+later core that changes the SID's arithmetic, which is what the section versions are for.
+
+## The app
+
+States live in `states/` of the data directory: `quick.c64state` and `slot-1` to `slot-8`. The
+Save States window (File menu) shows each slot with its thumbnail, date, model and time. Quick
+Save and Quick Load are ⌥⌘S and ⌥⌘L. A state carries its own machine model, so loading one into an
+app set to the other standard builds the right machine; the Machine menu's model setting is left
+alone. A load builds a new machine and swaps it in only after it succeeded, so a bad file leaves
+the running machine running.
+
+Rewind (⌥⌘Z) goes back two emulated seconds. The worker keeps one state a second for the last ten
+seconds in memory (about 70 KiB each), only while running at normal speed. Nothing is written to
+disk for it.

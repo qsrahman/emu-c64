@@ -16,7 +16,9 @@ typedef enum C64Result {
     C64_RESULT_IO_ERROR,
     C64_RESULT_UNSUPPORTED_FORMAT,
     C64_RESULT_MISSING_FIRMWARE,
-    C64_RESULT_INVALID_STATE /* e.g. running a machine that is off */
+    C64_RESULT_INVALID_STATE, /* e.g. running a machine that is off */
+    C64_RESULT_CORRUPT_DATA,  /* damaged, truncated or impossible contents */
+    C64_RESULT_INCOMPATIBLE   /* intact, but for another machine model or firmware */
 } C64Result;
 
 /* Caller-owned storage for the detail of a failure. */

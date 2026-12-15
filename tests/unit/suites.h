@@ -11,5 +11,6 @@ void run_video_tests(void);
 void run_d64_tests(void);
 void run_t64_tests(void);
 void run_port6510_tests(void);
+void run_state_tests(void);
 
 #endif

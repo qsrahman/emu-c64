@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "c64_types.h"
+#include "core/state_io.h"
 
 /* The 6581/8580 SID, run one CPU cycle at a time, written from the published descriptions of its
  * behavior. It is a digital approximation: see docs/timing.md for what is not modelled. */
@@ -68,5 +69,12 @@ bool c64_sid_tick(C64Sid* sid, int16_t* sample);
 /* reg is mirrored every 32 bytes. Reading has no side effects. */
 C64Byte c64_sid_read(const C64Sid* sid, unsigned reg);
 void c64_sid_write(C64Sid* sid, unsigned reg, C64Byte value);
+
+/* Save states. What the host chooses (sample rate, muted voices) and the model (6581 or 8580,
+ * clock) are not state. The load fills *sid, which must be a copy of the live chip, and returns
+ * false if the bytes are not a state this chip can be in. Floats are saved as their IEEE 754 bits;
+ * a state is exact only between builds that compute them the same way. */
+void c64_sid_save_state(const C64Sid* sid, C64StateWriter* writer);
+bool c64_sid_load_state(C64Sid* sid, C64StateReader* reader);
 
 #endif

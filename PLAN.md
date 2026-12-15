@@ -535,7 +535,7 @@ Implement portable state serialization and a useful native debugger without expo
 
 ### Work packages
 
-**8.1 C state serialization**
+**8.1 C state serialization** ✅ done
 
 - Define versioned container and section format.
 - Version each component's section separately.
@@ -544,7 +544,7 @@ Implement portable state serialization and a useful native debugger without expo
 - Validate all metadata and lengths before committing a load.
 - Implement transactional state restore and safe output-buffer ownership.
 
-**8.2 Swift save-state service**
+**8.2 Swift save-state service** ✅ done (no media or drive state yet; Phase 9)
 
 - Write/read state files under `states/`.
 - Add save slots, quick save/load, metadata, and thumbnails. Reserve the thumbnail in the state format from the first version.

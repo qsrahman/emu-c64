@@ -6,6 +6,7 @@ add_executable(c64_core_tests
     unit/test_main.c
     unit/test_foundation.c
     unit/test_port6510.c
+    unit/test_state.c
     unit/test_pla.c
     unit/test_machine.c
     unit/test_vicii.c
@@ -26,6 +27,7 @@ add_executable(m6502_tests
     m6502/test_main.c
     m6502/harness.c
     m6502/test_api.c
+    m6502/test_snapshot.c
     m6502/test_opcodes.c
     m6502/test_behavior.c
     m6502/test_undocumented.c

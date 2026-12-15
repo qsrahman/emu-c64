@@ -26,6 +26,11 @@ struct MachineCommands: View {
         }
         .keyboardShortcut(".", modifiers: [.command, .shift])
         .disabled(!status.powered)
+        Button("Rewind") {
+            Task { await model.rewind() }
+        }
+        .keyboardShortcut("z", modifiers: [.command, .option])
+        .disabled(!status.powered)
         Toggle(
             "Warp Speed",
             isOn: Binding(get: { status.warp }, set: { _ in Task { await model.toggleWarp() } })

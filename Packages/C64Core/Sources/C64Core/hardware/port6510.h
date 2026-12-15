@@ -3,6 +3,7 @@
 
 #include "c64_types.h"
 #include "core/bus.h"
+#include "core/state_io.h"
 #include "m6502.h"
 
 /* The 6510's on-chip I/O port, as a layer between a CPU and the rest of the bus: $0000 (data
@@ -25,6 +26,11 @@ void c64_port_write(C64Port* port, C64Word address, C64Byte value, C64BusSource 
 /* The bus to give the CPU: its reads and writes are C64_BUS_CPU accesses, its peek a C64_BUS_DEBUG
  * read. Valid while port lives. */
 M6502Bus c64_port_bus(C64Port* port);
+
+/* Save states: the direction register, the data latch and the external levels, three bytes. The
+ * load cannot fail once the reader holds that many bytes. */
+void c64_port_save_state(const C64Port* port, C64StateWriter* writer);
+void c64_port_load_state(C64Port* port, C64StateReader* reader);
 
 /* Levels driven onto the pins from outside. Pins configured as outputs ignore them. */
 void c64_port_set_inputs(C64Port* port, C64Byte levels);

@@ -105,6 +105,13 @@ Failures return a `C64Result` and fill the caller's `C64Error`, if given.
 `C64Word`, `C64Cycle`, `C64Result`, `C64Error` (caller-owned), `C64VideoStandard`, `C64SidModel`
 and `C64MachineModel`.
 
+## Save states
+
+`c64_state_inspect` (any thread, no machine needed), `c64_machine_state_size`,
+`c64_machine_save_state` and `c64_machine_load_state`. The caller supplies the output buffer and
+any thumbnail bytes, and moves the files; the core touches none. A failed load changes nothing. See
+[save-states.md](save-states.md) for the format and the result codes.
+
 ## Internal components
 
 The CPU (`m6502.h`), processor port, RAM, PLA, VIC-II, CIA, SID, `audio/ring.h`, `video/frames.h` and `machine/machine.h` headers are private to the core and

@@ -995,6 +995,73 @@ void m6502_set_state(M6502* cpu, const M6502State* state) {
     set_status(cpu, state->p);
 }
 
+/* The longest sequence is 8 cycles; anything above this cannot be a CPU in a real state. */
+#define MAX_STEP 8u
+
+void m6502_get_snapshot(const M6502* cpu, M6502Snapshot* snapshot) {
+    *snapshot = (M6502Snapshot){
+        .registers = cpu->r,
+        .cycles = cpu->cycles,
+        .sequence = (uint8_t)cpu->sequence,
+        .opcode = cpu->opcode_value,
+        .step = (uint8_t)cpu->step,
+        .access_step = (uint8_t)cpu->access_step,
+        .accessing = cpu->accessing,
+        .address = cpu->address,
+        .base = cpu->base,
+        .pointer = cpu->pointer,
+        .data = cpu->data,
+        .jammed = cpu->jammed,
+        .held = cpu->held,
+        .irq_line = cpu->irq_line,
+        .nmi_line = cpu->nmi_line,
+        .rdy_held = cpu->rdy_held,
+        .nmi_line_before = cpu->nmi_line_before,
+        .nmi_pending = cpu->nmi_pending,
+        .prev_nmi_pending = cpu->prev_nmi_pending,
+        .irq_ready = cpu->irq_ready,
+        .prev_irq_ready = cpu->prev_irq_ready,
+    };
+}
+
+bool m6502_snapshot_is_valid(const M6502Snapshot* snapshot) {
+    const uint8_t p = snapshot->registers.p;
+
+    return snapshot->sequence <= SEQ_RESET && snapshot->step <= MAX_STEP &&
+           snapshot->access_step <= MAX_STEP && (p & M6502_FLAG_U) != 0 && (p & M6502_FLAG_B) == 0;
+}
+
+bool m6502_set_snapshot(M6502* cpu, const M6502Snapshot* snapshot) {
+    const M6502State* r = &snapshot->registers;
+
+    if (!m6502_snapshot_is_valid(snapshot)) {
+        return false;
+    }
+    cpu->r = *r;
+    cpu->cycles = snapshot->cycles;
+    cpu->sequence = (Sequence)snapshot->sequence;
+    cpu->opcode_value = snapshot->opcode;
+    cpu->opcode = m6502_opcode(snapshot->opcode);
+    cpu->step = snapshot->step;
+    cpu->access_step = snapshot->access_step;
+    cpu->accessing = snapshot->accessing;
+    cpu->address = snapshot->address;
+    cpu->base = snapshot->base;
+    cpu->pointer = snapshot->pointer;
+    cpu->data = snapshot->data;
+    cpu->jammed = snapshot->jammed;
+    cpu->held = snapshot->held;
+    cpu->irq_line = snapshot->irq_line;
+    cpu->nmi_line = snapshot->nmi_line;
+    cpu->rdy_held = snapshot->rdy_held;
+    cpu->nmi_line_before = snapshot->nmi_line_before;
+    cpu->nmi_pending = snapshot->nmi_pending;
+    cpu->prev_nmi_pending = snapshot->prev_nmi_pending;
+    cpu->irq_ready = snapshot->irq_ready;
+    cpu->prev_irq_ready = snapshot->prev_irq_ready;
+    return true;
+}
+
 void m6502_trace(const M6502* cpu, char* out, size_t size) {
     char hex[9] = "";
     char text[20] = "";

@@ -49,6 +49,43 @@ struct Program: Equatable, Sendable {
     }
 }
 
+enum StateError: LocalizedError {
+    case cannotSave, nothingToRewind
+
+    var errorDescription: String? {
+        switch self {
+        case .cannotSave: "The machine is off, so there is no state to save"
+        case .nothingToRewind: "There is nothing to rewind to yet"
+        }
+    }
+}
+
+/// What a saved state says about itself.
+struct StateInfo: Equatable, Sendable {
+    let model: MachineModel
+    /// Emulated time since power on, in cycles.
+    let cycles: UInt64
+    /// A PNG, if the state was saved with a picture.
+    let thumbnail: Data?
+
+    /// Checks the container of `data` (not the chips inside it, which only a load checks) and
+    /// describes it. Safe on any thread.
+    static func inspect(_ data: Data) throws -> StateInfo {
+        var info = C64StateInfo()
+        var error = C64Error()
+        let result = data.withUnsafeBytes {
+            c64_state_inspect($0.baseAddress, $0.count, &info, &error)
+        }
+        guard result == C64_RESULT_OK else { throw CoreError(error) }
+        let thumbnail = info.thumbnail.map { Data(bytes: $0, count: info.thumbnail_length) }
+        return StateInfo(
+            model: MachineModel(
+                isNTSC: info.model.video_standard == C64_VIDEO_NTSC,
+                is8580: info.model.sid_model == C64_SID_8580),
+            cycles: info.cycles, thumbnail: thumbnail)
+    }
+}
+
 /// Owns one C machine. Not Sendable: the emulator worker is its only user.
 final class Machine {
     private let handle: OpaquePointer
@@ -162,6 +199,40 @@ final class Machine {
         guard result == C64_RESULT_OK else { throw CoreError(error) }
         return Program(
             address: program.address, length: Int(program.length), isBasic: program.basic)
+    }
+
+    /// The whole machine as bytes, with an optional PNG to describe it. Does not change the machine.
+    func saveState(thumbnail: Data? = nil) throws -> Data {
+        var thumbnail = thumbnail ?? Data()
+        var size = c64_machine_state_size(handle, thumbnail.count)
+        if size == 0 && !thumbnail.isEmpty {
+            // Too large a picture: the state matters more.
+            thumbnail = Data()
+            size = c64_machine_state_size(handle, 0)
+        }
+        guard size > 0 else { throw StateError.cannotSave }
+        var state = Data(count: size)
+        var written = 0
+        var error = C64Error()
+        let result = thumbnail.withUnsafeBytes { picture in
+            state.withUnsafeMutableBytes { out in
+                c64_machine_save_state(
+                    handle, picture.baseAddress, picture.count, out.baseAddress, out.count,
+                    &written, &error)
+            }
+        }
+        guard result == C64_RESULT_OK else { throw CoreError(error) }
+        return state.prefix(written)
+    }
+
+    /// Replaces the machine with a saved one, which must be for this model and these ROMs. If it
+    /// cannot be loaded the machine is exactly as it was.
+    func loadState(_ data: Data) throws {
+        var error = C64Error()
+        let result = data.withUnsafeBytes {
+            c64_machine_load_state(handle, $0.baseAddress, $0.count, &error)
+        }
+        guard result == C64_RESULT_OK else { throw CoreError(error) }
     }
 
     var snapshot: C64MachineSnapshot {

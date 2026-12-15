@@ -74,6 +74,25 @@ final class EmulatorController {
         worker.post(.setVoiceMute(voices))
     }
 
+    /// The state of the running machine as bytes.
+    func saveState(thumbnail: Data?) async throws -> Data {
+        let sink = StateSink()
+        try await worker.send(.saveState(thumbnail: thumbnail, sink))
+        guard let data = sink.data else { throw StateError.cannotSave }
+        return data
+    }
+
+    /// Replaces the machine with the saved one, started with `images`. If that fails the machine
+    /// that was running keeps running.
+    func loadState(_ data: Data, model: MachineModel, images: [FirmwareImage]) async throws {
+        try await worker.send(.loadState(data, model, images))
+    }
+
+    /// Goes back a few seconds.
+    func rewind() async throws {
+        try await worker.send(.rewind)
+    }
+
     func shutdown() {
         worker.shutdown()
     }

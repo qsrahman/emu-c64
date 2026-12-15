@@ -27,6 +27,17 @@ struct MachineStatus: Equatable, Sendable {
     }
 }
 
+/// Where the worker leaves the bytes of a state it saved, for whoever asked.
+final class StateSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Data?
+
+    var data: Data? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
 enum MachineCommand: Sendable {
     case powerOn(MachineModel, [FirmwareImage])
     case powerOff
@@ -42,6 +53,13 @@ enum MachineCommand: Sendable {
     /// The audio device's sample rate; 0 when nothing is playing.
     case setSampleRate(UInt32)
     case setVoiceMute(UInt32)
+    /// Puts the state, with a picture if given, in the sink.
+    case saveState(thumbnail: Data?, StateSink)
+    /// Loads into a new machine of this model, so a state that cannot be loaded leaves the
+    /// running one alone.
+    case loadState(Data, MachineModel, [FirmwareImage])
+    /// Goes back a few seconds, to one of the states kept while running.
+    case rewind
 }
 
 enum ProgramError: LocalizedError {
@@ -73,6 +91,10 @@ final class EmulatorWorker: @unchecked Sendable {
     /// How long BASIC gets to start before a program load gives up: about ten seconds of C64 time.
     private static let bootLimit: UInt64 = 10_000_000
     private static let statusInterval = Duration.milliseconds(100)
+    /// States kept for rewinding: one a second of emulated time, the last ten seconds.
+    private static let historyLimit = 10
+    /// How far back one rewind goes, in emulated seconds.
+    private static let rewindSeconds: UInt64 = 2
 
     private let condition = NSCondition()
     private let finished = DispatchSemaphore(value: 0)
@@ -98,6 +120,7 @@ final class EmulatorWorker: @unchecked Sendable {
     private var lastStatus = ContinuousClock.now
     private var cyclesAtLastStatus: UInt64 = 0
     private var catchUps = 0
+    private var history: [(cycles: UInt64, state: Data)] = []
 
     init(
         frames: FrameExchange, audio: AudioBuffer,
@@ -184,27 +207,21 @@ final class EmulatorWorker: @unchecked Sendable {
     private func apply(_ command: MachineCommand) throws {
         switch command {
         case .powerOn(let model, let images):
-            let new = try Machine(model: model, frames: frames)
-            new.setPalette(palette)
-            new.setVoiceMute(voiceMute)
-            for image in images {
-                try new.load(image)
-            }
+            let new = try makeMachine(model, images)
             try new.powerOn()
-            keys.restart()
-            typing = []
-            machine = new
-            // What is held now is held on the new machine.
-            autofire = [Autofire(), Autofire()]
-            applyJoysticks()
-            paused = false
-            catchUps = 0
-            warp = false
-            cyclesAtLastStatus = 0
-            restartSound()
-            restartClock()
+            install(new)
+        case .loadState(let data, let model, let images):
+            let new = try makeMachine(model, images)
+            try new.loadState(data)
+            install(new)
+        case .saveState(let thumbnail, let sink):
+            guard let machine else { throw StateError.cannotSave }
+            sink.data = try machine.saveState(thumbnail: thumbnail)
+        case .rewind:
+            try rewind()
         case .powerOff:
             typing = []
+            history = []
             machine = nil
             audio.restart(cushion: 0)
             paused = false
@@ -242,6 +259,64 @@ final class EmulatorWorker: @unchecked Sendable {
             palette = value
             machine?.setPalette(value)
         }
+    }
+
+    private func makeMachine(_ model: MachineModel, _ images: [FirmwareImage]) throws -> Machine {
+        let new = try Machine(model: model, frames: frames)
+        new.setPalette(palette)
+        new.setVoiceMute(voiceMute)
+        for image in images {
+            try new.load(image)
+        }
+        return new
+    }
+
+    /// Makes a machine that is on the one in use, and starts it running.
+    private func install(_ new: Machine) {
+        keys.restart()
+        typing = []
+        history = []
+        machine = new
+        // What is held now is held on the new machine.
+        autofire = [Autofire(), Autofire()]
+        applyJoysticks()
+        paused = false
+        catchUps = 0
+        warp = false
+        cyclesAtLastStatus = 0
+        restartSound()
+        restartClock()
+    }
+
+    /// Keeps a state about every second of emulated time, if the machine is running at its own
+    /// pace: warp would fill the history with moments nobody saw.
+    private func recordHistory(_ machine: Machine) {
+        let snapshot = machine.snapshot
+        if let last = history.last, snapshot.cycles - last.cycles < UInt64(snapshot.clock_hz) {
+            return
+        }
+        guard let state = try? machine.saveState() else { return }
+        history.append((snapshot.cycles, state))
+        if history.count > Self.historyLimit {
+            history.removeFirst()
+        }
+    }
+
+    private func rewind() throws {
+        guard let machine else { throw ProgramError.machineOff }
+        let snapshot = machine.snapshot
+        let step = Self.rewindSeconds * UInt64(snapshot.clock_hz)
+        let wanted = history.lastIndex { $0.cycles + step <= snapshot.cycles }
+        // Not back to a moment that is hardly past: that would only look like a hiccup.
+        guard let index = wanted ?? history.indices.first,
+            history[index].cycles + UInt64(snapshot.clock_hz) / 2 <= snapshot.cycles
+        else { throw StateError.nothingToRewind }
+        try machine.loadState(history[index].state)
+        history.removeSubrange((index + 1)...)
+        typing = []
+        keys.restart()
+        restartSound()
+        restartClock()
     }
 
     /// Runs the machine unpaced and unheard up to BASIC's prompt, so the program starts at once.
@@ -316,6 +391,9 @@ final class EmulatorWorker: @unchecked Sendable {
         if cycles > 0 {
             // Cannot fail: the machine is powered for as long as it exists.
             try? machine.run(cycles: cycles)
+            if !warp {
+                recordHistory(machine)
+            }
         }
         if now - lastStatus >= Self.statusInterval {
             publish()

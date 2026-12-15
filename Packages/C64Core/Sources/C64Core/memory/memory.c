@@ -60,3 +60,11 @@ C64Bus c64_ram_bus(C64Ram* ram) {
     const C64Bus bus = { bus_read, bus_write, ram };
     return bus;
 }
+
+void c64_ram_save_state(const C64Ram* ram, C64StateWriter* writer) {
+    c64_state_put_bytes(writer, ram->bytes, sizeof ram->bytes);
+}
+
+void c64_ram_load_state(C64Ram* ram, C64StateReader* reader) {
+    c64_state_get_bytes(reader, ram->bytes, sizeof ram->bytes);
+}

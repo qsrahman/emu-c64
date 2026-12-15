@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "c64_types.h"
+#include "core/state_io.h"
 
 /* The 6526 CIA, run one CPU cycle at a time. The timers follow Wolfgang Lorenz's description of
  * the chip's internal delays ("A Software Model of the CIA6526"): a started timer counts two
@@ -62,5 +63,11 @@ C64Byte c64_cia_output_b(const C64Cia* cia);
 C64Byte c64_cia_peek(const C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pins_b);
 C64Byte c64_cia_read(C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pins_b);
 void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value);
+
+/* Save states. Only the chip's state is written: the mains tick length belongs to the machine
+ * model. The load fills *cia, which must be a copy of the live chip, and returns false if the
+ * bytes are not a state this chip can be in; *cia is then not to be used. */
+void c64_cia_save_state(const C64Cia* cia, C64StateWriter* writer);
+bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader);
 
 #endif

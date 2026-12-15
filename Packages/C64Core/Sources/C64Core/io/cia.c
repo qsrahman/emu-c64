@@ -335,3 +335,72 @@ void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value) {
             break;
     }
 }
+
+/* ---- save states ---- */
+
+static void save_timer(const C64CiaTimer* timer, C64StateWriter* writer) {
+    c64_state_put_u16(writer, timer->counter);
+    c64_state_put_u16(writer, timer->latch);
+    c64_state_put_u8(writer, timer->control);
+    c64_state_put_u32(writer, timer->count_pipe);
+    c64_state_put_u32(writer, timer->load_pipe);
+    c64_state_put_bool(writer, timer->oneshot_pipe);
+    c64_state_put_bool(writer, timer->toggle);
+    c64_state_put_bool(writer, timer->pulse);
+}
+
+static void load_timer(C64CiaTimer* timer, C64StateReader* reader) {
+    timer->counter = c64_state_get_u16(reader);
+    timer->latch = c64_state_get_u16(reader);
+    timer->control = c64_state_get_u8(reader);
+    timer->count_pipe = c64_state_get_u32_max(reader, COUNT_STAGES);
+    timer->load_pipe = c64_state_get_u32_max(reader, 3);
+    timer->oneshot_pipe = c64_state_get_bool(reader);
+    timer->toggle = c64_state_get_bool(reader);
+    timer->pulse = c64_state_get_bool(reader);
+}
+
+void c64_cia_save_state(const C64Cia* cia, C64StateWriter* writer) {
+    c64_state_put_u8(writer, cia->port_a);
+    c64_state_put_u8(writer, cia->port_b);
+    c64_state_put_u8(writer, cia->ddr_a);
+    c64_state_put_u8(writer, cia->ddr_b);
+    save_timer(&cia->a, writer);
+    save_timer(&cia->b, writer);
+    c64_state_put_bytes(writer, cia->clock.time, sizeof cia->clock.time);
+    c64_state_put_bytes(writer, cia->clock.alarm, sizeof cia->clock.alarm);
+    c64_state_put_bytes(writer, cia->clock.latch, sizeof cia->clock.latch);
+    c64_state_put_bool(writer, cia->clock.latched);
+    c64_state_put_bool(writer, cia->clock.stopped);
+    c64_state_put_u32(writer, cia->clock.cycles);
+    c64_state_put_u32(writer, cia->clock.mains_ticks);
+    c64_state_put_u8(writer, cia->serial);
+    c64_state_put_u32(writer, cia->serial_left);
+    c64_state_put_u8(writer, cia->flags);
+    c64_state_put_u8(writer, cia->mask);
+    c64_state_put_u32(writer, cia->irq_pipe);
+    c64_state_put_bool(writer, cia->irq);
+}
+
+bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader) {
+    cia->port_a = c64_state_get_u8(reader);
+    cia->port_b = c64_state_get_u8(reader);
+    cia->ddr_a = c64_state_get_u8(reader);
+    cia->ddr_b = c64_state_get_u8(reader);
+    load_timer(&cia->a, reader);
+    load_timer(&cia->b, reader);
+    c64_state_get_bytes(reader, cia->clock.time, sizeof cia->clock.time);
+    c64_state_get_bytes(reader, cia->clock.alarm, sizeof cia->clock.alarm);
+    c64_state_get_bytes(reader, cia->clock.latch, sizeof cia->clock.latch);
+    cia->clock.latched = c64_state_get_bool(reader);
+    cia->clock.stopped = c64_state_get_bool(reader);
+    cia->clock.cycles = c64_state_get_u32_max(reader, cia->clock.cycles_per_tick);
+    cia->clock.mains_ticks = c64_state_get_u32_max(reader, 6);
+    cia->serial = c64_state_get_u8(reader);
+    cia->serial_left = c64_state_get_u32_max(reader, 16);
+    cia->flags = c64_state_get_u8(reader);
+    cia->mask = c64_state_get_u8(reader);
+    cia->irq_pipe = c64_state_get_u32_max(reader, 3);
+    cia->irq = c64_state_get_bool(reader);
+    return !reader->error;
+}

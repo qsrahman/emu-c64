@@ -49,6 +49,15 @@ struct EmuC64App: App {
                 Button("Save Screenshot") { model.saveScreenshot() }
                     .keyboardShortcut("s")
                     .disabled(!model.emulator.mode.powered)
+                Divider()
+                Button("Quick Save") { Task { await model.saveState() } }
+                    .keyboardShortcut("s", modifiers: [.command, .option])
+                    .disabled(!model.emulator.mode.powered)
+                Button("Quick Load") { Task { await model.loadState() } }
+                    .keyboardShortcut("l", modifiers: [.command, .option])
+                    .disabled(model.stateEntries[.quick]?.info == nil)
+                ShowStatesButton()
+                Divider()
                 Button("Show Last Screenshot") {
                     if let screenshot = model.lastScreenshot {
                         NSWorkspace.shared.activateFileViewerSelecting([screenshot])
@@ -66,6 +75,10 @@ struct EmuC64App: App {
         }
         .defaultSize(width: 360, height: 440)
 
+        Window("Save States", id: "states") {
+            SaveStatesView(model: model)
+        }
+
         Window("Keyboard", id: "keyboard") {
             VirtualKeyboardView(input: model.input)
         }
@@ -74,6 +87,14 @@ struct EmuC64App: App {
         Settings {
             SettingsView(model: model)
         }
+    }
+}
+
+private struct ShowStatesButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Save States…") { openWindow(id: "states") }
     }
 }
 

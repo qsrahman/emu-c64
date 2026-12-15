@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "c64_types.h"
+#include "core/state_io.h"
 
 /* The VIC-II, run one CPU cycle at a time from a table of what the chip does in each cycle of a
  * raster line. It draws eight pixels per cycle. Behavior follows Christian Bauer, "The MOS
@@ -92,6 +93,7 @@ typedef struct C64VicII {
      * color written by the CPU shows from the second pixel of the cycle it is written in. */
     uint8_t pending[8];   /* color register of each pixel of the last cycle, or a fixed color */
     uint8_t* pending_out; /* where those pixels go; NULL if they are not visible */
+    unsigned pending_row; /* the framebuffer row pending_out is in, while it is not NULL */
     int pending_column;
     C64Byte pending_old[0x40]; /* the registers as they were, for the first pixel */
 
@@ -119,5 +121,12 @@ bool c64_vicii_irq(const C64VicII* vic);
 C64Byte c64_vicii_peek(const C64VicII* vic, unsigned reg);
 C64Byte c64_vicii_read(C64VicII* vic, unsigned reg);
 void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value);
+
+/* Save states. The model (PAL or NTSC, the cycle table), the memory callbacks, the palette and the
+ * framebuffer are not state. The load fills *vic, which must be a copy of the live chip: it
+ * re-aims the pending pixels at vic->pixels, so set that first. It returns false if the bytes are
+ * not a state the chip can be in. */
+void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer);
+bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader);
 
 #endif

@@ -24,17 +24,7 @@ enum Screenshot {
             number += 1
         }
 
-        // The frame is BGRA with an opaque alpha byte: little-endian 32-bit, alpha first.
-        let layout = CGBitmapInfo.byteOrder32Little.rawValue
-            | CGImageAlphaInfo.noneSkipFirst.rawValue
-        guard frame.sequence != 0,
-            let provider = CGDataProvider(data: frame.pixels as CFData),
-            let image = CGImage(
-                width: frame.width, height: frame.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                bytesPerRow: frame.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGBitmapInfo(rawValue: layout), provider: provider, decode: nil,
-                shouldInterpolate: false, intent: .defaultIntent),
-            let cropped = image.cropping(to: frame.crop(for: border)),
+        guard let cropped = image(of: frame, border: border),
             let destination = CGImageDestinationCreateWithURL(
                 url as CFURL, UTType.png.identifier as CFString, 1, nil)
         else {
@@ -45,5 +35,31 @@ enum Screenshot {
             throw WriteError(errorDescription: "Could not write \(url.path)")
         }
         return url
+    }
+
+    /// The chosen part of a frame as PNG bytes, or nil if there is no picture yet.
+    static func pngData(_ frame: CapturedFrame, border: BorderChoice) -> Data? {
+        let data = NSMutableData()
+        guard let cropped = image(of: frame, border: border),
+            let destination = CGImageDestinationCreateWithData(
+                data, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, cropped, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    private static func image(of frame: CapturedFrame, border: BorderChoice) -> CGImage? {
+        // The frame is BGRA with an opaque alpha byte: little-endian 32-bit, alpha first.
+        let layout = CGBitmapInfo.byteOrder32Little.rawValue
+            | CGImageAlphaInfo.noneSkipFirst.rawValue
+        guard frame.sequence != 0,
+            let provider = CGDataProvider(data: frame.pixels as CFData),
+            let image = CGImage(
+                width: frame.width, height: frame.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: frame.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: layout), provider: provider, decode: nil,
+                shouldInterpolate: false, intent: .defaultIntent)
+        else { return nil }
+        return image.cropping(to: frame.crop(for: border))
     }
 }

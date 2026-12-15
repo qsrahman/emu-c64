@@ -571,6 +571,7 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
     vic->pending_out = NULL;
     if (vic->pixels != NULL && row < vic->height) {
         vic->pending_out = vic->pixels + 4u * row * C64_VIC_FRAME_WIDTH;
+        vic->pending_row = row;
     }
     vic->pending_column = column;
     memcpy(vic->pending_old, vic->registers, sizeof vic->pending_old);
@@ -685,4 +686,147 @@ void c64_vicii_tick(C64VicII* vic) {
         vic->pending_out = NULL;
         vic->frame_done = true;
     }
+}
+
+/* ---- save states ---- */
+
+#define NO_ROW 0xFFFFFFFFu
+/* pending_column is signed; it is saved with this added. */
+#define COLUMN_BIAS 1024
+#define COLUMN_LIMIT 2048u
+/* A color source is a register (below $40) or FIXED plus a color (below $50). */
+#define COLOR_SOURCE_LIMIT (FIXED + 0x10u)
+
+void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer) {
+    c64_state_put_u32(writer, vic->cycle);
+    c64_state_put_u32(writer, vic->line);
+    c64_state_put_bytes(writer, vic->registers, sizeof vic->registers);
+    c64_state_put_u32(writer, vic->compare_line);
+    c64_state_put_bool(writer, vic->raster_match);
+    c64_state_put_u8(writer, vic->irq_latch);
+    c64_state_put_u8(writer, vic->sprite_collisions);
+    c64_state_put_u8(writer, vic->background_collisions);
+
+    c64_state_put_bool(writer, vic->den_seen);
+    c64_state_put_bool(writer, vic->bad_line);
+    c64_state_put_bool(writer, vic->display_state);
+    c64_state_put_u32(writer, vic->vc);
+    c64_state_put_u32(writer, vic->vc_base);
+    c64_state_put_u32(writer, vic->vmli);
+    c64_state_put_u32(writer, vic->rc);
+    for (unsigned i = 0; i < 40; i++) {
+        c64_state_put_u16(writer, vic->matrix[i]);
+    }
+    c64_state_put_u8(writer, vic->g_data);
+    c64_state_put_u16(writer, vic->g_matrix);
+    c64_state_put_u8(writer, vic->g_next_data);
+    c64_state_put_u16(writer, vic->g_next_matrix);
+    c64_state_put_u8(writer, vic->shift);
+    c64_state_put_u16(writer, vic->shift_matrix);
+    c64_state_put_u32(writer, vic->shift_phase);
+    c64_state_put_u32(writer, vic->shift_pair);
+    c64_state_put_bool(writer, vic->main_border);
+    c64_state_put_bool(writer, vic->vertical_border);
+
+    c64_state_put_bytes(writer, vic->pending, sizeof vic->pending);
+    c64_state_put_u32(writer, vic->pending_out != NULL ? (uint32_t)vic->pending_row : NO_ROW);
+    c64_state_put_u32(writer, (uint32_t)(vic->pending_column + COLUMN_BIAS));
+    c64_state_put_bytes(writer, vic->pending_old, sizeof vic->pending_old);
+
+    for (unsigned n = 0; n < 8; n++) {
+        const C64VicSprite* sprite = &vic->sprites[n];
+
+        c64_state_put_bool(writer, sprite->dma);
+        c64_state_put_bool(writer, sprite->display);
+        c64_state_put_bool(writer, sprite->expand_ff);
+        c64_state_put_u8(writer, sprite->mc);
+        c64_state_put_u8(writer, sprite->mc_base);
+        c64_state_put_u8(writer, sprite->pointer);
+        c64_state_put_u32(writer, sprite->data);
+        c64_state_put_bool(writer, sprite->armed);
+        c64_state_put_u32(writer, sprite->shift);
+        c64_state_put_u32(writer, sprite->dots_left);
+        c64_state_put_u32(writer, sprite->phase);
+        c64_state_put_u32(writer, sprite->pair);
+    }
+    c64_state_put_u8(writer, vic->data_bus);
+    c64_state_put_bool(writer, vic->ba);
+    c64_state_put_u32(writer, vic->ba_age);
+}
+
+bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader) {
+    uint32_t row;
+
+    vic->cycle = c64_state_get_u32_max(reader, vic->cycles_per_line);
+    vic->line = c64_state_get_u32_max(reader, vic->lines - 1u);
+    c64_state_get_bytes(reader, vic->registers, sizeof vic->registers);
+    vic->compare_line = c64_state_get_u32_max(reader, 0x1FFu);
+    vic->raster_match = c64_state_get_bool(reader);
+    vic->irq_latch = c64_state_get_u8(reader);
+    vic->sprite_collisions = c64_state_get_u8(reader);
+    vic->background_collisions = c64_state_get_u8(reader);
+
+    vic->den_seen = c64_state_get_bool(reader);
+    vic->bad_line = c64_state_get_bool(reader);
+    vic->display_state = c64_state_get_bool(reader);
+    vic->vc = c64_state_get_u32_max(reader, 0x3FFu);
+    vic->vc_base = c64_state_get_u32_max(reader, 0x3FFu);
+    vic->vmli = c64_state_get_u32_max(reader, 39);
+    vic->rc = c64_state_get_u32_max(reader, 7);
+    for (unsigned i = 0; i < 40; i++) {
+        vic->matrix[i] = c64_state_get_u16(reader);
+    }
+    vic->g_data = c64_state_get_u8(reader);
+    vic->g_matrix = c64_state_get_u16(reader);
+    vic->g_next_data = c64_state_get_u8(reader);
+    vic->g_next_matrix = c64_state_get_u16(reader);
+    vic->shift = c64_state_get_u8(reader);
+    vic->shift_matrix = c64_state_get_u16(reader);
+    vic->shift_phase = c64_state_get_u32(reader);
+    vic->shift_pair = c64_state_get_u32_max(reader, 3);
+    vic->main_border = c64_state_get_bool(reader);
+    vic->vertical_border = c64_state_get_bool(reader);
+
+    c64_state_get_bytes(reader, vic->pending, sizeof vic->pending);
+    for (unsigned i = 0; i < 8; i++) {
+        if (vic->pending[i] >= COLOR_SOURCE_LIMIT) {
+            reader->error = true;
+        }
+    }
+    row = c64_state_get_u32(reader);
+    if (row != NO_ROW && row >= vic->height) {
+        reader->error = true;
+    }
+    vic->pending_column = (int)c64_state_get_u32_max(reader, COLUMN_LIMIT) - COLUMN_BIAS;
+    c64_state_get_bytes(reader, vic->pending_old, sizeof vic->pending_old);
+
+    for (unsigned n = 0; n < 8; n++) {
+        C64VicSprite* sprite = &vic->sprites[n];
+
+        sprite->dma = c64_state_get_bool(reader);
+        sprite->display = c64_state_get_bool(reader);
+        sprite->expand_ff = c64_state_get_bool(reader);
+        sprite->mc = c64_state_get_u8_max(reader, 63);
+        sprite->mc_base = c64_state_get_u8_max(reader, 63);
+        sprite->pointer = c64_state_get_u8(reader);
+        sprite->data = c64_state_get_u32_max(reader, 0xFFFFFFu);
+        sprite->armed = c64_state_get_bool(reader);
+        sprite->shift = c64_state_get_u32(reader);
+        sprite->dots_left = c64_state_get_u32_max(reader, 24);
+        sprite->phase = c64_state_get_u32(reader);
+        sprite->pair = c64_state_get_u32_max(reader, 3);
+    }
+    vic->data_bus = c64_state_get_u8(reader);
+    vic->ba = c64_state_get_bool(reader);
+    vic->ba_age = c64_state_get_u32(reader);
+    if (reader->error) {
+        return false;
+    }
+    vic->frame_done = false;
+    vic->pending_out = NULL;
+    if (row != NO_ROW && vic->pixels != NULL) {
+        vic->pending_out = vic->pixels + 4u * row * C64_VIC_FRAME_WIDTH;
+        vic->pending_row = row;
+    }
+    return true;
 }

@@ -354,3 +354,80 @@ void c64_sid_write(C64Sid* sid, unsigned reg, C64Byte value) {
             break;
     }
 }
+
+/* ---- save states ---- */
+
+void c64_sid_save_state(const C64Sid* sid, C64StateWriter* writer) {
+    for (unsigned i = 0; i < 3; i++) {
+        const C64SidVoice* voice = &sid->voices[i];
+
+        c64_state_put_u32(writer, voice->phase);
+        c64_state_put_u32(writer, voice->noise);
+        c64_state_put_bool(writer, voice->msb_rose);
+        c64_state_put_u16(writer, voice->frequency);
+        c64_state_put_u16(writer, voice->pulse_width);
+        c64_state_put_u8(writer, voice->control);
+        c64_state_put_u8(writer, voice->attack_decay);
+        c64_state_put_u8(writer, voice->sustain_release);
+        c64_state_put_u8(writer, (uint8_t)voice->state);
+        c64_state_put_u8(writer, voice->level);
+        c64_state_put_u16(writer, voice->rate_count);
+        c64_state_put_u8(writer, voice->exp_count);
+        c64_state_put_u8(writer, voice->exp_period);
+        c64_state_put_bool(writer, voice->hold_zero);
+    }
+    c64_state_put_u16(writer, sid->cutoff);
+    c64_state_put_u8(writer, sid->routing);
+    c64_state_put_u8(writer, sid->mode);
+    c64_state_put_u8(writer, sid->bus);
+    c64_state_put_f32(writer, sid->low);
+    c64_state_put_f32(writer, sid->band);
+    c64_state_put_f32(writer, sid->cutoff_step);
+    c64_state_put_f32(writer, sid->damping);
+    c64_state_put_u64(writer, sid->sample_phase);
+    c64_state_put_f32(writer, sid->smooth1);
+    c64_state_put_f32(writer, sid->smooth2);
+    c64_state_put_f32(writer, sid->blocker_input);
+    c64_state_put_f32(writer, sid->blocker_output);
+}
+
+bool c64_sid_load_state(C64Sid* sid, C64StateReader* reader) {
+    for (unsigned i = 0; i < 3; i++) {
+        C64SidVoice* voice = &sid->voices[i];
+
+        voice->phase = c64_state_get_u32_max(reader, 0xFFFFFFu);
+        voice->noise = c64_state_get_u32_max(reader, 0x7FFFFFu);
+        voice->msb_rose = c64_state_get_bool(reader);
+        voice->frequency = c64_state_get_u16(reader);
+        voice->pulse_width = c64_state_get_u16_max(reader, 0xFFFu);
+        voice->control = c64_state_get_u8(reader);
+        voice->attack_decay = c64_state_get_u8(reader);
+        voice->sustain_release = c64_state_get_u8(reader);
+        voice->state = (C64SidEnvelope)c64_state_get_u8_max(reader, C64_ENV_RELEASE);
+        voice->level = c64_state_get_u8(reader);
+        voice->rate_count = c64_state_get_u16_max(reader, 0x7FFFu);
+        voice->exp_count = c64_state_get_u8(reader);
+        voice->exp_period = c64_state_get_u8(reader);
+        voice->hold_zero = c64_state_get_bool(reader);
+        if (voice->exp_period == 0) {
+            reader->error = true; /* it counts up to this, so zero cannot be a state */
+        }
+    }
+    sid->cutoff = c64_state_get_u16_max(reader, 0x7FFu);
+    sid->routing = c64_state_get_u8(reader);
+    sid->mode = c64_state_get_u8(reader);
+    sid->bus = c64_state_get_u8(reader);
+    sid->low = c64_state_get_f32(reader);
+    sid->band = c64_state_get_f32(reader);
+    sid->cutoff_step = c64_state_get_f32(reader);
+    sid->damping = c64_state_get_f32(reader);
+    sid->sample_phase = c64_state_get_u64(reader);
+    sid->smooth1 = c64_state_get_f32(reader);
+    sid->smooth2 = c64_state_get_f32(reader);
+    sid->blocker_input = c64_state_get_f32(reader);
+    sid->blocker_output = c64_state_get_f32(reader);
+    if (sid->sample_phase >= sid->clock_hz) {
+        reader->error = true; /* a sample is due before it can build up this much */
+    }
+    return !reader->error;
+}

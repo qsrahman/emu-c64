@@ -17,5 +17,6 @@ int main(void) {
     run_d64_tests();
     run_t64_tests();
     run_port6510_tests();
+    run_state_tests();
     return UNITY_END();
 }

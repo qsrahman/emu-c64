@@ -46,6 +46,35 @@ typedef struct M6502State {
 
 typedef struct M6502 M6502;
 
+/* Everything the CPU is in the middle of, for saving and restoring it at any cycle (m6502_set_state
+ * only restores registers, at an instruction boundary). The fields are the CPU's internal
+ * sequencing; a system saves them one by one and must not assume what they mean. Restoring a
+ * snapshot taken from the same library version continues exactly where the CPU was. The pin
+ * levels are part of it: a system sets them again before its next tick anyway. */
+typedef struct M6502Snapshot {
+    M6502State registers;
+    uint64_t cycles;
+    uint8_t sequence; /* 0 instruction, 1 interrupt, 2 reset */
+    uint8_t opcode;   /* first byte of the current instruction */
+    uint8_t step;     /* cycles of the sequence already run; 0 at an instruction boundary */
+    uint8_t access_step;
+    bool accessing;
+    uint16_t address;
+    uint16_t base;
+    uint8_t pointer;
+    uint8_t data;
+    bool jammed;
+    bool held;
+    bool irq_line;
+    bool nmi_line;
+    bool rdy_held;
+    bool nmi_line_before;
+    bool nmi_pending;
+    bool prev_nmi_pending;
+    bool irq_ready;
+    bool prev_irq_ready;
+} M6502Snapshot;
+
 /* Copies *bus. The new CPU has a reset sequence pending. The caller owns the result; returns
  * NULL if the bus lacks read or write, or memory runs out. */
 M6502* m6502_create(const M6502Bus* bus);
@@ -81,6 +110,14 @@ void m6502_get_state(const M6502* cpu, M6502State* state);
 unsigned m6502_instruction_cycle(const M6502* cpu);
 /* For tests and the debugger. Also abandons any instruction or interrupt in progress. */
 void m6502_set_state(M6502* cpu, const M6502State* state);
+
+void m6502_get_snapshot(const M6502* cpu, M6502Snapshot* snapshot);
+/* Restores a snapshot, or returns false and changes nothing if its values are impossible (a
+ * sequence or step that does not exist, status bits that cannot be set). Whatever a snapshot holds
+ * that this accepts, the CPU runs safely: it may only misbehave as the 6502 would. */
+bool m6502_set_snapshot(M6502* cpu, const M6502Snapshot* snapshot);
+/* Whether m6502_set_snapshot would accept it, for checking before anything else is changed. */
+bool m6502_snapshot_is_valid(const M6502Snapshot* snapshot);
 
 /* One line describing the next instruction and the registers, e.g.
  * "0200  A9 42     LDA #$42     A:00 X:00 Y:00 SP:FD P:24 CYC:7". Reads memory with

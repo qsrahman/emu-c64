@@ -392,4 +392,60 @@ void c64_machine_set_cycle_hook(C64Machine* machine, C64CycleHook hook, void* co
 
 void c64_machine_get_snapshot(const C64Machine* machine, C64MachineSnapshot* out);
 
+/* ---- save states ----
+ *
+ * A state is a self-contained, versioned byte string: a header and a list of sections, each with
+ * its own version and CRC-32. It holds everything the machine is in the middle of, so it can be
+ * saved and loaded at any cycle, mid-instruction and mid-frame included (see docs/save-states.md).
+ * It does not hold what the host owns: pressed keys and joystick switches, the palette, the audio
+ * sample rate and muted voices, and the frame and audio buffers.
+ *
+ * The core touches no files: the caller moves the bytes. Threading: saving and loading are
+ * machine operations, so only the machine's owner may call them. c64_state_inspect touches no
+ * machine and may be called from any thread. */
+
+/* The most thumbnail bytes a state may carry. */
+#define C64_STATE_MAX_THUMBNAIL 1048576u
+#define C64_STATE_FORMAT_VERSION 1u
+
+/* What a state says about itself, without loading it. */
+typedef struct C64StateInfo {
+    uint16_t format_version;
+    C64MachineModel model;                    /* the machine it was saved from */
+    C64Cycle cycles;                          /* master cycles since power on, when it was saved */
+    uint8_t fingerprints[3][C64_SHA256_SIZE]; /* of the BASIC, KERNAL and character ROMs, indexed by
+                                                 C64FirmwareRole */
+    const uint8_t* thumbnail; /* NULL if there is none; points into the bytes passed in */
+    size_t thumbnail_length;
+} C64StateInfo;
+
+/* Checks the container (magic, version, lengths, CRCs, sections) and describes it. Does not check
+ * the contents of the chips; only a load does. Returns C64_RESULT_UNSUPPORTED_FORMAT for bytes
+ * that are not a state or are from an unsupported format version, C64_RESULT_CORRUPT_DATA for a
+ * damaged or truncated one. */
+C64Result c64_state_inspect(const void* bytes, size_t length, C64StateInfo* out, C64Error* error);
+
+/* The exact size of the state c64_machine_save_state would write, or 0 if the machine is off or
+ * the thumbnail is too long. thumbnail_length may be 0. */
+size_t c64_machine_state_size(const C64Machine* machine, size_t thumbnail_length);
+
+/* Writes the machine's state to out, which has room for capacity bytes (use the size above), and
+ * the number of bytes to *written. thumbnail is stored as given and may be NULL when
+ * thumbnail_length is 0; the core does not look inside it. Fails if the machine is off. The machine
+ * is not changed. */
+C64Result c64_machine_save_state(const C64Machine* machine, const void* thumbnail,
+                                 size_t thumbnail_length, void* out, size_t capacity,
+                                 size_t* written, C64Error* error);
+
+/* Replaces the machine's state with a saved one, and powers it on if it was off. All checks happen
+ * first: on any failure the machine is exactly as it was. The machine must have the same video
+ * standard and SID model as the state, and the same three ROMs loaded (by fingerprint):
+ * C64_RESULT_INCOMPATIBLE otherwise, and C64_RESULT_MISSING_FIRMWARE if a ROM is not loaded.
+ * Damaged states give C64_RESULT_CORRUPT_DATA. The bytes are not retained.
+ *
+ * Afterwards the caller should clear its audio ring (what was queued belongs to the old moment).
+ * The first frame after a load may be partly stale: it is drawn from the next cycle on. */
+C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t length,
+                                 C64Error* error);
+
 #endif
