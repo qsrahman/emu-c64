@@ -38,6 +38,10 @@ struct C64Machine {
     C64Cia cia[2];        /* CIA 1 at $DC00, CIA 2 at $DD00 */
     C64Keyboard keyboard; /* the matrix and the joysticks */
     bool restore;         /* the RESTORE key, which is wired to NMI instead */
+    /* What the SID's POT registers read for each control port's X and Y, 255 with nothing
+     * attached. Like the keys, this belongs to the host and is not part of a save state. */
+    uint8_t pot[2][2];
+    uint8_t mouse_counter[2][2]; /* a 1351's position counters, of which 6 bits count */
     C64Byte basic[C64_BASIC_SIZE];
     C64Byte kernal[C64_KERNAL_SIZE];
     C64Byte chargen[C64_CHARGEN_SIZE];

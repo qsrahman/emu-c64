@@ -90,6 +90,10 @@ private struct VideoSettingsView: View {
             Picker("Screen effect", selection: binding(\.effect)) {
                 ForEach(CRTEffect.allCases, id: \.self) { Text($0.title).tag($0) }
             }
+            Slider(value: binding(\.effectStrength), in: DisplaySettings.strengthRange) {
+                Text("Effect strength")
+            }
+            .disabled(model.settings.effect == .off)
         }
         .formStyle(.grouped)
     }
@@ -165,6 +169,7 @@ private struct InputSettingsView: View {
                 ForEach(PortDevice.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             Button("Swap Ports") { model.swapJoystickPorts() }
+            Toggle("Reverse the paddles", isOn: binding(\.paddlesReversed))
             Slider(value: binding(\.deadZone), in: 0.05...0.95) {
                 Text("Stick dead zone")
             }

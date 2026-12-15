@@ -49,6 +49,9 @@ struct DisplaySettings: Equatable, Sendable {
     var integerScaling = false
     var smoothing = false
     var effect = CRTEffect.off
+    /// How strong the effect is, from `strengthRange`.
+    var effectStrength = 1.0
+    static let strengthRange = 0.2...1.0
     var palette = PaletteChoice.pepto
     var border = BorderChoice.normal
 
@@ -59,6 +62,7 @@ struct DisplaySettings: Equatable, Sendable {
         integerScaling = configuration?.integerScaling ?? false
         smoothing = configuration?.smoothing ?? false
         effect = configuration?.crtEffect.flatMap(CRTEffect.init) ?? .off
+        effectStrength = (configuration?.crtStrength ?? 1.0).clamped(to: Self.strengthRange)
         palette = configuration?.palette.flatMap(PaletteChoice.init) ?? .pepto
         border = configuration?.border.flatMap(BorderChoice.init) ?? .normal
     }
@@ -66,7 +70,14 @@ struct DisplaySettings: Equatable, Sendable {
     var configuration: Configuration.Video {
         Configuration.Video(
             integerScaling: integerScaling, smoothing: smoothing,
-            crtEffect: effect.rawValue, palette: palette.rawValue,
+            crtEffect: effect.rawValue, crtStrength: effectStrength, palette: palette.rawValue,
             border: border.rawValue)
+    }
+}
+
+extension Double {
+    /// NaN becomes the lower bound.
+    fileprivate func clamped(to range: ClosedRange<Double>) -> Double {
+        isNaN ? range.lowerBound : min(max(self, range.lowerBound), range.upperBound)
     }
 }

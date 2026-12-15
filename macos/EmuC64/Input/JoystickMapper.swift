@@ -40,10 +40,20 @@ struct PadState: Equatable, Sendable {
 }
 
 /// Everything the machine's input lines are told.
+/// What a pair of paddles reads as, 0 to 255 each.
+struct PaddleValues: Equatable, Sendable {
+    var x: UInt8
+    var y: UInt8
+    static let none = PaddleValues(x: 255, y: 255)
+}
+
 struct InputState: Equatable, Sendable {
     var keys: Set<C64KeyID> = []
     var port1 = JoystickSwitches()
     var port2 = JoystickSwitches()
+    /// Set for a port with paddles on it, which the machine reads through the SID.
+    var paddles1: PaddleValues?
+    var paddles2: PaddleValues?
     /// Shots a second while fire is held; 0 leaves fire as it is.
     var autofireRate = 0
 }

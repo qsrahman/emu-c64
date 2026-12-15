@@ -49,6 +49,26 @@ on either port and whether it comes from the keyboard or a controller. The shots
 emulated cycles, so they keep step with the game under pause and warp. Only what the machine
 receives changes.
 
+## Mouse and paddles
+
+A control port can also take a **1351 mouse** or **paddles**, set in Settings > Input.
+
+**1351 mouse.** Click the picture to capture the mouse: the pointer is hidden and stays put, and
+its movement steers the C64's mouse. **Machine > Release Mouse** (⌃⌘G) gives it back; losing focus,
+switching the app or taking the mouse off its port does too. The left button is the joystick's fire
+line and the right button its up line, as on the real 1351 in proportional mode. Position is sent
+modulo 64, one count for each two points the pointer moves. If both ports have a mouse, port 2 gets
+it.
+
+**Paddles.** The pointer over the picture is the paddles: across is the first paddle (the SID's
+POTX) and up and down the second (POTY), each 0 to 255; the left button is the first paddle's fire
+button and the right button the second's. "Reverse the paddles" turns both the other way; the
+direction real paddles turn is not documented in the sources used here, so if a game steers
+backwards, switch it.
+
+Programs choose which port the SID reads with CIA 1's port A bits 7 and 6 (01 is port 1, 10 is port
+2); with both or neither the value is 255. The settling time of the real POT lines is not modeled.
+
 ## Settings
 
 The `input` object of `config.json`:
@@ -61,15 +81,16 @@ The `input` object of `config.json`:
   "dead_zone": 0.35,
   "jump_button": false,
   "autofire": false,
-  "autofire_rate": 10
+  "autofire_rate": 10,
+  "paddles_reversed": false
 }
 ```
 
-Port values are `none`, `keyboard` and `game-controller`.
+Port values are `none`, `keyboard`, `game-controller`, `mouse` and `paddles`.
 
 As on a real C64, a joystick shares lines with the keyboard matrix: pressing fire or a direction
 while keys are held can type something else. Port 1 also types on its own.
 
 ## Not supported
 
-Paddles, mice, light pens, configurable key-by-key mappings and remapping controller buttons.
+Light pens, configurable key-by-key mappings and remapping controller buttons.

@@ -465,6 +465,59 @@ static uint32_t next_random(uint32_t* state) {
     return *state;
 }
 
+/* What a program sees at $D419 and $D41A after selecting a port through CIA 1's port A. */
+static void test_paddles_and_the_mouse_are_read_through_the_selected_port(void) {
+    start(C64_VIDEO_PAL);
+    power_on();
+    run(100);
+    c64_machine_poke(machine, 0xDC02, 0xFF); /* port A all outputs */
+
+    /* Nothing attached: 255, whichever port is selected. */
+    c64_machine_poke(machine, 0xDC00, 0x40);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xD419));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xD41A));
+
+    c64_machine_set_paddles(machine, 1, 10, 20);
+    c64_machine_set_paddles(machine, 2, 200, 100);
+    c64_machine_poke(machine, 0xDC00, 0x40); /* %01: port 1 */
+    TEST_ASSERT_EQUAL_HEX8(10, c64_machine_peek(machine, 0xD419));
+    TEST_ASSERT_EQUAL_HEX8(20, c64_machine_peek(machine, 0xD41A));
+    c64_machine_poke(machine, 0xDC00, 0x80); /* %10: port 2 */
+    TEST_ASSERT_EQUAL_HEX8(200, c64_machine_peek(machine, 0xD419));
+    TEST_ASSERT_EQUAL_HEX8(100, c64_machine_peek(machine, 0xD41A));
+    c64_machine_poke(machine, 0xDC00, 0xFF); /* both: nothing is connected */
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xD419));
+    c64_machine_poke(machine, 0xDC00, 0x00);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xD41A));
+
+    /* Another port number changes nothing. */
+    c64_machine_set_paddles(machine, 3, 1, 1);
+    c64_machine_set_paddles(machine, 0, 1, 1);
+    c64_machine_poke(machine, 0xDC00, 0x40);
+    TEST_ASSERT_EQUAL_HEX8(10, c64_machine_peek(machine, 0xD419));
+
+    /* The mouse reports its position modulo 64 in bits 6 to 1. Right is up in X; down is down in Y,
+     * which lowers the counter. */
+    c64_machine_move_mouse(machine, 1, 3, -2);
+    TEST_ASSERT_EQUAL_HEX8(3 << 1, c64_machine_peek(machine, 0xD419));
+    TEST_ASSERT_EQUAL_HEX8(2 << 1, c64_machine_peek(machine, 0xD41A));
+    c64_machine_move_mouse(machine, 1, 61, 1);
+    TEST_ASSERT_EQUAL_HEX8(0, c64_machine_peek(machine, 0xD419)); /* 64 wraps to 0 */
+    TEST_ASSERT_EQUAL_HEX8(1 << 1, c64_machine_peek(machine, 0xD41A));
+    c64_machine_move_mouse(machine, 1, -1, 2);
+    TEST_ASSERT_EQUAL_HEX8(63 << 1, c64_machine_peek(machine, 0xD419));
+    TEST_ASSERT_EQUAL_HEX8(63 << 1, c64_machine_peek(machine, 0xD41A));
+    /* Port 2 is untouched by it, and a reset keeps the devices but power on removes them. */
+    c64_machine_poke(machine, 0xDC00, 0x80);
+    TEST_ASSERT_EQUAL_HEX8(200, c64_machine_peek(machine, 0xD419));
+    c64_machine_power_off(machine);
+    power_on();
+    c64_machine_poke(machine, 0xDC02, 0xFF);
+    c64_machine_poke(machine, 0xDC00, 0x40);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_machine_peek(machine, 0xD419));
+    stop();
+}
+
 /* Random lengths and contents, and P00 headers with a few bytes damaged. A PRG that is accepted
  * must load; one that is refused must change nothing. The sanitizer builds check the bounds. */
 static void test_random_prg_and_p00_images_never_reach_outside_memory(void) {
@@ -518,6 +571,7 @@ static void test_random_prg_and_p00_images_never_reach_outside_memory(void) {
 void run_machine_tests(void) {
     RUN_TEST(test_prg_load);
     RUN_TEST(test_prg_rejects_what_does_not_fit);
+    RUN_TEST(test_paddles_and_the_mouse_are_read_through_the_selected_port);
     RUN_TEST(test_random_prg_and_p00_images_never_reach_outside_memory);
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_create_rejects_bad_arguments);

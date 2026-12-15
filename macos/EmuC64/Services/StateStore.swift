@@ -40,9 +40,14 @@ struct StateStore {
     }
 
     func read(_ slot: StateSlot) throws -> Data {
-        let file = try FileHandle(forReadingFrom: url(for: slot))
+        try Self.read(url(for: slot))
+    }
+
+    /// Reads at most `largestFile` bytes: a longer file is cut, and the core refuses it.
+    static func read(_ url: URL) throws -> Data {
+        let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        return try file.read(upToCount: Self.largestFile) ?? Data()
+        return try file.read(upToCount: largestFile) ?? Data()
     }
 
     func delete(_ slot: StateSlot) throws {

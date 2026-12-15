@@ -34,6 +34,8 @@ struct Configuration: Codable, Equatable {
         var integerScaling: Bool?
         var smoothing: Bool?
         var crtEffect: String?
+        /// 0.2 to 1: how strong the screen effect is.
+        var crtStrength: Double?
         var palette: String?
         var border: String?
 
@@ -41,6 +43,7 @@ struct Configuration: Codable, Equatable {
             case integerScaling = "integer_scaling"
             case smoothing
             case crtEffect = "crt_effect"
+            case crtStrength = "crt_strength"
             case palette
             case border
         }
@@ -54,6 +57,7 @@ struct Configuration: Codable, Equatable {
         var jumpButton: Bool?
         var autofire: Bool?
         var autofireRate: Int?
+        var paddlesReversed: Bool?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case keyboardProfile = "keyboard_profile"
@@ -63,6 +67,7 @@ struct Configuration: Codable, Equatable {
             case jumpButton = "jump_button"
             case autofire
             case autofireRate = "autofire_rate"
+            case paddlesReversed = "paddles_reversed"
         }
     }
 

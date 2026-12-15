@@ -7,7 +7,7 @@ struct Uniforms {
     float2 size;     // its size, in texels
     float2 texture;  // the texture's size
     float effect;    // 0 none, 1 scanlines, 2 CRT
-    float padding;
+    float strength;  // 0.2 to 1: how strong the effect is
 };
 
 struct Vertex {
@@ -31,19 +31,25 @@ fragment float4 displayFragment(Vertex in [[stage_in]], texture2d<float> frame [
     if (uniforms.effect < 0.5) {
         return color;
     }
-    // Darken toward the edges of each emulated line.
+    const float strength = uniforms.strength;
+    // Darken toward the edges of each emulated line. The picture loses about 15% of its light on
+    // average at full strength; the factors below give it back, so the effect changes the look and
+    // not the brightness.
     const float distance = abs(fract(in.texel.y) - 0.5) * 2;
-    color.rgb *= 1 - 0.45 * distance * distance;
+    color.rgb *= 1 - 0.45 * strength * distance * distance;
+    float gain = 1 / (1 - 0.15 * strength);
     if (uniforms.effect > 1.5) {
-        // A phosphor mask: every third screen pixel favors one of red, green and blue. The
-        // average dimming is made up for, so the picture keeps its brightness.
+        // A phosphor mask: every third screen pixel favors one of red, green and blue.
         const uint column = uint(in.position.x) % 3;
-        const float3 mask = mix(float3(0.7), float3(1.0), float3(column == 0, column == 1, column == 2));
-        color.rgb *= mask * 1.2;
+        const float3 mask = mix(float3(1 - 0.3 * strength), float3(1.0),
+                                float3(column == 0, column == 1, column == 2));
+        color.rgb *= mask;
+        gain /= 1 - 0.2 * strength;
         // Corners are dimmer than the middle, as on a curved tube.
         const float2 edge = (in.texel - uniforms.origin) / uniforms.size;
         const float2 inside = edge * (1 - edge);
-        color.rgb *= pow(saturate(16 * inside.x * inside.y), 0.2);
+        color.rgb *= pow(saturate(16 * inside.x * inside.y), 0.2 * strength);
     }
+    color.rgb *= gain;
     return saturate(color);
 }

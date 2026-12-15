@@ -2,7 +2,12 @@ import MetalKit
 
 /// The display view, which also takes the keyboard. Keys with Command are left to the menus.
 final class EmulatorView: MTKView {
-    var input: InputController?
+    var input: InputController? {
+        didSet {
+            input?.captureHandler = { [weak self] captured in self?.setCaptured(captured) }
+        }
+    }
+    private var pointerHidden = false
     private var observers: [NSObjectProtocol] = []
     /// The window keeps this shape, so no space is left beside the picture.
     var pictureSize = CGSize.zero {
@@ -66,9 +71,53 @@ final class EmulatorView: MTKView {
         return super.resignFirstResponder()
     }
 
+    /// While a 1351 is captured the pointer is hidden and does not move on the screen, so it cannot
+    /// leave the window.
+    private func setCaptured(_ captured: Bool) {
+        CGAssociateMouseAndMouseCursorPosition(captured ? 0 : 1)
+        if captured != pointerHidden {
+            pointerHidden = captured
+            if captured { NSCursor.hide() } else { NSCursor.unhide() }
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                owner: self))
+    }
+
+    private func pointerMoved(_ event: NSEvent) {
+        guard let input else { return }
+        input.mouseMoved(dx: event.deltaX, dy: event.deltaY)
+        let place = convert(event.locationInWindow, from: nil)
+        if bounds.width > 0 && bounds.height > 0 {
+            input.pointerMoved(
+                to: CGPoint(x: place.x / bounds.width, y: 1 - place.y / bounds.height))
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) { pointerMoved(event) }
+    override func mouseDragged(with event: NSEvent) { pointerMoved(event) }
+    override func rightMouseDragged(with event: NSEvent) { pointerMoved(event) }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        guard let input else { return }
+        // The click that captures the mouse is not a button press.
+        if input.mousePort != nil && !input.mouseCaptured {
+            input.setMouseCaptured(true)
+        } else {
+            input.mouseButton(left: true)
+        }
     }
+
+    override func mouseUp(with event: NSEvent) { input?.mouseButton(left: false) }
+    override func rightMouseDown(with event: NSEvent) { input?.mouseButton(right: true) }
+    override func rightMouseUp(with event: NSEvent) { input?.mouseButton(right: false) }
 
     override func keyDown(with event: NSEvent) {
         guard !event.modifierFlags.contains(.command) else {

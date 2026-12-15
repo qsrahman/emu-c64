@@ -27,7 +27,8 @@ private struct SlotView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(slot.title).font(.headline)
+            Text(slot == model.currentSlot ? "\(slot.title) (current)" : slot.title)
+                .font(.headline)
             // The box has its shape whatever it holds, so the cards line up.
             Color.black.opacity(0.85)
                 .aspectRatio(384.0 / 272.0, contentMode: .fit)
@@ -41,10 +42,42 @@ private struct SlotView: View {
                     .disabled(entry?.info == nil)
                 Button("Delete", role: .destructive) { model.deleteState(in: slot) }
                     .disabled(entry == nil)
+                Menu("More") {
+                    Button("Export…") { export() }
+                        .disabled(entry == nil)
+                    Button("Import…") { importFile() }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
             }
             .controlSize(.small)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        // A state file dropped on a slot goes into it.
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first, url.pathExtension == StateStore.fileExtension else {
+                return false
+            }
+            model.importState(from: url, to: slot)
+            return true
+        }
+    }
+
+    private func export() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Emu C64 \(slot.title).\(StateStore.fileExtension)"
+        panel.allowedContentTypes = [.init(filenameExtension: StateStore.fileExtension)].compactMap(\.self)
+        if panel.runModal() == .OK, let url = panel.url {
+            model.exportState(from: slot, to: url)
+        }
+    }
+
+    private func importFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.init(filenameExtension: StateStore.fileExtension)].compactMap(\.self)
+        if panel.runModal() == .OK, let url = panel.url {
+            model.importState(from: url, to: slot)
+        }
     }
 
     @ViewBuilder private var picture: some View {

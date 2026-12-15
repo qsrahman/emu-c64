@@ -49,6 +49,10 @@ struct MachineCommands: View {
         }
         .keyboardShortcut("v", modifiers: [.command, .shift])
         .disabled(!status.powered)
+        Button("Release Mouse") {
+            model.input.setMouseCaptured(false)
+        }
+        .keyboardShortcut("g", modifiers: [.command, .control])
         Button("Swap Joystick Ports") {
             model.swapJoystickPorts()
         }

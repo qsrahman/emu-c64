@@ -155,4 +155,48 @@ final class SaveStateTests: TemporaryDirectoryTestCase {
         XCTAssertTrue(again.pausesInBackground)
         again.emulator.shutdown()
     }
+
+    func testStatesCanBeExportedImportedAndOpenedAsFiles() async throws {
+        let model = try await makeRunningModel()
+        await model.saveState()
+        let file = temporary.appending(path: "copy.c64state")
+        model.exportState(from: .quick, to: file)
+        XCTAssertNil(model.actionError)
+        XCTAssertEqual(try Data(contentsOf: file), try Data(contentsOf: states.appending(path: "quick.c64state")))
+
+        let other = StateSlot.numbered[4]
+        model.importState(from: file, to: other)
+        XCTAssertNil(model.actionError)
+        XCTAssertEqual(model.stateEntries[other]?.info?.cycles, model.stateEntries[.quick]?.info?.cycles)
+
+        // Not a state: refused, and nothing lands in the slot.
+        let junk = temporary.appending(path: "junk.c64state")
+        try Data("not a state".utf8).write(to: junk)
+        let empty = StateSlot.numbered[5]
+        model.importState(from: junk, to: empty)
+        XCTAssertNotNil(model.actionError)
+        XCTAssertNil(model.stateEntries[empty])
+
+        // Opened like any other file.
+        await model.openFile(file)
+        XCTAssertNil(model.actionError)
+        XCTAssertEqual(model.stateNotice, "Loaded copy.c64state")
+        let cycles = model.emulator.status.cycles
+        try await waitFor(model) { $0.cycles > cycles + 20_000 }
+        model.emulator.shutdown()
+    }
+
+    func testTheCurrentSlotCyclesAndWraps() async throws {
+        let model = try await makeRunningModel()
+        XCTAssertEqual(model.currentSlot, StateSlot.numbered[0])
+        model.selectSlot(offset: -1)
+        XCTAssertEqual(model.currentSlot, StateSlot.numbered[7])
+        XCTAssertEqual(model.stateNotice, "Slot 8 selected")
+        model.selectSlot(offset: 1)
+        model.selectSlot(offset: 1)
+        XCTAssertEqual(model.currentSlot, StateSlot.numbered[1])
+        await model.saveState(to: model.currentSlot)
+        XCTAssertNotNil(model.stateEntries[StateSlot.numbered[1]])
+        model.emulator.shutdown()
+    }
 }

@@ -169,6 +169,16 @@ final class Machine {
         c64_machine_set_joystick(handle, 2, port2.rawValue)
     }
 
+    /// What the SID reads from the port's paddle lines, 0 to 255 each; 255 is nothing attached.
+    func setPaddles(port: Int, _ values: PaddleValues) {
+        c64_machine_set_paddles(handle, UInt32(port), values.x, values.y)
+    }
+
+    /// A 1351 mouse moved right and down by these many counts.
+    func moveMouse(port: Int, dx: Int, dy: Int) {
+        c64_machine_move_mouse(handle, UInt32(port), Int32(clamping: dx), Int32(clamping: dy))
+    }
+
     /// Returns how many bytes the keyboard buffer took.
     func type(_ petscii: [UInt8]) -> Int {
         petscii.withUnsafeBufferPointer {

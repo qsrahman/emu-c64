@@ -71,6 +71,15 @@ See [media formats](media-formats.md) for what is checked.
 | `c64_t64_get_entry` | one file's name, load address and length |
 | `c64_t64_read_file` | writes a file as a PRG image, or with NULL gives its size |
 
+## Paddles and the mouse
+
+`c64_machine_set_paddles` sets what the SID reads from a control port's two POT lines;
+`c64_machine_move_mouse` moves a 1351 in proportional mode, which reports its position modulo 64.
+The SID sees the port that CIA 1's port A bits 7 and 6 select (01 is port 1, 10 is port 2); with
+both or neither it reads 255. Buttons are joystick lines set with `c64_machine_set_joystick`: fire
+and up for a mouse's left and right button, left and right for the first and second paddle's fire
+button. None of this is saved in a state.
+
 ## Sound
 
 | Function | Notes |

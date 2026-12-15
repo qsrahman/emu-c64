@@ -51,6 +51,8 @@ final class AppModel {
     /// A short confirmation of a save, load or rewind, shown over the picture for a moment.
     private(set) var stateNotice: String?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    /// The numbered slot that Save and Load to Current Slot use.
+    private(set) var currentSlot = StateSlot.numbered[0]
     /// What the save slots hold, as of the last save, load or look.
     private(set) var stateEntries: [StateSlot: StateEntry] = [:]
     /// Set when going to the background paused the machine, so that coming back resumes it.
@@ -77,7 +79,11 @@ final class AppModel {
         audioOutput = AudioOutput(buffer: samples)
         emulator = EmulatorController(frames: frames, audio: samples)
         renderer = DisplayRenderer(frames: frames)
-        input = InputController { [emulator] state in emulator.setInput(state) }
+        input = InputController(
+            send: { [emulator] state in emulator.setInput(state) },
+            sendMouseMove: { [emulator] port, dx, dy in
+                emulator.moveMouse(port: port, dx: dx, dy: dy)
+            })
         do {
             let directory = try DataDirectory.prepare(
                 environment: environment, applicationSupport: applicationSupport)
@@ -338,6 +344,8 @@ final class AppModel {
             case let type where type.wholeMatch(of: /p[0-9][0-9]/) != nil:
                 let data = try Self.read(url, upTo: 0x10003 + P00.headerSize)
                 try await open(P00.program(in: data), from: url, mode: mode)
+            case StateStore.fileExtension:
+                await loadStateFile(url)
             case "d64":
                 let disk = try Disk(Self.read(url, upTo: Disk.largestImage + 1))
                 await mount(disk, from: url, mode: mode)
@@ -346,7 +354,8 @@ final class AppModel {
                 await mount(archive, from: url, mode: mode)
             default:
                 programNotice =
-                    "\(name) was not opened: only PRG, P00, D64 and T64 files are supported so far."
+                    "\(name) was not opened: only PRG, P00, D64, T64 and save state files are "
+                    + "supported so far."
             }
         } catch {
             report(error, opening: name)
@@ -495,6 +504,14 @@ final class AppModel {
         dataDirectory.map { StateStore(directory: $0.appending(path: "states")) }
     }
 
+    /// Moves the current slot on (or back), wrapping around the numbered slots.
+    func selectSlot(offset: Int) {
+        let slots = StateSlot.numbered
+        let index = slots.firstIndex(of: currentSlot) ?? 0
+        currentSlot = slots[(index + offset + slots.count) % slots.count]
+        announce("\(currentSlot.title) selected")
+    }
+
     private func announce(_ text: String) {
         stateNotice = text
         noticeTask?.cancel()
@@ -537,16 +554,53 @@ final class AppModel {
             actionError = "\(slot.title) is empty"
             return
         }
-        guard let images = usableFirmware(for: "load \(slot.title)") else { return }
-        await perform(doing: "load \(slot.title)") {
-            let state = try stateStore.read(slot)
+        await load(named: slot.title) { try stateStore.read(slot) }
+    }
+
+    /// Loads a state file from anywhere, as from Finder or a drop.
+    func loadStateFile(_ url: URL) async {
+        await load(named: url.lastPathComponent) { try StateStore.read(url) }
+    }
+
+    private func load(named name: String, _ read: () throws -> Data) async {
+        guard let images = usableFirmware(for: "load \(name)") else { return }
+        await perform(doing: "load \(name)") {
+            let state = try read()
             let info = try StateInfo.inspect(state)
             try await emulator.loadState(state, model: info.model, images: images)
             renderer?.isNTSC = info.model.isNTSC
             renderer?.showsPicture = true
             pausedInBackground = false
         }
-        if actionError == nil { announce("Loaded \(slot.title)") }
+        if actionError == nil { announce("Loaded \(name)") }
+        refreshStates()
+    }
+
+    /// Copies the slot's state to a file the user chose.
+    func exportState(from slot: StateSlot, to url: URL) {
+        guard let stateStore else { return }
+        do {
+            try stateStore.read(slot).write(to: url, options: .atomic)
+            actionError = nil
+            announce("Exported \(slot.title)")
+        } catch {
+            actionError = "Could not export \(slot.title): \(error.localizedDescription)"
+        }
+    }
+
+    /// Puts a state file in the slot, if it is a state. Whether the chips accept it is found out
+    /// when it is loaded.
+    func importState(from url: URL, to slot: StateSlot) {
+        guard let stateStore else { return }
+        do {
+            let state = try StateStore.read(url)
+            _ = try StateInfo.inspect(state)
+            try stateStore.write(state, to: slot)
+            actionError = nil
+            announce("Imported into \(slot.title)")
+        } catch {
+            actionError = "Could not import \(url.lastPathComponent): \(error.localizedDescription)"
+        }
         refreshStates()
     }
 

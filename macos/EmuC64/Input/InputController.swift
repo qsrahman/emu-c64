@@ -12,10 +12,27 @@ final class InputController {
     private var pads: [(id: ObjectIdentifier, state: PadState)] = []
     private var sent = InputState()
     private let send: (InputState) -> Void
+    /// Port, then counts to the right and down.
+    private let sendMouseMove: (Int, Int, Int) -> Void
     private var observers: [NSObjectProtocol] = []
 
-    init(send: @escaping (InputState) -> Void) {
+    // The mouse. Captured, its movements are the 1351's; the pointer's place is for paddles.
+    private(set) var mouseCaptured = false
+    /// Tells the view to hide the pointer and stop it at the window's edge, or to give it back.
+    var captureHandler: ((Bool) -> Void)?
+    private var buttons: (left: Bool, right: Bool) = (false, false)
+    /// The pointer over the picture, each from 0 to 1, y downward.
+    private var pointer = CGPoint(x: 0.5, y: 0.5)
+    private var residue = CGVector.zero
+    /// A 1351 counts one step for each two points the Mac's pointer moves, about one C64 pixel.
+    static let countsPerPoint = 0.5
+
+    init(
+        send: @escaping (InputState) -> Void,
+        sendMouseMove: @escaping (Int, Int, Int) -> Void = { _, _, _ in }
+    ) {
         self.send = send
+        self.sendMouseMove = sendMouseMove
     }
 
     func apply(_ new: InputSettings) {
@@ -26,7 +43,67 @@ final class InputController {
         settings = new
         mapper.profile = new.profile
         joystickKeys = [:]
+        if mouseCaptured && mousePort == nil {
+            setMouseCaptured(false)
+        }
         update()
+    }
+
+    // MARK: Mouse
+
+    /// The port a 1351 is plugged into; port 2 if both have one.
+    var mousePort: Int? {
+        settings.port2 == .mouse ? 2 : settings.port1 == .mouse ? 1 : nil
+    }
+
+    var usesPaddles: Bool {
+        settings.port1 == .paddles || settings.port2 == .paddles
+    }
+
+    /// Only a port with a mouse can capture it.
+    func setMouseCaptured(_ captured: Bool) {
+        let captured = captured && mousePort != nil
+        guard captured != mouseCaptured else { return }
+        mouseCaptured = captured
+        residue = .zero
+        if !captured {
+            buttons = (false, false)
+        }
+        captureHandler?(captured)
+        update()
+    }
+
+    /// Movement of the pointer in points, while captured.
+    func mouseMoved(dx: Double, dy: Double) {
+        guard mouseCaptured, let port = mousePort else { return }
+        residue.dx += dx * Self.countsPerPoint
+        residue.dy += dy * Self.countsPerPoint
+        let counts = (Int(residue.dx), Int(residue.dy))
+        residue.dx -= Double(counts.0)
+        residue.dy -= Double(counts.1)
+        if counts != (0, 0) {
+            sendMouseMove(port, counts.0, counts.1)
+        }
+    }
+
+    /// Where the pointer is over the picture, each from 0 to 1 with y downward.
+    func pointerMoved(to place: CGPoint) {
+        pointer = CGPoint(x: min(max(place.x, 0), 1), y: min(max(place.y, 0), 1))
+        if usesPaddles { update() }
+    }
+
+    func mouseButton(left: Bool? = nil, right: Bool? = nil) {
+        buttons = (left ?? buttons.left, right ?? buttons.right)
+        update()
+    }
+
+    /// What the paddles read as at the pointer's place.
+    private var paddleValues: PaddleValues {
+        func value(_ position: Double) -> UInt8 {
+            let scaled = (position * 255).rounded()
+            return UInt8(settings.paddlesReversed ? 255 - scaled : scaled)
+        }
+        return PaddleValues(x: value(pointer.x), y: value(pointer.y))
     }
 
     var usesKeyboardJoystick: Bool {
@@ -67,6 +144,8 @@ final class InputController {
 
     /// For focus loss and deactivation: the key-up events will never arrive.
     func releaseAll() {
+        setMouseCaptured(false)
+        buttons = (false, false)
         mapper.releaseAll()
         joystickKeys = [:]
         screenKeys = []
@@ -135,12 +214,31 @@ final class InputController {
             case .none: []
             case .keyboard: keyboard
             case .controller: spare.popFirst() ?? []
+            // A mouse's buttons are a joystick's fire and up lines; a paddle's are left and right.
+            case .mouse: mouseCaptured ? mouseSwitches : []
+            case .paddles: paddleSwitches
             }
         }
         state.port2 = switches(for: settings.port2)
         state.port1 = switches(for: settings.port1)
+        state.paddles1 = settings.port1 == .paddles ? paddleValues : nil
+        state.paddles2 = settings.port2 == .paddles ? paddleValues : nil
         state.autofireRate = settings.autofire ? settings.autofireRate : 0
         return state
+    }
+
+    private var mouseSwitches: JoystickSwitches {
+        var switches = JoystickSwitches()
+        if buttons.left { switches.insert(.fire) }
+        if buttons.right { switches.insert(.up) }
+        return switches
+    }
+
+    private var paddleSwitches: JoystickSwitches {
+        var switches = JoystickSwitches()
+        if buttons.left { switches.insert(.left) }
+        if buttons.right { switches.insert(.right) }
+        return switches
     }
 
     private func update() {

@@ -111,4 +111,14 @@ final class ConfigurationTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(DisplaySettings(unknown.configuration.video).effect, .off)
         XCTAssertEqual(CRTEffect.allCases.map(\.shaderValue), [0, 1, 2])
     }
+
+    func testEffectStrengthIsKeptWithinItsRange() throws {
+        let strong = try load(#"{"schema_version": 1, "video": {"crt_strength": 7}}"#)
+        XCTAssertEqual(DisplaySettings(strong.configuration.video).effectStrength, 1.0)
+        let weak = try load(#"{"schema_version": 1, "video": {"crt_strength": -3}}"#)
+        XCTAssertEqual(DisplaySettings(weak.configuration.video).effectStrength, 0.2)
+        let middle = try load(#"{"schema_version": 1, "video": {"crt_strength": 0.5}}"#)
+        XCTAssertEqual(DisplaySettings(middle.configuration.video).effectStrength, 0.5)
+        XCTAssertEqual(DisplaySettings(nil).effectStrength, 1.0)
+    }
 }

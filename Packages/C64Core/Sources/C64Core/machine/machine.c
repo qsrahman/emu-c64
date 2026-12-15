@@ -199,6 +199,8 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     memset(machine->color, 0, sizeof machine->color);
     machine->cycles = 0;
     c64_keyboard_reset(&machine->keyboard);
+    memset(machine->pot, 0xFF, sizeof machine->pot);
+    memset(machine->mouse_counter, 0, sizeof machine->mouse_counter);
     machine->restore = false;
     m6502_set_state(machine->cpu, &cold);
     c64_port_set_inputs(machine->port, PORT_INPUT_LEVELS);
@@ -291,6 +293,26 @@ void c64_machine_set_key(C64Machine* machine, C64Key key, bool pressed) {
 void c64_machine_set_joystick(C64Machine* machine, unsigned port, unsigned switches) {
     if (machine != NULL) {
         c64_keyboard_set_joystick(&machine->keyboard, port, switches);
+    }
+}
+
+void c64_machine_set_paddles(C64Machine* machine, unsigned port, uint8_t x, uint8_t y) {
+    if (machine != NULL && (port == 1 || port == 2)) {
+        machine->pot[port - 1][0] = x;
+        machine->pot[port - 1][1] = y;
+    }
+}
+
+/* The 1351 sends its position modulo 64 in bits 6 to 1 of the POT value. An increase in X moves the
+ * pointer right, and an increase in Y moves it up (the 1351 manual's driver subtracts it). */
+void c64_machine_move_mouse(C64Machine* machine, unsigned port, int dx, int dy) {
+    if (machine != NULL && (port == 1 || port == 2)) {
+        uint8_t* counter = machine->mouse_counter[port - 1];
+
+        counter[0] = (uint8_t)((counter[0] + dx) & 0x3F);
+        counter[1] = (uint8_t)((counter[1] - dy) & 0x3F);
+        machine->pot[port - 1][0] = (uint8_t)(counter[0] << 1);
+        machine->pot[port - 1][1] = (uint8_t)(counter[1] << 1);
     }
 }
 

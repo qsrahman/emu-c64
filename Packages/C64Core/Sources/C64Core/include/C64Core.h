@@ -249,6 +249,19 @@ void c64_machine_reset(C64Machine* machine);
 void c64_machine_set_key(C64Machine* machine, C64Key key, bool pressed);
 /* port is 1 or 2; switches is a combination of C64_JOY_*. */
 void c64_machine_set_joystick(C64Machine* machine, unsigned port, unsigned switches);
+/* Paddles and the 1351 mouse. The SID reads one control port's two POT lines at a time, chosen by
+ * CIA 1's port A bits 7 and 6 (01 for port 1, 10 for port 2); with nothing attached, or neither
+ * selected, they read 255. The settling time of the real lines is not modeled: the value is there
+ * at once.
+ *
+ * Paddles: x and y are the values the SID reads, 0 to 255. A paddle's fire button is a joystick
+ * line: C64_JOY_LEFT for the first paddle of a port and C64_JOY_RIGHT for the second (set with
+ * c64_machine_set_joystick). Replaces anything set before, including a mouse. */
+void c64_machine_set_paddles(C64Machine* machine, unsigned port, uint8_t x, uint8_t y);
+/* A 1351 mouse in proportional mode moved by dx to the right and dy down, in counts. The mouse
+ * sends its position modulo 64, as software reads it. Its left button is C64_JOY_FIRE and its right
+ * button is C64_JOY_UP, set with c64_machine_set_joystick. */
+void c64_machine_move_mouse(C64Machine* machine, unsigned port, int dx, int dy);
 /* Puts PETSCII text into the KERNAL's keyboard buffer, as if typed, when the buffer is empty.
  * Returns how many bytes it took, which may be 0: offer the rest again later. Only software that
  * reads the keyboard through the KERNAL sees it. */

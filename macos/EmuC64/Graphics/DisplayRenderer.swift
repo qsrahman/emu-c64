@@ -7,7 +7,7 @@ private struct DisplayUniforms {
     var size: SIMD2<Float>
     var texture: SIMD2<Float>
     var effect: Float
-    var padding: Float = 0
+    var strength: Float
 }
 
 /// A copy of one frame, owned on the Swift side.
@@ -132,7 +132,8 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
             origin: SIMD2(Float(crop.minX), Float(crop.minY)),
             size: SIMD2(Float(crop.width), Float(crop.height)),
             texture: SIMD2(Float(C64_FRAME_MAX_WIDTH), Float(C64_FRAME_MAX_HEIGHT)),
-            effect: settings.effect.shaderValue)
+            effect: settings.effect.shaderValue,
+            strength: Float(settings.effectStrength))
         encoder.setViewport(
             MTLViewport(
                 originX: target.minX, originY: target.minY, width: target.width,

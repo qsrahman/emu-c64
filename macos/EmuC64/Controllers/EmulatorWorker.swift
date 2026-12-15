@@ -62,6 +62,8 @@ enum MachineCommand: Sendable {
     case rewind
     /// How many seconds of history to keep; 0 stops keeping any.
     case setRewindSeconds(Int)
+    /// A 1351 on this port moved right and down by these many counts.
+    case moveMouse(port: Int, dx: Int, dy: Int)
 }
 
 enum ProgramError: LocalizedError {
@@ -252,8 +254,12 @@ final class EmulatorWorker: @unchecked Sendable {
         case .setVoiceMute(let value):
             voiceMute = value
             machine?.setVoiceMute(value)
+        case .moveMouse(let port, let dx, let dy):
+            machine?.moveMouse(port: port, dx: dx, dy: dy)
         case .setInput(let value):
+            let before = input
             input = value
+            applyPaddles(before: before)
             // Joysticks act at once; keys are paced.
             applyJoysticks()
             keys.push(value.keys)
@@ -288,6 +294,7 @@ final class EmulatorWorker: @unchecked Sendable {
         // What is held now is held on the new machine.
         autofire = [Autofire(), Autofire()]
         applyJoysticks()
+        applyPaddles(before: InputState())
         paused = false
         catchUps = 0
         warp = false
@@ -344,6 +351,16 @@ final class EmulatorWorker: @unchecked Sendable {
         }
         if try machine.loadProgram(data).isBasic && run {
             typing = ArraySlice(PETSCII.encode("RUN\n"))
+        }
+    }
+
+    /// Paddles are state: when a port stops having them, the machine is told there are none.
+    private func applyPaddles(before: InputState) {
+        guard let machine else { return }
+        for (port, old, new) in [
+            (1, before.paddles1, input.paddles1), (2, before.paddles2, input.paddles2),
+        ] where old != new {
+            machine.setPaddles(port: port, new ?? .none)
         }
     }
 

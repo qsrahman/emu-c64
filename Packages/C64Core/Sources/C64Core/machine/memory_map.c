@@ -33,6 +33,16 @@ static void port_pins(const C64Machine* m, unsigned chip, C64Byte* a, C64Byte* b
 
 /* ---- I/O area, $D000-$DFFF ---- */
 
+/* The SID sees one control port's POT lines at a time, chosen by CIA 1's port A bits 7 and 6: 01
+ * connects port 1 and 10 connects port 2. With both or neither, nothing is connected and the
+ * reading is 255 (what happens on real hardware then is not modeled). reg is 0 for X and 1 for
+ * Y. */
+static C64Byte pot_value(const C64Machine* m, unsigned reg) {
+    const unsigned select = ((m->cia[0].port_a | (C64Byte)~m->cia[0].ddr_a) >> 6) & 3u;
+
+    return (select == 1u || select == 2u) ? m->pot[select - 1u][reg] : 0xFFu;
+}
+
 /* Everything here but the VIC-II's collision registers reads without side effects. */
 static C64Byte io_peek(const C64Machine* m, C64Word address) {
     const unsigned page = (address >> 8) & 0x0Fu;
@@ -42,6 +52,9 @@ static C64Byte io_peek(const C64Machine* m, C64Word address) {
         return c64_vicii_peek(&m->vic, address);
     }
     if (page < 0x8) {
+        if ((address & 0x1Fu) == 0x19u || (address & 0x1Fu) == 0x1Au) {
+            return pot_value(m, (address & 0x1Fu) - 0x19u);
+        }
         return c64_sid_read(&m->sid, address);
     }
     if (page < 0xC) {

@@ -54,8 +54,15 @@ later core that changes the SID's arithmetic, which is what the section versions
 ## The app
 
 States live in `states/` of the data directory: `quick.c64state` and `slot-1` to `slot-8`. The
-Save States window (File menu) shows each slot with its thumbnail, date, model and time. Quick
-Save and Quick Load are ⌥⌘S and ⌥⌘L. A state carries its own machine model, so loading one into an
+Save States window (File menu) shows each slot with its thumbnail, date, model and time, and marks
+the current slot. Quick
+Save and Quick Load are ⌥⌘S and ⌥⌘L. ⌥⌘] and ⌥⌘[ move the current slot on and back, and ⇧⌥⌘S and
+⇧⌥⌘L save to and load from it, so slots can be used without the window.
+
+Each slot's More menu exports its state to any file (`.c64state`) and imports one into it; a state
+file dropped on a slot is imported too. Double-clicking a `.c64state` in Finder, or dropping it on
+the main window, loads it at once. An imported file is checked as a container only; the chips'
+checks happen when it is loaded, and a bad one is refused without disturbing the machine. A state carries its own machine model, so loading one into an
 app set to the other standard builds the right machine; the Machine menu's model setting is left
 alone. A load builds a new machine and swaps it in only after it succeeded, so a bad file leaves
 the running machine running.

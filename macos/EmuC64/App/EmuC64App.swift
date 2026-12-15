@@ -56,6 +56,20 @@ struct EmuC64App: App {
                 Button("Quick Load") { Task { await model.loadState() } }
                     .keyboardShortcut("l", modifiers: [.command, .option])
                     .disabled(model.stateEntries[.quick]?.info == nil)
+                Button("Save to \(model.currentSlot.title)") {
+                    Task { await model.saveState(to: model.currentSlot) }
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option, .shift])
+                .disabled(!model.emulator.mode.powered)
+                Button("Load from \(model.currentSlot.title)") {
+                    Task { await model.loadState(from: model.currentSlot) }
+                }
+                .keyboardShortcut("l", modifiers: [.command, .option, .shift])
+                .disabled(model.stateEntries[model.currentSlot]?.info == nil)
+                Button("Next Slot") { model.selectSlot(offset: 1) }
+                    .keyboardShortcut("]", modifiers: [.command, .option])
+                Button("Previous Slot") { model.selectSlot(offset: -1) }
+                    .keyboardShortcut("[", modifiers: [.command, .option])
                 ShowStatesButton()
                 Divider()
                 Button("Show Last Screenshot") {

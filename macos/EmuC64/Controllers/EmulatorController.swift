@@ -58,6 +58,10 @@ final class EmulatorController {
         worker.post(.setInput(input))
     }
 
+    func moveMouse(port: Int, dx: Int, dy: Int) {
+        worker.post(.moveMouse(port: port, dx: dx, dy: dy))
+    }
+
     func type(_ petscii: [UInt8]) {
         worker.post(.type(petscii))
     }
