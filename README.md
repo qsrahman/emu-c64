@@ -14,7 +14,8 @@ disk drive, tape or cartridge support** yet ([media formats](docs/media-formats.
 ## Install
 
 Download the disk image from the [latest release](https://github.com/qsrahman/emu-c64/releases/latest)
-and drag **Emu C64** onto **Applications**. It needs macOS 14 or later on Apple silicon.
+and drag **Emu C64** onto **Applications**. It needs macOS 14 or later on Apple silicon (macOS 14
+itself has not been tried).
 
 The app is not notarized, so macOS blocks it the first time. Try to open it, then choose **Open
 Anyway** under **System Settings > Privacy & Security** (on macOS 14, right-click > **Open** also
