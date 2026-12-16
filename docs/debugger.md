@@ -7,11 +7,12 @@ times a second, and everything it does is a command to the worker.
 
 | Area | What is there |
 |---|---|
-| Control | Continue and pause; Step (⌘'), Step Over (⇧⌘'), Step Cycle (⌥⌘'); soft reset |
+| Control | Continue and pause; Step (⌘'), Step Over (⇧⌘'), Step Cycle (⌥⌘'), Advance Frame (⌃⌘'); soft reset |
 | Code | Disassembly from the instruction under way, or from an address typed in; breakpoints by address; on each line, run to here, and for a jump, call or branch, list where it goes |
+| Watchpoints | Stop after an instruction that reads or writes an address; the line under them says which instruction, what value |
 | Memory | 256 bytes as the CPU sees them or as the RAM alone; search; writing a byte while paused |
 | Chips | Banking and the memory map, VIC-II, both CIAs, SID, and the serial bus lines the C64 drives |
-| Trace | The last 256 bus cycles, while "Record bus cycles" is on |
+| Trace | The last 256 bus cycles, while "Record bus cycles" is on; Save Trace writes all 4096 recorded |
 | Bus overlay | Tints the picture: red where the VIC-II holds the bus, yellow where the CPU writes |
 | Labels | Load Labels reads VICE `al C:c000 .name` lines and `name = $c000` lines, up to 1 MiB |
 
@@ -22,6 +23,11 @@ times a second, and everything it does is a command to the worker.
   Breakpoints stay while the window is closed, across power cycles and across launches (they are in
   `config.json` under `debugger`, with the path of the label file loaded last), so one in the KERNAL
   stops the next power on.
+- A **watchpoint** stops when the instruction, or interrupt sequence, that made the access has
+  finished, so the listing has moved past it. Every CPU bus access counts, instruction fetches and
+  the 6502's dummy accesses included. VIC-II fetches do not, nor does `$0000`/`$0001`, which is
+  inside the CPU. Watchpoints are kept like breakpoints.
+- **Frame** runs to the next completed video frame, or stops earlier at a breakpoint or watchpoint.
 - **Run to here** stops the next time the CPU arrives at that line, or at a breakpoint before it.
 - **Pause** stops between any two cycles, so PC may point inside an instruction. The listing starts at
   the instruction's first byte. After loading a state saved mid-instruction, that start is not known
@@ -35,6 +41,6 @@ times a second, and everything it does is a command to the worker.
 
 ## Not there
 
-Watchpoints, conditional breakpoints, an assembler, and drive or cartridge state (they do not exist
+Conditional breakpoints and watchpoints, watching a range of addresses, an assembler, and drive or cartridge state (they do not exist
 yet). Performance counters are in Settings >
 Diagnostics.

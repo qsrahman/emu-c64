@@ -1,0 +1,41 @@
+# Release notes
+
+## Next version (after 0.6.9)
+
+Emu C64 is a Commodore 64 emulator for macOS. It brings no firmware: supply your own BASIC, KERNAL
+and character ROMs ([ROMs](roms.md)).
+
+### Requirements and testing
+
+- macOS 14 or later on Apple silicon. Intel Macs are not supported.
+- Developed and run only on macOS 27. It has not been run on macOS 14 to 26.
+- The build is ad hoc signed and **not notarized**. On another Mac, Gatekeeper refuses it until you
+  right-click it and choose Open.
+
+### What it does
+
+- PAL and NTSC machines with a 6581 or 8580 SID.
+- Keyboard, two joystick ports (keyboard or game controller) with autofire, and a 1351 mouse or
+  paddles.
+- Opens PRG and P00 programs, and runs programs from D64 disk images and T64 archives.
+- Save states with thumbnails, ten slots and rewind.
+- CRT picture effects, screenshots, warp, and pausing in the background.
+- A debugger: stepping, breakpoints, watchpoints, disassembly, memory, chips, bus trace and overlay.
+
+### New since 0.6.9
+
+- Read and write watchpoints.
+- Advance by one video frame (Debug > Advance Frame).
+- Save the recorded bus cycles to a text file.
+- File > Copy Screenshot (⇧⌘C).
+
+### Limitations
+
+- No 1541 disk drive, datasette or cartridges. A D64 or T64 is read by the app, so software that
+  loads more files, uses a fast loader or checks copy protection does not run.
+- Not cycle-accurate, and the SID is an approximation. Some software will not run.
+- No physical game controller has been tried, and audio has not been tried across an output device
+  change.
+- No ROM revision is recognized: images of the right size are used and labelled unrecognized.
+
+[Compatibility](compatibility.md) has the test results and troubleshooting.

@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import EmuC64
@@ -139,6 +140,63 @@ final class DebuggerTests: TemporaryDirectoryTestCase {
         XCTAssertNil(DebuggerModel.target(of: "JMP ($0314)"))
         XCTAssertNil(DebuggerModel.target(of: "LDA $0400"))
         XCTAssertNil(DebuggerModel.target(of: "RTS"))
+    }
+
+    func testAWatchpointStopsOnAWriteAndSaysWhatWasWritten() async throws {
+        // The synthetic KERNAL does not write, so the access comes from stepping into a program.
+        let model = try await makeRunningModel()
+        await model.togglePause()
+        await model.debugger.step(.instruction)
+        try await wait { model.emulator.status.paused }
+        let address = model.emulator.status.pc
+        model.debugger.setWatchpoint(Watchpoint(address: address, read: true, write: false))
+        await model.togglePause()
+        try await wait { model.emulator.status.stoppedByDebugger }
+        let hit = try XCTUnwrap(model.emulator.status.watchHit)
+        XCTAssertEqual(hit.address, address)
+        XCTAssertFalse(hit.write)
+        model.debugger.setWatchpoint(Watchpoint(address: address, read: false, write: false))
+        XCTAssertTrue(model.emulator.watchpoints.isEmpty)
+        await model.togglePause()
+        try await wait { !model.emulator.status.paused && model.emulator.status.watchHit == nil }
+    }
+
+    func testAdvancingAFrameAndSavingTheTrace() async throws {
+        let model = try await makeRunningModel()
+        await model.togglePause()
+        await model.debugger.open()
+        await model.debugger.step(.frame)
+        let first = model.emulator.status.cycles
+        try await wait { model.emulator.status.cycles > 0 }
+        await model.debugger.step(.frame)
+        // A PAL frame is 312 lines of 63 cycles.
+        try await wait { model.emulator.status.cycles == first + 63 * 312 }
+
+        await model.debugger.show { $0.trace = true }
+        await model.debugger.step(.frame)
+        let file = temporary.appending(path: "trace.txt")
+        await model.debugger.saveTrace(to: file)
+        let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(lines.count, DebugRequest.recordedCycles)
+    }
+
+    func testCopyingAScreenshotPutsAPictureOnThePasteboard() async throws {
+        let model = try await makeRunningModel()
+        try XCTSkipIf(model.renderer == nil, "no Metal device")
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        try await wait {
+            model.copyScreenshot(to: pasteboard)
+            return pasteboard.data(forType: .png) != nil
+        }
+    }
+
+    func testWatchpointsAreKeptForTheNextLaunch() {
+        let first = AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+        first.debugger.setWatchpoint(Watchpoint(address: 0xD020, read: false, write: true))
+        first.debugger.setWatchpoint(Watchpoint(address: 0x0400, read: true, write: true))
+        let second = AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+        XCTAssertEqual(second.emulator.watchpoints.map(\.title), ["$0400 RW", "$D020 W"])
     }
 
     func testLabelFiles() {

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -649,6 +650,18 @@ final class AppModel {
         } catch {
             report(error)
         }
+    }
+
+    /// Puts the picture on the pasteboard, cropped like a saved screenshot.
+    func copyScreenshot(to pasteboard: NSPasteboard = .general) {
+        guard let renderer else { return }
+        renderer.update()
+        guard let png = Screenshot.pngData(renderer.lastFrame, border: settings.border) else {
+            return
+        }
+        pasteboard.clearContents()
+        pasteboard.setData(png, forType: .png)
+        announce("Screenshot copied")
     }
 
     private func perform(_ action: () async throws -> Void) async {

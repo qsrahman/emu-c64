@@ -35,6 +35,7 @@ struct C64Machine {
     C64PlaLines lines;
     bool powered;
     C64Cycle cycles;
+    uint64_t frames_finished;
     C64Byte color[COLOR_RAM_SIZE];
     C64Cia cia[2];        /* CIA 1 at $DC00, CIA 2 at $DD00 */
     C64Keyboard keyboard; /* the matrix and the joysticks */
@@ -53,6 +54,11 @@ struct C64Machine {
     C64Word instruction_address; /* the PC at the last instruction boundary */
     uint8_t breakpoints[0x10000 / 8];
     unsigned breakpoint_count;
+    uint8_t watch_read[0x10000 / 8];
+    uint8_t watch_write[0x10000 / 8];
+    unsigned watch_count; /* addresses with either */
+    bool watch_pending;   /* hit, and the instruction is not over yet */
+    C64WatchHit watch_hit;
     bool stepping_over;
     C64Word step_address; /* where a step over ends, */
     C64Byte step_sp;      /* with the stack at least this far unwound */

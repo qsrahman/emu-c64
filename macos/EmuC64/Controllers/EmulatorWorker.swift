@@ -23,6 +23,8 @@ struct MachineStatus: Equatable, Sendable {
     var catchUps = 0
     /// Paused because a breakpoint was reached or a step over finished.
     var stoppedByDebugger = false
+    /// The access that stopped it, if a watchpoint did.
+    var watchHit: WatchHit?
 
     var mode: MachineMode {
         MachineMode(powered: powered, paused: paused, warp: warp)
@@ -67,6 +69,9 @@ enum MachineCommand: Sendable {
     /// A 1351 on this port moved right and down by these many counts.
     case moveMouse(port: Int, dx: Int, dy: Int)
     case setBreakpoints(Set<UInt16>)
+    case setWatchpoints([Watchpoint])
+    /// Puts the recorded bus cycles in the sink, a line each.
+    case readTrace(StateSink)
     /// What to copy out for the debugger with each status; nil when nobody is looking.
     case watch(DebugRequest?)
     case setBusOverlay(Bool)
@@ -139,6 +144,8 @@ final class EmulatorWorker: @unchecked Sendable {
     private var history: [(cycles: UInt64, state: Data)] = []
     private var historyLimit = EmulatorWorker.defaultHistoryLimit
     private var breakpoints: Set<UInt16> = []
+    private var watchpoints: [Watchpoint] = []
+    private var watchHit: WatchHit?
     private var watched: DebugRequest?
     private var busOverlay = false
     private var stoppedByDebugger = false
@@ -261,6 +268,13 @@ final class EmulatorWorker: @unchecked Sendable {
         case .setBreakpoints(let value):
             breakpoints = value
             machine?.setBreakpoints(value)
+        case .setWatchpoints(let value):
+            watchpoints = value
+            machine?.setWatchpoints(value)
+        case .readTrace(let sink):
+            guard let machine else { throw ProgramError.machineOff }
+            let lines = machine.traceLines(DebugRequest.recordedCycles)
+            sink.data = Data(lines.map { $0 + "\n" }.joined().utf8)
         case .watch(let value):
             watched = value
             applyCapture()
@@ -272,6 +286,7 @@ final class EmulatorWorker: @unchecked Sendable {
         case .runTo(let address):
             guard let machine else { throw ProgramError.machineOff }
             stoppedByDebugger = false
+            watchHit = nil
             machine.run(to: address)
             paused = false
             restartSound()
@@ -284,6 +299,7 @@ final class EmulatorWorker: @unchecked Sendable {
         case .setPaused(let value):
             machine?.cancelStepOver()
             stoppedByDebugger = false
+            watchHit = nil
             paused = value && machine != nil
             restartSound()
             restartClock()
@@ -335,8 +351,10 @@ final class EmulatorWorker: @unchecked Sendable {
         history = []
         machine = new
         machine?.setBreakpoints(breakpoints)
+        machine?.setWatchpoints(watchpoints)
         applyCapture()
         stoppedByDebugger = false
+        watchHit = nil
         // What is held now is held on the new machine.
         autofire = [Autofire(), Autofire()]
         applyJoysticks()
@@ -357,10 +375,15 @@ final class EmulatorWorker: @unchecked Sendable {
         guard let machine else { throw ProgramError.machineOff }
         machine.cancelStepOver()
         stoppedByDebugger = false
+        watchHit = nil
         paused = true
         switch kind {
         case .cycle: try machine.run(cycles: 1)
         case .instruction: try machine.step()
+        case .frame:
+            if let stop = try machine.runFrame() {
+                note(stop)
+            }
         case .over:
             // A subroutine runs at the usual pace until it returns.
             if machine.beginStepOver() {
@@ -371,6 +394,13 @@ final class EmulatorWorker: @unchecked Sendable {
         }
         restartSound()
         restartClock()
+    }
+
+    private func note(_ stop: DebugStop) {
+        stoppedByDebugger = true
+        if case .watch(let hit) = stop {
+            watchHit = hit
+        }
     }
 
     /// Keeps a state about every second of emulated time, if the machine is running at its own
@@ -486,13 +516,13 @@ final class EmulatorWorker: @unchecked Sendable {
         }
         if cycles > 0 {
             // Cannot fail: the machine is powered for as long as it exists.
-            let stopped = (try? machine.runDebug(cycles: cycles)) == true
+            let stop = (try? machine.runDebug(cycles: cycles)) ?? nil
             if !warp {
                 recordHistory(machine)
             }
-            if stopped {
+            if let stop {
                 paused = true
-                stoppedByDebugger = true
+                note(stop)
                 restartSound()
                 restartClock()
                 publish()
@@ -525,6 +555,7 @@ final class EmulatorWorker: @unchecked Sendable {
             status.pc = snapshot.pc
             status.catchUps = catchUps
             status.stoppedByDebugger = stoppedByDebugger
+            status.watchHit = watchHit
         }
         onStatus(status)
         if let watched {

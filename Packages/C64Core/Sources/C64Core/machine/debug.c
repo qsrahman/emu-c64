@@ -205,21 +205,98 @@ void c64_machine_clear_breakpoints(C64Machine* machine) {
     }
 }
 
+static bool bit_at(const uint8_t* bits, C64Word address) {
+    return (bits[address >> 3] & (1u << (address & 7u))) != 0;
+}
+
+static void put_bit(uint8_t* bits, C64Word address, bool value) {
+    const uint8_t mask = (uint8_t)(1u << (address & 7u));
+
+    bits[address >> 3] =
+        (uint8_t)(value ? bits[address >> 3] | mask : bits[address >> 3] & (uint8_t)~mask);
+}
+
+void c64_machine_set_watchpoint(C64Machine* machine, C64Word address, unsigned access) {
+    if (machine == NULL) {
+        return;
+    }
+    const bool was = bit_at(machine->watch_read, address) || bit_at(machine->watch_write, address);
+    const bool now = (access & (C64_WATCH_READ | C64_WATCH_WRITE)) != 0;
+
+    put_bit(machine->watch_read, address, (access & C64_WATCH_READ) != 0);
+    put_bit(machine->watch_write, address, (access & C64_WATCH_WRITE) != 0);
+    if (now != was) {
+        machine->watch_count += now ? 1u : -1u;
+    }
+    machine->watch_pending = false;
+}
+
+void c64_machine_clear_watchpoints(C64Machine* machine) {
+    if (machine != NULL) {
+        memset(machine->watch_read, 0, sizeof machine->watch_read);
+        memset(machine->watch_write, 0, sizeof machine->watch_write);
+        machine->watch_count = 0;
+        machine->watch_pending = false;
+    }
+}
+
+void c64_machine_get_watch_hit(const C64Machine* machine, C64WatchHit* out) {
+    if (machine != NULL && out != NULL) {
+        *out = machine->watch_hit;
+    }
+}
+
+/* Remembers the first watched access of an instruction. */
+static void check_watchpoints(C64Machine* m) {
+    const C64CycleTrace* trace = &m->trace;
+
+    if (m->watch_pending || trace->access == C64_BUS_NONE) {
+        return;
+    }
+    const bool write = trace->access == C64_BUS_WRITE;
+    if (bit_at(write ? m->watch_write : m->watch_read, trace->address)) {
+        m->watch_pending = true;
+        m->watch_hit = (C64WatchHit){ .address = trace->address,
+                                      .value = trace->value,
+                                      .write = write,
+                                      .instruction_address = m->instruction_address };
+    }
+}
+
 /* Why to stop at the boundary the CPU has just reached. */
 static C64Stop stop_at_boundary(C64Machine* m) {
     M6502State cpu;
+    C64Stop stop = C64_STOP_NONE;
 
     m6502_get_state(m->cpu, &cpu);
-    if (m->breakpoint_count != 0 && breakpoint_at(m, cpu.pc)) {
-        m->stepping_over = false;
-        return C64_STOP_BREAKPOINT;
+    if (m->watch_pending) {
+        stop = C64_STOP_WATCHPOINT;
+    } else if (m->breakpoint_count != 0 && breakpoint_at(m, cpu.pc)) {
+        stop = C64_STOP_BREAKPOINT;
+    } else if (m->stepping_over && cpu.pc == m->step_address && cpu.sp >= m->step_sp) {
+        /* The stack check keeps a recursive call from ending the step one level too deep. */
+        stop = C64_STOP_STEP;
     }
-    /* The stack check keeps a recursive call from ending the step one level too deep. */
-    if (m->stepping_over && cpu.pc == m->step_address && cpu.sp >= m->step_sp) {
+    if (stop != C64_STOP_NONE) {
+        m->watch_pending = false;
         m->stepping_over = false;
-        return C64_STOP_STEP;
     }
-    return C64_STOP_NONE;
+    return stop;
+}
+
+/* One cycle of a run that may stop. between says whether the CPU was between two instructions
+ * before it, and is updated. */
+static C64Stop debug_cycle(C64Machine* m, bool* between) {
+    machine_run_cycle(m, m->cycles);
+    m->cycles++;
+    if (m->watch_count != 0) {
+        check_watchpoints(m);
+    }
+    /* Only on arriving: a CPU held at a boundary, or resuming from one, does not stop. */
+    const bool now = m6502_at_boundary(m->cpu);
+    const bool arrived = now && !*between;
+    *between = now;
+    return arrived ? stop_at_boundary(m) : C64_STOP_NONE;
 }
 
 C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* stop,
@@ -228,7 +305,7 @@ C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* st
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
     }
     *stop = C64_STOP_NONE;
-    if (machine->breakpoint_count == 0 && !machine->stepping_over) {
+    if (machine->breakpoint_count == 0 && machine->watch_count == 0 && !machine->stepping_over) {
         return c64_machine_run_cycles(machine, count, error);
     }
     if (!machine->powered) {
@@ -236,14 +313,23 @@ C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* st
     }
     bool between = m6502_at_boundary(machine->cpu);
     for (uint64_t i = 0; i < count && *stop == C64_STOP_NONE; i++) {
-        machine_run_cycle(machine, machine->cycles);
-        machine->cycles++;
-        /* Only on arriving: a CPU held at a boundary, or resuming from one, does not stop. */
-        const bool now = m6502_at_boundary(machine->cpu);
-        if (now && !between) {
-            *stop = stop_at_boundary(machine);
-        }
-        between = now;
+        *stop = debug_cycle(machine, &between);
+    }
+    return C64_RESULT_OK;
+}
+
+C64Result c64_machine_run_frame(C64Machine* machine, C64Stop* stop, C64Error* error) {
+    if (machine == NULL || stop == NULL) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
+    }
+    *stop = C64_STOP_NONE;
+    if (!machine->powered) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
+    }
+    const uint64_t frame = machine->frames_finished;
+    bool between = m6502_at_boundary(machine->cpu);
+    while (machine->frames_finished == frame && *stop == C64_STOP_NONE) {
+        *stop = debug_cycle(machine, &between);
     }
     return C64_RESULT_OK;
 }
@@ -255,6 +341,7 @@ C64Result c64_machine_step(C64Machine* machine, C64Error* error) {
     if (!machine->powered) {
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
     }
+    machine->watch_pending = false; /* stepping is already looking */
     bool between = m6502_at_boundary(machine->cpu);
     for (unsigned i = 0; i < STEP_LIMIT; i++) {
         machine_run_cycle(machine, machine->cycles);

@@ -34,7 +34,8 @@ struct EmulatorDisplayContainer: View {
         } else if status.jammed {
             "The CPU is halted. Reset to continue."
         } else if status.paused && status.stoppedByDebugger {
-            "Stopped by the debugger at \(hex(status.pc))"
+            status.watchHit.map { "Watchpoint: \($0.text)" }
+                ?? "Stopped by the debugger at \(hex(status.pc))"
         } else if status.paused {
             "Paused"
         } else {

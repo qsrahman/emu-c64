@@ -14,10 +14,42 @@ struct DebugRequest: Equatable, Sendable {
     static let memoryBytes = 256
     static let instructions = 40
     static let traceCycles = 256
+    /// All the machine keeps, for saving to a file.
+    static let recordedCycles = 4096
 }
 
 enum StepKind: Sendable {
-    case instruction, over, cycle
+    case instruction, over, cycle, frame
+}
+
+/// Stop after an instruction that reads or writes the address.
+struct Watchpoint: Codable, Equatable, Sendable {
+    var address: UInt16
+    var read: Bool
+    var write: Bool
+
+    /// "$D020 RW".
+    var title: String { "\(hex(address)) \(read ? "R" : "")\(write ? "W" : "")" }
+}
+
+/// The access a watchpoint caught.
+struct WatchHit: Equatable, Sendable {
+    let address: UInt16
+    let value: UInt8
+    let write: Bool
+    let instructionAddress: UInt16
+
+    var text: String {
+        "\(hex(instructionAddress)) \(write ? "wrote" : "read") \(hex(value)) "
+            + "\(write ? "to" : "from") \(hex(address))"
+    }
+}
+
+/// Why a run returned before doing all it was asked.
+enum DebugStop: Equatable, Sendable {
+    /// A breakpoint, or the end of a step over or a run to an address.
+    case arrived
+    case watch(WatchHit)
 }
 
 /// Copies of what the machine holds, for showing. Nothing in it refers back to the machine.
@@ -84,14 +116,45 @@ extension Machine {
             (trace ? UInt32(C64_CAPTURE_TRACE) : 0) | (overlay ? UInt32(C64_CAPTURE_OVERLAY) : 0))
     }
 
-    /// Runs, stopping early at a breakpoint or the end of a step over; true if it did.
-    func runDebug(cycles: UInt64) throws -> Bool {
+    func setWatchpoints(_ watchpoints: [Watchpoint]) {
+        c64_machine_clear_watchpoints(handle)
+        for watchpoint in watchpoints {
+            c64_machine_set_watchpoint(
+                handle, watchpoint.address,
+                (watchpoint.read ? UInt32(C64_WATCH_READ) : 0)
+                    | (watchpoint.write ? UInt32(C64_WATCH_WRITE) : 0))
+        }
+    }
+
+    /// Runs, stopping early for the debugger; nil if it did not.
+    func runDebug(cycles: UInt64) throws -> DebugStop? {
         var stop = C64_STOP_NONE
         var error = C64Error()
         guard c64_machine_run_debug(handle, cycles, &stop, &error) == C64_RESULT_OK else {
             throw CoreError(error)
         }
-        return stop != C64_STOP_NONE
+        return debugStop(stop)
+    }
+
+    /// Runs to the end of a video frame, or stops early as `runDebug` does.
+    func runFrame() throws -> DebugStop? {
+        var stop = C64_STOP_NONE
+        var error = C64Error()
+        guard c64_machine_run_frame(handle, &stop, &error) == C64_RESULT_OK else {
+            throw CoreError(error)
+        }
+        return debugStop(stop)
+    }
+
+    private func debugStop(_ stop: C64Stop) -> DebugStop? {
+        if stop == C64_STOP_NONE { return nil }
+        guard stop == C64_STOP_WATCHPOINT else { return .arrived }
+        var hit = C64WatchHit()
+        c64_machine_get_watch_hit(handle, &hit)
+        return .watch(
+            WatchHit(
+                address: hit.address, value: hit.value, write: hit.write,
+                instructionAddress: hit.instruction_address))
     }
 
     func step() throws {
@@ -148,13 +211,14 @@ extension Machine {
             at: request.memoryAddress, count: DebugRequest.memoryBytes, ramView: request.ramView)
         snapshot.chips = Self.sections(state)
         if request.trace {
-            snapshot.trace = traceLines()
+            snapshot.trace = traceLines(DebugRequest.traceCycles)
         }
         return snapshot
     }
 
-    private func traceLines() -> [String] {
-        var trace = [C64CycleTrace](repeating: C64CycleTrace(), count: DebugRequest.traceCycles)
+    /// The most recent recorded cycles, oldest first, a line each.
+    func traceLines(_ most: Int) -> [String] {
+        var trace = [C64CycleTrace](repeating: C64CycleTrace(), count: most)
         let count = trace.withUnsafeMutableBufferPointer {
             c64_machine_read_trace(handle, $0.baseAddress, $0.count)
         }

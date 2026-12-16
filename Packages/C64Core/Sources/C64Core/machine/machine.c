@@ -40,6 +40,7 @@ static const uint32_t palettes[C64_PALETTE_COUNT][16] = {
 
 static void finish_frame(C64Machine* m) {
     m->vic.frame_done = false;
+    m->frames_finished++;
     if (m->frames != NULL) {
         if ((m->capture & C64_CAPTURE_OVERLAY) != 0) {
             machine_apply_overlay(m);
@@ -204,6 +205,7 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     machine->history_count = 0;
     machine->history_next = 0;
     machine->stepping_over = false;
+    machine->watch_pending = false;
     memset(machine->bus_map, 0, sizeof machine->bus_map);
     c64_keyboard_reset(&machine->keyboard);
     memset(machine->pot, 0xFF, sizeof machine->pot);

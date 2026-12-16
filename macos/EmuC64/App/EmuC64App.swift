@@ -49,6 +49,9 @@ struct EmuC64App: App {
                 Button("Save Screenshot") { model.saveScreenshot() }
                     .keyboardShortcut("s")
                     .disabled(!model.emulator.mode.powered)
+                Button("Copy Screenshot") { model.copyScreenshot() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .disabled(!model.emulator.mode.powered)
                 Divider()
                 Button("Quick Save") { Task { await model.saveState() } }
                     .keyboardShortcut("s", modifiers: [.command, .option])
@@ -130,6 +133,9 @@ private struct DebugCommands: View {
             .disabled(!powered)
         Button("Step Cycle") { Task { await model.debugger.step(.cycle) } }
             .keyboardShortcut("'", modifiers: [.command, .option])
+            .disabled(!powered)
+        Button("Advance Frame") { Task { await model.debugger.step(.frame) } }
+            .keyboardShortcut("'", modifiers: [.command, .control])
             .disabled(!powered)
         Divider()
         Toggle(

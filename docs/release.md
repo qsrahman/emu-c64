@@ -42,6 +42,8 @@ been run:
 
 ### Soak results, 2026-12-15
 
+These runs predate the debugger's changes to the core's cycle loop and have not been repeated.
+
 All on the author's own firmware, two machines in lockstep with random input, states compared every
 five emulated seconds, no difference found:
 

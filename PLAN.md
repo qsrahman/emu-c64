@@ -422,7 +422,7 @@ Generate SID PCM in C based on emulated time and play it through a safe native m
 
 ## 10. Phase 6 — CPU/VIC-II timing and compatibility ✅ Done
 
-**Status (2026-12-14): ✅ done.** 603 of 793 applicable VICE test programs pass; the emulator is not cycle-accurate ([docs/timing.md](docs/timing.md)). Mode and pointer write delays, FLD, interrupt timing around DMA and the CIA serial port and time of day remain open. Mid-instruction state can be observed but not restored, which is left to Phase 8.
+**Status (2026-12-14): ✅ done.** 603 of 793 applicable VICE test programs pass; the emulator is not cycle-accurate ([docs/timing.md](docs/timing.md)). Mode and pointer write delays, FLD, interrupt timing around DMA and the CIA serial port and time of day remain open. Phase 8 made mid-instruction state restorable.
 
 ### Objective
 
@@ -713,7 +713,7 @@ Do not distribute proprietary ROMs or games without rights. Treat all ROM/media/
 
 ## 16. Project-level release checklist
 
-Checked on 2026-12-16 against version 0.6.9 on Apple silicon, the only claimed architecture; details are in [docs/release.md](docs/release.md). Still open: the audio path has not been checked by ear or across a device change and no physical gamepad has been tried; TAP and CRT are not supported; there is no 1541 to describe; and no release notes have been written.
+Checked on 2026-12-16 against version 0.6.9 on Apple silicon, the only claimed architecture; details are in [docs/release.md](docs/release.md). Still open: the audio path has not been checked by ear or across a device change and no physical gamepad has been tried; TAP and CRT are not supported; and there is no 1541 to describe.
 
 - [x] C core builds as strict C17 with CMake.
 - [x] SwiftPM C target exposes the same C API/source set and is aligned with CMake.
@@ -731,4 +731,4 @@ Checked on 2026-12-16 against version 0.6.9 on Apple silicon, the only claimed a
 - [x] User data survives upgrades and is never stored inside the app bundle.
 - [x] Third-party licenses are included.
 - [x] No proprietary firmware or software is bundled without documented permission.
-- [ ] Release notes state tested macOS versions, architectures, and compatibility limitations.
+- [x] Release notes state tested macOS versions, architectures, and compatibility limitations.

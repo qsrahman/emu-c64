@@ -24,6 +24,7 @@ final class DebuggerModel {
     /// remembered in case it comes back.
     func restore(_ saved: Configuration.Debugger?) {
         emulator.setBreakpoints(Set(saved?.breakpoints ?? []))
+        emulator.setWatchpoints(saved?.watchpoints ?? [])
         labelFile = saved?.labelFile
         if let labelFile {
             readLabels(from: URL(filePath: labelFile))
@@ -40,6 +41,25 @@ final class DebuggerModel {
         save()
     }
 
+    /// Replaces any watchpoint at the address; with neither reads nor writes, removes it.
+    func setWatchpoint(_ new: Watchpoint) {
+        var all = emulator.watchpoints.filter { $0.address != new.address }
+        if new.read || new.write {
+            all.append(new)
+        }
+        emulator.setWatchpoints(all.sorted { $0.address < $1.address })
+        save()
+    }
+
+    /// Writes every recorded bus cycle to the file.
+    func saveTrace(to url: URL) async {
+        await perform {
+            let trace = try await emulator.readTrace()
+            try trace.write(to: url, options: .atomic)
+            message = "Saved the trace to \(url.lastPathComponent)"
+        }
+    }
+
     func run(to address: UInt16) async {
         request.codeAddress = nil
         await watch()
@@ -50,7 +70,8 @@ final class DebuggerModel {
         do {
             try persist(
                 Configuration.Debugger(
-                    breakpoints: emulator.breakpoints.sorted(), labelFile: labelFile))
+                    breakpoints: emulator.breakpoints.sorted(),
+                    watchpoints: emulator.watchpoints, labelFile: labelFile))
         } catch {
             message = error.localizedDescription
         }

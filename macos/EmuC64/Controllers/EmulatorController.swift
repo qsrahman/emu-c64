@@ -13,6 +13,7 @@ final class EmulatorController {
     /// What the debugger asked to see, as of the last status.
     private(set) var debug: DebugSnapshot?
     private(set) var breakpoints: Set<UInt16> = []
+    private(set) var watchpoints: [Watchpoint] = []
     private(set) var busOverlay = false
 
     @ObservationIgnored private var worker: EmulatorWorker!
@@ -113,6 +114,18 @@ final class EmulatorController {
     func setBreakpoints(_ addresses: Set<UInt16>) {
         breakpoints = addresses
         worker.post(.setBreakpoints(addresses))
+    }
+
+    func setWatchpoints(_ new: [Watchpoint]) {
+        watchpoints = new
+        worker.post(.setWatchpoints(new))
+    }
+
+    /// The recorded bus cycles as text, a line each.
+    func readTrace() async throws -> Data {
+        let sink = StateSink()
+        try await worker.send(.readTrace(sink))
+        return sink.data ?? Data()
     }
 
     /// Runs until the CPU arrives at the address, or a breakpoint.

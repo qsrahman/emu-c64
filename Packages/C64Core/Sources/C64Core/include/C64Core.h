@@ -584,13 +584,36 @@ void c64_machine_disassemble(const C64Machine* machine, C64Word address, C64Inst
 void c64_machine_set_breakpoint(C64Machine* machine, C64Word address, bool enabled);
 void c64_machine_clear_breakpoints(C64Machine* machine);
 
+/* A watchpoint stops c64_machine_run_debug after the instruction (or interrupt sequence) in which
+ * the CPU read or wrote the address. Every bus access counts, instruction fetches and the dummy
+ * accesses of the 6502 included; the processor port at $0000 and $0001 is inside the CPU and
+ * never does. */
+#define C64_WATCH_READ 0x01u
+#define C64_WATCH_WRITE 0x02u
+
+/* access is a combination of C64_WATCH_*; 0 removes the watchpoint. */
+void c64_machine_set_watchpoint(C64Machine* machine, C64Word address, unsigned access);
+void c64_machine_clear_watchpoints(C64Machine* machine);
+
+/* The access that last stopped the machine. */
+typedef struct C64WatchHit {
+    C64Word address;
+    C64Byte value;
+    bool write;
+    C64Word instruction_address; /* the instruction that made it */
+} C64WatchHit;
+
+void c64_machine_get_watch_hit(const C64Machine* machine, C64WatchHit* out);
+
 typedef enum C64Stop {
     C64_STOP_NONE, /* ran all the cycles asked for */
     C64_STOP_BREAKPOINT,
-    C64_STOP_STEP /* a step over finished */
+    C64_STOP_STEP, /* a step over or a run to an address finished */
+    C64_STOP_WATCHPOINT
 } C64Stop;
 
-/* Like c64_machine_run_cycles, but returns early at a breakpoint or at the end of a step over.
+/* Like c64_machine_run_cycles, but returns early at a breakpoint, a watchpoint or the end of a
+ * step over.
  * stop, which may not be NULL, says why it returned. */
 C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* stop,
                                 C64Error* error);
@@ -598,6 +621,10 @@ C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* st
 /* Runs to the next instruction boundary: one instruction, or the rest of the one under way, or an
  * interrupt sequence, with any cycles the VIC-II holds the CPU for. A jammed CPU runs one cycle. */
 C64Result c64_machine_step(C64Machine* machine, C64Error* error);
+
+/* Runs until the VIC-II finishes a video frame, or stops earlier as c64_machine_run_debug does.
+ * stop may not be NULL. */
+C64Result c64_machine_run_frame(C64Machine* machine, C64Stop* stop, C64Error* error);
 
 /* If the CPU is about to run a JSR, arranges for c64_machine_run_debug to stop when it has returned
  * and gives true. Otherwise gives false: a single step does the same. */

@@ -137,6 +137,57 @@ static void test_run_to_stops_on_arrival_at_any_depth(void) {
     stop();
 }
 
+static void test_watchpoints_stop_after_the_instruction(void) {
+    C64WatchHit hit;
+
+    start();
+    c64_machine_set_watchpoint(machine, 0x0400, C64_WATCH_WRITE);
+    TEST_ASSERT_EQUAL_INT(C64_STOP_WATCHPOINT, run_debug(1000));
+    c64_machine_get_watch_hit(machine, &hit);
+    TEST_ASSERT_EQUAL_HEX16(0x0400, hit.address);
+    TEST_ASSERT_EQUAL_HEX8(0x05, hit.value);
+    TEST_ASSERT_TRUE(hit.write);
+    TEST_ASSERT_EQUAL_HEX16(0xE005, hit.instruction_address);
+    TEST_ASSERT_EQUAL_HEX16(0xE008, state().cpu.pc); /* the instruction is finished */
+
+    /* A read watchpoint does not see the write, and a removed one sees nothing. */
+    c64_machine_set_watchpoint(machine, 0x0400, C64_WATCH_READ);
+    TEST_ASSERT_EQUAL_INT(C64_STOP_NONE, run_debug(1000));
+    c64_machine_set_watchpoint(machine, 0x0400, 0);
+    c64_machine_set_watchpoint(machine, 0xE012, C64_WATCH_READ); /* an opcode fetch */
+    TEST_ASSERT_EQUAL_INT(C64_STOP_WATCHPOINT, run_debug(1000));
+    c64_machine_get_watch_hit(machine, &hit);
+    TEST_ASSERT_FALSE(hit.write);
+    TEST_ASSERT_EQUAL_HEX16(0xE012, hit.instruction_address);
+    c64_machine_clear_watchpoints(machine);
+    TEST_ASSERT_EQUAL_INT(C64_STOP_NONE, run_debug(1000));
+
+    /* Run one cycle at a time, the hit waits for the instruction to end. */
+    c64_machine_set_watchpoint(machine, 0x0400, C64_WATCH_WRITE);
+    C64Stop why = C64_STOP_NONE;
+    for (unsigned i = 0; i < 1000 && why == C64_STOP_NONE; i++) {
+        why = run_debug(1);
+    }
+    TEST_ASSERT_EQUAL_INT(C64_STOP_WATCHPOINT, why);
+    stop();
+}
+
+static void test_run_frame_runs_to_the_end_of_a_frame(void) {
+    C64Stop why;
+
+    start();
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_run_frame(machine, &why, &error));
+    const C64Cycle first = state().cycles;
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_run_frame(machine, &why, &error));
+    TEST_ASSERT_EQUAL_INT(C64_STOP_NONE, why);
+    TEST_ASSERT_EQUAL_UINT64(first + 63 * 312, state().cycles);
+    c64_machine_set_breakpoint(machine, 0xE012, true);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_run_frame(machine, &why, &error));
+    TEST_ASSERT_EQUAL_INT(C64_STOP_BREAKPOINT, why);
+    TEST_ASSERT_EQUAL_HEX16(0xE012, state().cpu.pc);
+    stop();
+}
+
 static void test_memory_code_and_state_are_copies(void) {
     C64Instruction code[3];
     uint8_t byte;
@@ -226,6 +277,8 @@ void run_debug_tests(void) {
     RUN_TEST(test_breakpoints_stop_on_arrival_and_resume);
     RUN_TEST(test_step_over_stops_after_the_subroutine);
     RUN_TEST(test_run_to_stops_on_arrival_at_any_depth);
+    RUN_TEST(test_watchpoints_stop_after_the_instruction);
+    RUN_TEST(test_run_frame_runs_to_the_end_of_a_frame);
     RUN_TEST(test_memory_code_and_state_are_copies);
     RUN_TEST(test_trace_keeps_the_latest_cycles);
     RUN_TEST(test_overlay_tints_published_frames);

@@ -6,6 +6,9 @@ struct DebuggerView: View {
     let debugger: DebuggerModel
     @State private var codeAddress = ""
     @State private var breakpoint = ""
+    @State private var watched = ""
+    @State private var watchReads = false
+    @State private var watchWrites = true
     @State private var showingLabels = false
 
     private var emulator: EmulatorController { debugger.emulator }
@@ -52,6 +55,8 @@ struct DebuggerView: View {
             Button("Step") { Task { await debugger.step(.instruction) } }
             Button("Step Over") { Task { await debugger.step(.over) } }
             Button("Step Cycle") { Task { await debugger.step(.cycle) } }
+            Button("Frame") { Task { await debugger.step(.frame) } }
+                .help("Run to the end of the video frame")
             Button("Soft Reset") { Task { try? await emulator.reset() } }
             Spacer()
             Toggle(
@@ -167,10 +172,49 @@ struct DebuggerView: View {
                     }
                 }
             }
+            watchpoints
             if let message = debugger.message {
                 Text(message).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var watchpoints: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                TextField("Watch", text: $watched)
+                    .frame(width: 90)
+                    .onSubmit(addWatchpoint)
+                Toggle("Read", isOn: $watchReads)
+                Toggle("Write", isOn: $watchWrites)
+                Button("Add", action: addWatchpoint)
+                    .disabled(!watchReads && !watchWrites)
+                    .accessibilityLabel("Add watchpoint")
+            }
+            if !emulator.watchpoints.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(emulator.watchpoints, id: \.address) { watchpoint in
+                            Button("\(watchpoint.title) ✕") {
+                                debugger.setWatchpoint(
+                                    Watchpoint(
+                                        address: watchpoint.address, read: false, write: false))
+                            }
+                        }
+                    }
+                }
+            }
+            if let hit = emulator.status.watchHit {
+                Text(hit.text).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func addWatchpoint() {
+        guard let address = DebuggerModel.number(watched) else { return }
+        debugger.setWatchpoint(
+            Watchpoint(address: address, read: watchReads, write: watchWrites))
+        watched = ""
     }
 
     private func addBreakpoint() {
@@ -207,11 +251,17 @@ struct DebuggerView: View {
 
     private func trace(_ snapshot: DebugSnapshot) -> some View {
         VStack(alignment: .leading) {
-            Toggle(
-                "Record bus cycles",
-                isOn: Binding(
-                    get: { debugger.request.trace },
-                    set: { on in Task { await debugger.show { $0.trace = on } } }))
+            HStack {
+                Toggle(
+                    "Record bus cycles",
+                    isOn: Binding(
+                        get: { debugger.request.trace },
+                        set: { on in Task { await debugger.show { $0.trace = on } } }))
+                Spacer()
+                Button("Save Trace…", action: saveTrace)
+                    .disabled(snapshot.trace.isEmpty)
+                    .help("Saves all \(DebugRequest.recordedCycles) recorded cycles")
+            }
             ScrollView([.vertical, .horizontal]) {
                 Text(snapshot.trace.joined(separator: "\n"))
                     .textSelection(.enabled)
@@ -221,6 +271,17 @@ struct DebuggerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(8)
+    }
+}
+
+extension DebuggerView {
+    private func saveTrace() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Emu C64 trace.txt"
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let url = panel.url {
+            Task { await debugger.saveTrace(to: url) }
+        }
     }
 }
 
