@@ -3,13 +3,26 @@
 A Commodore 64 emulator for macOS: an ISO C17 core and a SwiftUI frontend. See [SPECS.md](SPECS.md)
 and [PLAN.md](PLAN.md).
 
-**Status: Phase 6 (timing).** With your own ROMs the machine boots to BASIC, shows it, takes keyboard
-and joystick input and plays SID sound. Video and CPU timing are checked against
-[VICE's test programs](docs/timing.md#test-programs) but are not cycle-accurate. It opens PRG
-and P00 programs and lists D64 disk images and T64 archives; there is **no disk drive, tape or
-cartridge support** yet (Phase 7, [media formats](docs/media-formats.md)).
+![The BASIC start screen](docs/images/basic.png)
 
-## Requirements
+With your own ROMs it boots to BASIC, takes keyboard, joystick and mouse input and plays SID sound.
+It opens PRG and P00 programs and runs programs from D64 and T64 images, and has save states, rewind
+and a debugger. Video and CPU timing are checked against
+[VICE's test programs](docs/timing.md#test-programs) but are not cycle-accurate, and there is **no
+disk drive, tape or cartridge support** yet ([media formats](docs/media-formats.md)).
+
+## Install
+
+Download the disk image from the [latest release](https://github.com/qsrahman/emu-c64/releases/latest)
+and drag **Emu C64** onto **Applications**. It needs macOS 14 or later on Apple silicon.
+
+The app is not notarized, so macOS blocks it the first time. Try to open it, then choose **Open
+Anyway** under **System Settings > Privacy & Security** (on macOS 14, right-click > **Open** also
+works). It then asks for your own BASIC, KERNAL and character ROMs: see [ROMs](docs/roms.md).
+
+## Building from source
+
+### Requirements
 
 - macOS 14 or later, on Apple silicon
 - Xcode 16 or later (developed with Xcode 27.2). Recent versions need the Metal Toolchain component:
@@ -17,7 +30,7 @@ cartridge support** yet (Phase 7, [media formats](docs/media-formats.md)).
 - CMake 3.21 or later, for the core alone
 - cppcheck (optional, for the `cppcheck` target)
 
-## Build and test
+### Build and test
 
 The C core:
 
