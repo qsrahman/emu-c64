@@ -13,8 +13,9 @@ and character ROMs ([ROMs](roms.md)).
 
 - macOS 14 or later on Apple silicon. Intel Macs are not supported.
 - Developed on macOS 27. It has not been run on macOS 14, and 0.7.0 and earlier crash on launch on macOS 15.
-- The build is ad hoc signed and **not notarized**. On another Mac, Gatekeeper refuses it until you
-  right-click it and choose Open.
+- The build is ad hoc signed and **not notarized**, so Gatekeeper blocks it at first on another Mac.
+  Try to open it, then choose **Open Anyway** under **System Settings > Privacy & Security**. On
+  macOS 14 you can instead right-click the app and choose Open.
 
 ### What it does
 

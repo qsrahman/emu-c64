@@ -6,8 +6,9 @@ here is a claim of general compatibility: see [compatibility](compatibility.md).
 ## Packaging today
 
 `scripts/build-app.sh` builds `build/app/Emu C64.app` and `build/EmuC64.dmg`: arm64 only, macOS 14 or
-later, **ad hoc signed with the hardened runtime, not notarized**. Gatekeeper refuses it on another
-Mac until it is opened with right-click > Open or signed as below.
+later, **ad hoc signed with the hardened runtime, not notarized**. Gatekeeper blocks it on another
+Mac until the user tries to open it and then chooses Open Anyway under System Settings > Privacy &
+Security (on macOS 14, right-click > Open also works), or until it is signed and notarized as below.
 
 | Item | State |
 |---|---|
