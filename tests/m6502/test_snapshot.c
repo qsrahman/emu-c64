@@ -71,11 +71,40 @@ static void drive_pins(System* system, unsigned t) {
     m6502_set_rdy_hold(system->cpu, t % 53 < 3);
 }
 
+/* Field by field: the padding between them holds whatever was there before. */
 static void assert_same(const M6502Snapshot* a, const M6502Snapshot* b, unsigned t) {
-    char message[48];
+    char message[64];
 
-    (void)snprintf(message, sizeof message, "cycle %u", t);
-    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(a, b, sizeof *a, message);
+#define SAME(field)                                                  \
+    (void)snprintf(message, sizeof message, "cycle %u: " #field, t); \
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(a->field, b->field, message)
+    SAME(registers.pc);
+    SAME(registers.a);
+    SAME(registers.x);
+    SAME(registers.y);
+    SAME(registers.sp);
+    SAME(registers.p);
+    SAME(cycles);
+    SAME(sequence);
+    SAME(opcode);
+    SAME(step);
+    SAME(access_step);
+    SAME(accessing);
+    SAME(address);
+    SAME(base);
+    SAME(pointer);
+    SAME(data);
+    SAME(jammed);
+    SAME(held);
+    SAME(irq_line);
+    SAME(nmi_line);
+    SAME(rdy_held);
+    SAME(nmi_line_before);
+    SAME(nmi_pending);
+    SAME(prev_nmi_pending);
+    SAME(irq_ready);
+    SAME(prev_irq_ready);
+#undef SAME
 }
 
 /* Every field set to something an ordinary run seldom has. */
@@ -171,7 +200,7 @@ static void test_impossible_snapshots_are_refused_and_change_nothing(void) {
     TEST_ASSERT_FALSE(m6502_set_snapshot(cpu, &bad));
 
     m6502_get_snapshot(cpu, &after);
-    TEST_ASSERT_EQUAL_MEMORY(&good, &after, sizeof good);
+    assert_same(&good, &after, 0);
     harness_stop();
 }
 
