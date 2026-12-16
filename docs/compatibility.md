@@ -60,7 +60,8 @@ opened: each ROM's state is there as text, and Show ROM Folder in Finder opens F
 
 ## Macs
 
-Apple silicon only. macOS 14 is the deployment target; the app has been run only on macOS 27.
+Apple silicon only. macOS 14 is the deployment target; it has been used on macOS 27, and its tests run
+on macOS 15 in CI. Version 0.7.0 and earlier crash on launch on macOS 15.
 
 ## Troubleshooting
 

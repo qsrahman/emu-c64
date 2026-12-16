@@ -62,7 +62,8 @@ correctly, and it is not a measurement of speed or of the app's audio and frames
 
 - Developer ID signing and notarization (above).
 - Speed, audio underruns and frame drops measured on named hardware: the app has run only on one
-  Mac (macOS 27, Apple silicon). Settings > Diagnostics shows the counters while it runs.
+  Mac (macOS 27, Apple silicon); CI runs the tests on macOS 15 but measures nothing. Settings >
+  Diagnostics shows the counters while it runs.
 - A run on macOS 14, the deployment target.
 - Hours-long soak runs and a soak run of the app itself, rather than the core.
 - A compatibility matrix with more than the software listed in [compatibility](compatibility.md).

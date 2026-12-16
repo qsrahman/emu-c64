@@ -75,7 +75,7 @@ Every phase must preserve these properties:
 
 ## 4. Phase 0 — Repository, C17 core package, and native macOS shell ✅ Done
 
-**Status (2026-12-14): ✅ done.** The CI workflow is written but has never run: the repository has no remote.
+**Status (2026-12-14): ✅ done.** CI has run on GitHub since 2026-12-16.
 
 ### Objective
 
