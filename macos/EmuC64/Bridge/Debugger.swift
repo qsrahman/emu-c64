@@ -22,14 +22,21 @@ enum StepKind: Sendable {
     case instruction, over, cycle, frame
 }
 
-/// Stop after an instruction that reads or writes the address.
-struct Watchpoint: Codable, Equatable, Sendable {
+/// Stop after an instruction that reads or writes the address, or any in a range.
+struct Watchpoint: Codable, Hashable, Sendable {
     var address: UInt16
+    /// The last address of a range; nil for one address.
+    var end: UInt16?
     var read: Bool
     var write: Bool
 
-    /// "$D020 RW".
-    var title: String { "\(hex(address)) \(read ? "R" : "")\(write ? "W" : "")" }
+    var addresses: ClosedRange<UInt16> { address...max(address, end ?? address) }
+
+    /// "$D020 RW" or "$D400-$D418 W".
+    var title: String {
+        let range = addresses.count > 1 ? "-\(hex(addresses.upperBound))" : ""
+        return "\(hex(address))\(range) \(read ? "R" : "")\(write ? "W" : "")"
+    }
 }
 
 /// The access a watchpoint caught.
@@ -118,11 +125,18 @@ extension Machine {
 
     func setWatchpoints(_ watchpoints: [Watchpoint]) {
         c64_machine_clear_watchpoints(handle)
+        // Ranges may overlap, and the core keeps one setting for each address.
+        var access: [UInt16: UInt32] = [:]
         for watchpoint in watchpoints {
-            c64_machine_set_watchpoint(
-                handle, watchpoint.address,
+            let bits =
                 (watchpoint.read ? UInt32(C64_WATCH_READ) : 0)
-                    | (watchpoint.write ? UInt32(C64_WATCH_WRITE) : 0))
+                | (watchpoint.write ? UInt32(C64_WATCH_WRITE) : 0)
+            for address in watchpoint.addresses {
+                access[address, default: 0] |= bits
+            }
+        }
+        for (address, bits) in access {
+            c64_machine_set_watchpoint(handle, address, bits)
         }
     }
 

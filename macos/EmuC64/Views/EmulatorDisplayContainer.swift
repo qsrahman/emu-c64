@@ -11,12 +11,19 @@ struct EmulatorDisplayContainer: View {
                 MetalDisplayView(
                     renderer: renderer, input: model.input, settings: model.settings,
                     animating: status.powered && !status.paused,
-                    pausedAt: status.paused ? status.cycles : 0,
-                    summary: model.summary(of: status)
+                    pausedAt: status.paused ? status.cycles : 0
                 )
             } else {
                 Color.black
             }
+            // A hosted NSView does not reach the accessibility tree, so this stands in for it. The
+            // picture itself cannot be read aloud; the value is the machine's state in words.
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel("Commodore 64 display")
+                .accessibilityValue(model.summary(of: status))
+                .accessibilityAddTraits(.isImage)
             if let message = message(for: status) {
                 Text(message)
                     .foregroundStyle(.white)

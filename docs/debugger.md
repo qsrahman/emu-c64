@@ -9,7 +9,7 @@ times a second, and everything it does is a command to the worker.
 |---|---|
 | Control | Continue and pause; Step (⌘'), Step Over (⇧⌘'), Step Cycle (⌥⌘'), Advance Frame (⌃⌘'); soft reset |
 | Code | Disassembly from the instruction under way, or from an address typed in; breakpoints by address; on each line, run to here, and for a jump, call or branch, list where it goes |
-| Watchpoints | Stop after an instruction that reads or writes an address; the line under them says which instruction, what value |
+| Watchpoints | Stop after an instruction that reads or writes an address, or any in a range such as `D400-D418`; the line under them says which instruction, what value |
 | Memory | 256 bytes as the CPU sees them or as the RAM alone; search; writing a byte while paused |
 | Chips | Banking and the memory map, VIC-II, both CIAs, SID, and the serial bus lines the C64 drives |
 | Trace | The last 256 bus cycles, while "Record bus cycles" is on; Save Trace writes all 4096 recorded |
@@ -41,6 +41,6 @@ times a second, and everything it does is a command to the worker.
 
 ## Not there
 
-Conditional breakpoints and watchpoints, watching a range of addresses, an assembler, and drive or cartridge state (they do not exist
+Conditional breakpoints and watchpoints, an assembler, and drive or cartridge state (they do not exist
 yet). Performance counters are in Settings >
 Diagnostics.

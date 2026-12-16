@@ -41,9 +41,9 @@ final class DebuggerModel {
         save()
     }
 
-    /// Replaces any watchpoint at the address; with neither reads nor writes, removes it.
+    /// Replaces any watchpoint on the same addresses; with neither reads nor writes, removes it.
     func setWatchpoint(_ new: Watchpoint) {
-        var all = emulator.watchpoints.filter { $0.address != new.address }
+        var all = emulator.watchpoints.filter { $0.addresses != new.addresses }
         if new.read || new.write {
             all.append(new)
         }
@@ -180,6 +180,17 @@ final class DebuggerModel {
     static func number(_ text: String) -> UInt16? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         return UInt16(trimmed.hasPrefix("$") ? String(trimmed.dropFirst()) : trimmed, radix: 16)
+    }
+
+    /// "D020", or a range such as "D400-D418".
+    static func range(_ text: String) -> ClosedRange<UInt16>? {
+        let parts = text.split(separator: "-", omittingEmptySubsequences: false).map {
+            number(String($0))
+        }
+        guard parts.count <= 2, let first = parts[0], let last = parts[parts.count - 1],
+            first <= last
+        else { return nil }
+        return first...last
     }
 
     private func perform(_ action: () async throws -> Void) async {

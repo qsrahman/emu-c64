@@ -184,6 +184,7 @@ struct DebuggerView: View {
             HStack {
                 TextField("Watch", text: $watched)
                     .frame(width: 90)
+                    .help("An address, or a range such as D400-D418")
                     .onSubmit(addWatchpoint)
                 Toggle("Read", isOn: $watchReads)
                 Toggle("Write", isOn: $watchWrites)
@@ -194,11 +195,12 @@ struct DebuggerView: View {
             if !emulator.watchpoints.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
-                        ForEach(emulator.watchpoints, id: \.address) { watchpoint in
+                        ForEach(emulator.watchpoints, id: \.self) { watchpoint in
                             Button("\(watchpoint.title) ✕") {
-                                debugger.setWatchpoint(
-                                    Watchpoint(
-                                        address: watchpoint.address, read: false, write: false))
+                                var removed = watchpoint
+                                removed.read = false
+                                removed.write = false
+                                debugger.setWatchpoint(removed)
                             }
                         }
                     }
@@ -211,9 +213,11 @@ struct DebuggerView: View {
     }
 
     private func addWatchpoint() {
-        guard let address = DebuggerModel.number(watched) else { return }
+        guard let range = DebuggerModel.range(watched) else { return }
         debugger.setWatchpoint(
-            Watchpoint(address: address, read: watchReads, write: watchWrites))
+            Watchpoint(
+                address: range.lowerBound, end: range.count > 1 ? range.upperBound : nil,
+                read: watchReads, write: watchWrites))
         watched = ""
     }
 

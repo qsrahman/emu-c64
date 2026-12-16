@@ -37,15 +37,6 @@ final class EmulatorView: MTKView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    /// The machine's state in words; the picture itself cannot be read aloud.
-    var statusSummary = ""
-
-    // SwiftUI's accessibility modifiers do not reach a hosted NSView, so the view says what it is.
-    override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .image }
-    override func accessibilityLabel() -> String? { "Commodore 64 display" }
-    override func accessibilityValue() -> Any? { statusSummary }
-
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         observers.forEach(NotificationCenter.default.removeObserver)

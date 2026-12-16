@@ -266,6 +266,23 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    func testSavingAProgramFromADiskWritesAPRG() async throws {
+        let model = makeModel()
+        let url = temporary.appending(path: "games.d64")
+        try SyntheticDisk.image().write(to: url)
+        await model.openFile(url, mode: .load)
+
+        let file = try XCTUnwrap(model.media?.files.first { $0.kind == .prg })
+        let saved = temporary.appending(path: "saved.prg")
+        model.saveMediaFile(file, to: saved)
+        XCTAssertNil(model.programNotice)
+        XCTAssertEqual(try Data(contentsOf: saved), try model.media?.read(file))
+
+        model.saveMediaFile(file, to: temporary.appending(path: "no such folder/saved.prg"))
+        XCTAssertTrue(model.programNotice?.contains("could not be saved") == true)
+        model.emulator.shutdown()
+    }
+
     func testPausingInTheBackgroundResumesOnlyWhatItPaused() async throws {
         let model = makeModel()
         try writeROMs(under: data.appending(path: "roms"))

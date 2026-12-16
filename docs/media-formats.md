@@ -40,9 +40,11 @@ after about ten seconds of emulated time.
 
 ## D64
 
-A sector dump of a 1541 disk: 35 tracks of 256-byte sectors, 683 in all (174848 bytes), optionally
-followed by one error code per sector (175531 bytes). Tracks 1–17 have 21 sectors, 18–24 have 19,
-25–30 have 18 and 31–35 have 17.
+A sector dump of a 1541 disk: 35 tracks of 256-byte sectors, 683 in all (174848 bytes), or 40
+tracks and 768 sectors (196608 bytes), optionally followed by one error code per sector (175531 or
+197376 bytes). Tracks 1–17 have 21 sectors, 18–24 have 19,
+25–30 have 18 and 31–40 have 17. The blocks-free count covers tracks 1–35 only, because tools that
+use tracks 36–40 keep their block map in different places.
 
 | Where | What |
 |---|---|
@@ -56,7 +58,7 @@ followed by one error code per sector (175531 bytes). Tracks 1–17 have 21 sect
 Every data sector starts with the track and sector of the next. A track of 0 ends the file, and the
 second byte is then the index of the last byte used.
 
-Refused: any other length, including 40-track images. A file is refused if its chain leaves the
+Refused: any other length. A file is refused if its chain leaves the
 disk, loops, ends without a length, or passes a sector whose error code is above 1. A directory
 whose chain is broken lists what was found and is flagged.
 
@@ -64,10 +66,11 @@ whose chain is broken lists what was found and is flagged.
 does not work, and software that loads more from the disk, uses a fast loader or checks copy
 protection will not run. That needs 1541 emulation (Phase 9).
 
-The image is never written. 40-track images and writing are not implemented.
+The image is never written: writing is not implemented.
 
 In the app, opening a D64 shows its directory in the Media window (File > Show Media). Double-clicking
-a PRG there power cycles the machine and loads it as above. Other file types cannot be run.
+a PRG there power cycles the machine and loads it as above; right-click > Save as PRG writes it to a
+file, from a D64 or a T64. Other file types cannot be run or saved.
 Graphics characters in names are shown as `·`.
 
 ## Opening from Finder

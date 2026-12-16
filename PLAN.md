@@ -482,7 +482,7 @@ Implement robust byte-buffer media parsers and native media import workflows.
 
 - ✅ Implement PRG loader.
 - ✅ Load a PRG straight into memory, by drag and drop or from recent files.
-- ✅ Implement D64 35-track parser, BAM/directory traversal, file extraction and optional error table. Write-protection state is left to Phase 9: images are never written.
+- ✅ Implement D64 parser (35 and 40 tracks), BAM/directory traversal, file extraction and optional error table. Write-protection state is left to Phase 9: images are never written.
 - Implement TAP validation, pulse stream, datasette motor/transport behavior. (Postponed.)
 - Implement CRT validation, chip packets, cartridge type profiles, and supported bank mappings. (Postponed.)
 - ✅ Implement T64 archive and P00 container parsing: both wrap programs that load like a PRG.

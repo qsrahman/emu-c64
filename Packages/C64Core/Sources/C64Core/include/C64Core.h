@@ -14,7 +14,7 @@
 
 /* The project's version. CMake reads it from here; scripts/validate-build-configs.sh checks that
  * the app's MARKETING_VERSION matches. */
-#define C64_CORE_VERSION "0.6.9"
+#define C64_CORE_VERSION "0.7.0"
 
 /* The API version the library was built with. Safe to call from any thread. */
 uint32_t c64_core_api_version(void);
@@ -293,8 +293,8 @@ C64Result c64_machine_load_prg(C64Machine* machine, const void* bytes, size_t le
 
 /* ---- disk images ----
  *
- * A D64 is a 35-track 1541 disk, sector by sector, optionally followed by one error code per
- * sector. This reads the directory and files directly from the image. It is not a disk drive: the
+ * A D64 is a 1541 disk of 35 or 40 tracks, sector by sector, optionally followed by one error
+ * code per sector. This reads the directory and files directly from the image. It is not a disk drive: the
  * machine cannot see the disk, and software that loads for itself does not work. */
 
 typedef struct C64Disk C64Disk;

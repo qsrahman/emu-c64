@@ -161,6 +161,30 @@ final class DebuggerTests: TemporaryDirectoryTestCase {
         try await wait { !model.emulator.status.paused && model.emulator.status.watchHit == nil }
     }
 
+    func testARangeWatchpoint() async throws {
+        XCTAssertEqual(DebuggerModel.range("D400-$D418"), 0xD400...0xD418)
+        XCTAssertEqual(DebuggerModel.range("d020"), 0xD020...0xD020)
+        for bad in ["", "-", "D418-D400", "D400-", "1-2-3"] {
+            XCTAssertNil(DebuggerModel.range(bad), bad)
+        }
+        XCTAssertEqual(
+            Watchpoint(address: 0xD400, end: 0xD418, read: false, write: true).title,
+            "$D400-$D418 W")
+
+        // A range around the address the machine is about to run.
+        let model = try await makeRunningModel()
+        await model.togglePause()
+        await model.debugger.step(.instruction)
+        try await wait { model.emulator.status.paused }
+        let address = model.emulator.status.pc
+        model.debugger.setWatchpoint(
+            Watchpoint(address: address - 16, end: address + 16, read: true, write: false))
+        await model.togglePause()
+        try await wait { model.emulator.status.stoppedByDebugger }
+        let hit = try XCTUnwrap(model.emulator.status.watchHit)
+        XCTAssertTrue((address - 16...address + 16).contains(hit.address))
+    }
+
     func testAdvancingAFrameAndSavingTheTrace() async throws {
         let model = try await makeRunningModel()
         await model.togglePause()

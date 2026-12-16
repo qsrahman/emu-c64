@@ -23,7 +23,7 @@ REU. The 6567R56A, 8565/8562 and 6526A revisions are not modeled.
 |---|---|
 | PRG | loaded and, for BASIC, run |
 | P00 to P99 | the same, as programs; `S00`, `U00` and `R00` are not opened |
-| D64 | 35 tracks, with or without error codes: listed, and one program at a time run from it |
+| D64 | 35 or 40 tracks, with or without error codes: listed, and one program at a time run from it |
 | T64 | listed, and one program at a time run from it |
 | TAP, CRT | not yet |
 
@@ -53,10 +53,10 @@ found elsewhere.
 Toolbar buttons, the Save States window (headings and buttons that each name their slot), the
 on-screen keyboard and the Firmware Manager have VoiceOver labels, and the short confirmations after
 saves, loads and rewinds are announced. The window's subtitle gives the machine's state (running,
-paused, speed). The emulated screen is a picture and cannot be read aloud; the display view itself
-does not appear in the accessibility tree yet, so its label is not yet reachable. This has been
-checked in the accessibility tree, not with VoiceOver in use, and the first-run firmware sheet's new
-labels and Finder button have been built and not opened.
+paused, speed). The emulated screen is a picture and cannot be read aloud; the display appears as an
+image named "Commodore 64 display" whose value is the machine's state. This has been
+checked in the accessibility tree, not with VoiceOver in use. The first-run firmware sheet has been
+opened: each ROM's state is there as text, and Show ROM Folder in Finder opens Finder.
 
 ## Macs
 

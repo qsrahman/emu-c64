@@ -412,6 +412,18 @@ final class AppModel {
         }
     }
 
+    /// Writes a program from the mounted media to a PRG file of its own.
+    func saveMediaFile(_ file: MediaFile, to url: URL) {
+        guard let media, file.kind == .prg else { return }
+        do {
+            try media.read(file).write(to: url, options: .atomic)
+            programNotice = nil
+        } catch {
+            programNotice = "\(file.name) could not be saved: \(error.localizedDescription)"
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     func ejectMedia() {
         media = nil
         mediaURL = nil

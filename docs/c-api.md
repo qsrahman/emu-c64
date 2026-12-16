@@ -52,7 +52,7 @@ thread at a time may use it without other care.
 
 | Function | |
 |---|---|
-| `c64_disk_open` | copies a 35-track D64; NULL on failure |
+| `c64_disk_open` | copies a 35- or 40-track D64; NULL on failure |
 | `c64_disk_close` | frees it; NULL is allowed |
 | `c64_disk_get_info` | name, ID, free blocks, number of files, damage |
 | `c64_disk_get_entry` | one directory entry, deleted ones skipped |

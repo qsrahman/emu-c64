@@ -9,7 +9,10 @@
 #define IMAGE_SIZE 174848u
 #define ERROR_TABLE_SIZE 683u
 
-static uint8_t image[IMAGE_SIZE + ERROR_TABLE_SIZE];
+#define EXTENDED_SIZE 196608u
+#define EXTENDED_ERROR_TABLE_SIZE 768u
+
+static uint8_t image[EXTENDED_SIZE + EXTENDED_ERROR_TABLE_SIZE];
 static C64Disk* disk;
 static C64Error error;
 
@@ -122,8 +125,13 @@ static void test_directory_and_file(void) {
 }
 
 static void test_wrong_sizes(void) {
-    static const size_t sizes[] = { 0, 1, IMAGE_SIZE - 1, IMAGE_SIZE + 1,
-                                    IMAGE_SIZE + ERROR_TABLE_SIZE - 1 };
+    static const size_t sizes[] = { 0,
+                                    1,
+                                    IMAGE_SIZE - 1,
+                                    IMAGE_SIZE + 1,
+                                    IMAGE_SIZE + ERROR_TABLE_SIZE - 1,
+                                    EXTENDED_SIZE - 1,
+                                    EXTENDED_SIZE + 1 };
     build();
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
@@ -185,6 +193,39 @@ static void test_error_table(void) {
     close_disk();
 }
 
+/* A file whose chain runs into track 40 is read from a 40-track image, and refused from a 35-track
+ * one. */
+static void test_forty_tracks(void) {
+    static const size_t sizes[] = { EXTENDED_SIZE, EXTENDED_SIZE + EXTENDED_ERROR_TABLE_SIZE };
+    uint8_t file[4];
+    size_t length;
+    C64DiskInfo info;
+
+    for (unsigned i = 0; i < 2; i++) {
+        build();
+        memset(image + IMAGE_SIZE, 0, sizeof image - IMAGE_SIZE);
+        memset(image + EXTENDED_SIZE, 1, EXTENDED_ERROR_TABLE_SIZE);
+        set_entry(0, 0x82, 40, 16, "FAR", 1); /* the last sector there is */
+        at(40, 16)[1] = 3;
+        memcpy(at(40, 16) + 2, "hi", 2);
+        open_disk(sizes[i]);
+        TEST_ASSERT_EQUAL_INT(C64_RESULT_OK,
+                              c64_disk_read_file(disk, 0, file, sizeof file, &length, &error));
+        TEST_ASSERT_EQUAL_UINT(2, length);
+        TEST_ASSERT_EQUAL_MEMORY("hi", file, 2);
+        c64_disk_get_info(disk, &info);
+        TEST_ASSERT_EQUAL_UINT(34 * 2, info.blocks_free);
+        TEST_ASSERT_EQUAL(i == 1, info.has_error_table);
+        close_disk();
+    }
+    build();
+    set_entry(0, 0x82, 40, 16, "FAR", 1);
+    open_disk(IMAGE_SIZE);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
+                          c64_disk_read_file(disk, 0, file, sizeof file, &length, &error));
+    close_disk();
+}
+
 /* Random damage must never reach outside the image; the sanitizer build checks that. */
 static void test_random_damage(void) {
     static uint8_t file[683 * 254];
@@ -214,5 +255,6 @@ void run_d64_tests(void) {
     RUN_TEST(test_damaged_chains);
     RUN_TEST(test_damaged_directory);
     RUN_TEST(test_error_table);
+    RUN_TEST(test_forty_tracks);
     RUN_TEST(test_random_damage);
 }

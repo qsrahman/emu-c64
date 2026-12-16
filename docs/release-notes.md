@@ -1,6 +1,6 @@
 # Release notes
 
-## Next version (after 0.6.9)
+## 0.7.0
 
 Emu C64 is a Commodore 64 emulator for macOS. It brings no firmware: supply your own BASIC, KERNAL
 and character ROMs ([ROMs](roms.md)).
@@ -17,17 +17,20 @@ and character ROMs ([ROMs](roms.md)).
 - PAL and NTSC machines with a 6581 or 8580 SID.
 - Keyboard, two joystick ports (keyboard or game controller) with autofire, and a 1351 mouse or
   paddles.
-- Opens PRG and P00 programs, and runs programs from D64 disk images and T64 archives.
+- Opens PRG and P00 programs, and runs or saves programs from D64 disk
+  images (35 or 40 tracks) and T64 archives.
 - Save states with thumbnails, ten slots and rewind.
 - CRT picture effects, screenshots, warp, and pausing in the background.
 - A debugger: stepping, breakpoints, watchpoints, disassembly, memory, chips, bus trace and overlay.
 
 ### New since 0.6.9
 
-- Read and write watchpoints.
+- Read and write watchpoints, on one address or a range.
 - Advance by one video frame (Debug > Advance Frame).
 - Save the recorded bus cycles to a text file.
 - File > Copy Screenshot (⇧⌘C).
+- 40-track D64 images.
+- Save a program from a D64 or T64 as a PRG file.
 
 ### Limitations
 

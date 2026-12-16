@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The mounted disk's or archive's directory. Double-clicking a program restarts the machine and
 /// loads it.
@@ -17,6 +18,8 @@ struct MediaView: View {
                 }
                 .contextMenu(forSelectionType: Int.self) { ids in
                     Button("Run") { run(ids, on: media) }
+                        .disabled(!isProgram(ids, on: media))
+                    Button("Save as PRG…") { save(ids, on: media) }
                         .disabled(!isProgram(ids, on: media))
                 } primaryAction: { ids in
                     if isProgram(ids, on: media) {
@@ -87,6 +90,17 @@ struct MediaView: View {
 
     private func isProgram(_ ids: Set<Int>, on media: any MediaImage) -> Bool {
         media.files.contains { ids.contains($0.id) && $0.kind == .prg }
+    }
+
+    private func save(_ ids: Set<Int>, on media: any MediaImage) {
+        guard let file = media.files.first(where: { ids.contains($0.id) }) else { return }
+        let panel = NSSavePanel()
+        // A slash would be read as a folder.
+        panel.nameFieldStringValue = file.name.replacingOccurrences(of: "/", with: "-") + ".prg"
+        panel.allowedContentTypes = [UTType(filenameExtension: "prg")].compactMap(\.self)
+        if panel.runModal() == .OK, let url = panel.url {
+            model.saveMediaFile(file, to: url)
+        }
     }
 
     private func run(_ ids: Set<Int>, on media: any MediaImage) {
