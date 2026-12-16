@@ -190,7 +190,9 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
             return
         }
         let finished = inFlight
-        commands.addCompletedHandler { _ in finished.signal() }
+        // Metal calls this on its own queue. Without @Sendable the closure belongs to the main actor,
+        // and macOS 15 traps when it is run anywhere else.
+        commands.addCompletedHandler { @Sendable _ in finished.signal() }
         commands.present(drawable)
         commands.commit()
     }
