@@ -102,6 +102,9 @@ extension Machine {
     /// True if there is a subroutine to run through; `runDebug` then stops after it.
     func beginStepOver() -> Bool { c64_machine_begin_step_over(handle) }
 
+    /// `runDebug` then stops on arrival at the address.
+    func run(to address: UInt16) { c64_machine_run_to(handle, address) }
+
     func cancelStepOver() { c64_machine_cancel_step_over(handle) }
 
     func write(_ value: UInt8, at address: UInt16, ramView: Bool) {

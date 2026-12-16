@@ -105,6 +105,17 @@ struct Configuration: Codable, Equatable {
         }
     }
 
+    struct Debugger: Codable, Equatable {
+        var breakpoints: [UInt16]?
+        /// The label file loaded last, read again at launch.
+        var labelFile: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case breakpoints
+            case labelFile = "label_file"
+        }
+    }
+
     var schemaVersion: Int
     var paths: Paths?
     var machine: Machine?
@@ -113,6 +124,7 @@ struct Configuration: Codable, Equatable {
     var audio: Audio?
     var media: Media?
     var general: General?
+    var debugger: Debugger?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
@@ -123,6 +135,7 @@ struct Configuration: Codable, Equatable {
         case audio
         case media
         case general
+        case debugger
     }
 
     static let `default` = Configuration(

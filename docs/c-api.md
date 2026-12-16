@@ -126,7 +126,8 @@ any thumbnail bytes, and moves the files; the core touches none. A failed load c
 Owner-only, like the rest of the machine. `c64_machine_get_debug_state`, `_read_memory` and
 `_disassemble` return copies and have no side effects; `_write_memory` in the CPU's view is a CPU
 write. `_set_breakpoint` marks addresses, `_run_debug` is `_run_cycles` that returns early there,
-`_step` runs one instruction and `_begin_step_over` arranges for `_run_debug` to stop after a
+`_step` runs one instruction, `_run_to` and `_begin_step_over` arrange for `_run_debug` to stop at an
+address or after a
 `JSR`. `_set_debug_capture` turns on the 4096-cycle trace ring (`_read_trace`) and the bus overlay;
 both are preallocated in the machine and cost nothing while off. None of this is in a save state. See
 [debugger.md](debugger.md).

@@ -12,9 +12,48 @@ final class DebuggerModel {
     /// The outcome of the last search or label load, or what went wrong.
     private(set) var message: String?
     @ObservationIgnored private var isOpen = false
+    @ObservationIgnored private var labelFile: String?
+    /// Keeps the breakpoints and the label file for the next launch.
+    @ObservationIgnored var persist: (Configuration.Debugger) throws -> Void = { _ in }
 
     init(emulator: EmulatorController) {
         self.emulator = emulator
+    }
+
+    /// What was kept from the last launch. A label file that has gone is said so, and stays
+    /// remembered in case it comes back.
+    func restore(_ saved: Configuration.Debugger?) {
+        emulator.setBreakpoints(Set(saved?.breakpoints ?? []))
+        labelFile = saved?.labelFile
+        if let labelFile {
+            readLabels(from: URL(filePath: labelFile))
+        }
+    }
+
+    func toggleBreakpoint(_ address: UInt16) {
+        emulator.setBreakpoints(emulator.breakpoints.symmetricDifference([address]))
+        save()
+    }
+
+    func clearBreakpoints() {
+        emulator.setBreakpoints([])
+        save()
+    }
+
+    func run(to address: UInt16) async {
+        request.codeAddress = nil
+        await watch()
+        await perform { try await emulator.run(to: address) }
+    }
+
+    private func save() {
+        do {
+            try persist(
+                Configuration.Debugger(
+                    breakpoints: emulator.breakpoints.sorted(), labelFile: labelFile))
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     func open() async {
@@ -70,6 +109,14 @@ final class DebuggerModel {
     }
 
     func loadLabels(from url: URL) {
+        if readLabels(from: url) {
+            labelFile = url.path
+            save()
+        }
+    }
+
+    @discardableResult
+    private func readLabels(from url: URL) -> Bool {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -78,8 +125,10 @@ final class DebuggerModel {
             let data = try handle.read(upToCount: LabelFile.largest) ?? Data()
             labels = LabelFile.parse(String(decoding: data, as: UTF8.self))
             message = "\(labels.count) labels from \(url.lastPathComponent)"
+            return true
         } catch {
             message = "Could not read the labels: \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -91,6 +140,19 @@ final class DebuggerModel {
             return text
         }
         return text.replacingCharacters(in: dollar..<digits.endIndex, with: name)
+    }
+
+    /// Where a jump, call or branch goes, from its text; nil for anything else, including a jump
+    /// through a pointer.
+    static func target(of text: String) -> UInt16? {
+        let words = text.split(separator: " ")
+        let jumps: Set<Substring> = [
+            "JMP", "JSR", "BCC", "BCS", "BEQ", "BMI", "BNE", "BPL", "BVC", "BVS",
+        ]
+        guard words.count == 2, jumps.contains(words[0]), words[1].hasPrefix("$") else {
+            return nil
+        }
+        return UInt16(words[1].dropFirst(), radix: 16)
     }
 
     /// Reads a hexadecimal number, with or without its `$`.

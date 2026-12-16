@@ -602,6 +602,9 @@ C64Result c64_machine_step(C64Machine* machine, C64Error* error);
 /* If the CPU is about to run a JSR, arranges for c64_machine_run_debug to stop when it has returned
  * and gives true. Otherwise gives false: a single step does the same. */
 bool c64_machine_begin_step_over(C64Machine* machine);
+/* Arranges for c64_machine_run_debug to stop (C64_STOP_STEP) when the CPU next arrives at address.
+ * It replaces a step over, and c64_machine_cancel_step_over drops it. */
+void c64_machine_run_to(C64Machine* machine, C64Word address);
 void c64_machine_cancel_step_over(C64Machine* machine);
 
 /* A combination of C64_CAPTURE_*; 0 (the default) costs nothing while running. */

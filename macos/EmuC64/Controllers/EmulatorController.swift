@@ -110,14 +110,14 @@ final class EmulatorController {
         try await worker.send(.rewind)
     }
 
-    func toggleBreakpoint(_ address: UInt16) {
-        breakpoints.formSymmetricDifference([address])
-        worker.post(.setBreakpoints(breakpoints))
+    func setBreakpoints(_ addresses: Set<UInt16>) {
+        breakpoints = addresses
+        worker.post(.setBreakpoints(addresses))
     }
 
-    func clearBreakpoints() {
-        breakpoints = []
-        worker.post(.setBreakpoints(breakpoints))
+    /// Runs until the CPU arrives at the address, or a breakpoint.
+    func run(to address: UInt16) async throws {
+        try await worker.send(.runTo(address))
     }
 
     func watch(_ request: DebugRequest?) async throws {

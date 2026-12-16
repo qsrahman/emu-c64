@@ -113,7 +113,7 @@ struct DebuggerView: View {
             }
             HStack(spacing: 8) {
                 Button {
-                    emulator.toggleBreakpoint(address)
+                    debugger.toggleBreakpoint(address)
                 } label: {
                     Image(systemName: set ? "circle.fill" : "circle")
                         .foregroundStyle(set ? .red : .secondary.opacity(0.4))
@@ -125,7 +125,27 @@ struct DebuggerView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 80, alignment: .leading)
                 Text(debugger.named(instruction.text))
+                Spacer()
+                if let target = DebuggerModel.target(of: instruction.text) {
+                    Button {
+                        codeAddress = String(hex(target).dropFirst())
+                        Task { await debugger.show { $0.codeAddress = target } }
+                    } label: {
+                        Image(systemName: "arrow.turn.down.right")
+                    }
+                    .help("List the code at \(hex(target))")
+                    .accessibilityLabel("List the code at \(hex(target))")
+                }
+                Button {
+                    codeAddress = ""
+                    Task { await debugger.run(to: address) }
+                } label: {
+                    Image(systemName: "forward.end")
+                }
+                .help("Run to here")
+                .accessibilityLabel("Run to \(hex(address))")
             }
+            .buttonStyle(.borderless)
         }
         .listRowBackground(isCurrent ? Color.accentColor.opacity(0.25) : nil)
     }
@@ -137,13 +157,13 @@ struct DebuggerView: View {
                     .frame(width: 90)
                     .onSubmit(addBreakpoint)
                 Button("Add", action: addBreakpoint)
-                Button("Clear All") { emulator.clearBreakpoints() }
+                Button("Clear All") { debugger.clearBreakpoints() }
                     .disabled(emulator.breakpoints.isEmpty)
             }
             ScrollView(.horizontal) {
                 HStack {
                     ForEach(emulator.breakpoints.sorted(), id: \.self) { address in
-                        Button("\(hex(address)) ✕") { emulator.toggleBreakpoint(address) }
+                        Button("\(hex(address)) ✕") { debugger.toggleBreakpoint(address) }
                     }
                 }
             }
@@ -156,7 +176,7 @@ struct DebuggerView: View {
     private func addBreakpoint() {
         guard let address = DebuggerModel.number(breakpoint) else { return }
         if !emulator.breakpoints.contains(address) {
-            emulator.toggleBreakpoint(address)
+            debugger.toggleBreakpoint(address)
         }
         breakpoint = ""
     }

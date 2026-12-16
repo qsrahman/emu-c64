@@ -123,6 +123,20 @@ static void test_step_over_stops_after_the_subroutine(void) {
     stop();
 }
 
+static void test_run_to_stops_on_arrival_at_any_depth(void) {
+    start();
+    step();
+    c64_machine_run_to(machine, 0xE012); /* inside the subroutine, deeper in the stack */
+    TEST_ASSERT_EQUAL_INT(C64_STOP_STEP, run_debug(1000));
+    TEST_ASSERT_EQUAL_HEX16(0xE012, state().cpu.pc);
+    /* Once only. */
+    TEST_ASSERT_EQUAL_INT(C64_STOP_NONE, run_debug(1000));
+    c64_machine_run_to(machine, 0xE008);
+    c64_machine_cancel_step_over(machine);
+    TEST_ASSERT_EQUAL_INT(C64_STOP_NONE, run_debug(1000));
+    stop();
+}
+
 static void test_memory_code_and_state_are_copies(void) {
     C64Instruction code[3];
     uint8_t byte;
@@ -211,6 +225,7 @@ void run_debug_tests(void) {
     RUN_TEST(test_step_runs_one_instruction);
     RUN_TEST(test_breakpoints_stop_on_arrival_and_resume);
     RUN_TEST(test_step_over_stops_after_the_subroutine);
+    RUN_TEST(test_run_to_stops_on_arrival_at_any_depth);
     RUN_TEST(test_memory_code_and_state_are_copies);
     RUN_TEST(test_trace_keeps_the_latest_cycles);
     RUN_TEST(test_overlay_tints_published_frames);

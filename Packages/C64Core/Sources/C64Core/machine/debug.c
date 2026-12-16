@@ -284,6 +284,14 @@ bool c64_machine_begin_step_over(C64Machine* machine) {
     return true;
 }
 
+void c64_machine_run_to(C64Machine* machine, C64Word address) {
+    if (machine != NULL) {
+        machine->stepping_over = true;
+        machine->step_address = address;
+        machine->step_sp = 0; /* however deep in the stack */
+    }
+}
+
 void c64_machine_cancel_step_over(C64Machine* machine) {
     if (machine != NULL) {
         machine->stepping_over = false;

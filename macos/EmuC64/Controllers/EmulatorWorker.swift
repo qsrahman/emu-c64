@@ -71,6 +71,7 @@ enum MachineCommand: Sendable {
     case watch(DebugRequest?)
     case setBusOverlay(Bool)
     case step(StepKind)
+    case runTo(UInt16)
     case writeMemory(UInt8, at: UInt16, ramView: Bool)
     /// Puts all 64 KiB of a view in the sink.
     case readMemory(ramView: Bool, StateSink)
@@ -268,6 +269,13 @@ final class EmulatorWorker: @unchecked Sendable {
             applyCapture()
         case .step(let kind):
             try step(kind)
+        case .runTo(let address):
+            guard let machine else { throw ProgramError.machineOff }
+            stoppedByDebugger = false
+            machine.run(to: address)
+            paused = false
+            restartSound()
+            restartClock()
         case .writeMemory(let value, let address, let ramView):
             machine?.write(value, at: address, ramView: ramView)
         case .readMemory(let ramView, let sink):

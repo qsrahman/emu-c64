@@ -102,6 +102,12 @@ final class AppModel {
         }
         settings = DisplaySettings(configuration.video)
         applySettings()
+        debugger.persist = { [weak self] saved in
+            guard let self, let dataDirectory = self.dataDirectory else { return }
+            try ConfigurationStore.save(debugger: saved, to: dataDirectory)
+            self.configuration.debugger = saved
+        }
+        debugger.restore(configuration.debugger)
         inputSettings = InputSettings(configuration.input)
         input.apply(inputSettings)
         input.startControllerDiscovery()

@@ -39,7 +39,7 @@ final class DebuggerTests: TemporaryDirectoryTestCase {
         await model.togglePause()
         try await wait { emulator.status.paused && emulator.debug?.cycles == emulator.status.cycles }
         let address = try XCTUnwrap(emulator.debug?.instructionAddress)
-        emulator.toggleBreakpoint(address)
+        debugger.toggleBreakpoint(address)
         await model.togglePause()
         try await wait { emulator.status.stoppedByDebugger }
         XCTAssertTrue(emulator.status.paused)
@@ -54,7 +54,7 @@ final class DebuggerTests: TemporaryDirectoryTestCase {
         await debugger.step(.cycle)
         try await wait { emulator.debug?.cycles == emulator.status.cycles }
 
-        emulator.clearBreakpoints()
+        debugger.clearBreakpoints()
         await model.togglePause()
         try await wait { !emulator.status.paused }
     }
@@ -88,11 +88,57 @@ final class DebuggerTests: TemporaryDirectoryTestCase {
         await model.debugger.step(.instruction)
         try await wait { model.emulator.status.paused }
         let address = model.emulator.status.pc
-        model.emulator.toggleBreakpoint(address)
+        model.debugger.toggleBreakpoint(address)
         await model.powerOff()
         await model.powerOn()
         try await wait { model.emulator.status.stoppedByDebugger }
         XCTAssertEqual(model.emulator.status.pc, address)
+    }
+
+    func testBreakpointsAndLabelsAreKeptForTheNextLaunch() throws {
+        let labels = temporary.appending(path: "labels.txt")
+        try Data("chrout = $ffd2\n".utf8).write(to: labels)
+        let first = AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+        first.debugger.toggleBreakpoint(0xE5D4)
+        first.debugger.toggleBreakpoint(0xC000)
+        first.debugger.loadLabels(from: labels)
+
+        let second = AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+        XCTAssertEqual(second.emulator.breakpoints, [0xC000, 0xE5D4])
+        XCTAssertEqual(second.debugger.labels, [0xFFD2: "chrout"])
+        XCTAssertTrue(second.diagnostics.isEmpty)
+
+        // A label file that has gone does not stop the breakpoints coming back.
+        try FileManager.default.removeItem(at: labels)
+        let third = AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+        XCTAssertEqual(third.emulator.breakpoints, [0xC000, 0xE5D4])
+        XCTAssertTrue(third.debugger.labels.isEmpty)
+        XCTAssertNotNil(third.debugger.message)
+        third.debugger.clearBreakpoints()
+        let fourth = AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+        XCTAssertTrue(fourth.emulator.breakpoints.isEmpty)
+    }
+
+    func testRunningToAnAddressStopsThere() async throws {
+        let model = try await makeRunningModel()
+        await model.togglePause()
+        await model.debugger.step(.instruction)
+        try await wait { model.emulator.status.paused }
+        // The synthetic machine loops, so it comes round to where it is.
+        let address = model.emulator.status.pc
+        let cycles = model.emulator.status.cycles
+        await model.debugger.run(to: address)
+        try await wait { model.emulator.status.stoppedByDebugger }
+        XCTAssertEqual(model.emulator.status.pc, address)
+        XCTAssertGreaterThan(model.emulator.status.cycles, cycles)
+    }
+
+    func testJumpTargets() {
+        XCTAssertEqual(DebuggerModel.target(of: "JSR $FFD2"), 0xFFD2)
+        XCTAssertEqual(DebuggerModel.target(of: "BNE $E012"), 0xE012)
+        XCTAssertNil(DebuggerModel.target(of: "JMP ($0314)"))
+        XCTAssertNil(DebuggerModel.target(of: "LDA $0400"))
+        XCTAssertNil(DebuggerModel.target(of: "RTS"))
     }
 
     func testLabelFiles() {

@@ -8,7 +8,7 @@ times a second, and everything it does is a command to the worker.
 | Area | What is there |
 |---|---|
 | Control | Continue and pause; Step (⌘'), Step Over (⇧⌘'), Step Cycle (⌥⌘'); soft reset |
-| Code | Disassembly from the instruction under way, or from an address typed in; breakpoints by address |
+| Code | Disassembly from the instruction under way, or from an address typed in; breakpoints by address; on each line, run to here, and for a jump, call or branch, list where it goes |
 | Memory | 256 bytes as the CPU sees them or as the RAM alone; search; writing a byte while paused |
 | Chips | Banking and the memory map, VIC-II, both CIAs, SID, and the serial bus lines the C64 drives |
 | Trace | The last 256 bus cycles, while "Record bus cycles" is on |
@@ -19,7 +19,10 @@ times a second, and everything it does is a command to the worker.
 
 - A **breakpoint** stops when the CPU arrives at the address between two instructions, before running
   it. An interrupt due at that moment is taken first, so the same breakpoint stops again on return.
-  Breakpoints stay while the window is closed and across power cycles, but not across a quit.
+  Breakpoints stay while the window is closed, across power cycles and across launches (they are in
+  `config.json` under `debugger`, with the path of the label file loaded last), so one in the KERNAL
+  stops the next power on.
+- **Run to here** stops the next time the CPU arrives at that line, or at a breakpoint before it.
 - **Pause** stops between any two cycles, so PC may point inside an instruction. The listing starts at
   the instruction's first byte. After loading a state saved mid-instruction, that start is not known
   until the next instruction.
@@ -32,6 +35,6 @@ times a second, and everything it does is a command to the worker.
 
 ## Not there
 
-Watchpoints, conditional breakpoints, an assembler, drive or cartridge state (they do not exist yet),
-and saving breakpoints or labels between launches. Performance counters are in Settings >
+Watchpoints, conditional breakpoints, an assembler, and drive or cartridge state (they do not exist
+yet). Performance counters are in Settings >
 Diagnostics.

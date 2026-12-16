@@ -47,7 +47,7 @@ Phase 6  Master-cycle timing + CPU/VIC-II arbitration  ✅
 Phase 7  PRG + D64 + TAP + CRT media support
    |
    v
-Phase 8  Save states + native debugger
+Phase 8  Save states + native debugger  ✅
    |
    v
 Phase 9  Full 1541 drive computer + IEC bus
@@ -341,7 +341,7 @@ Implement CIA hardware and a robust native input path for typing and joystick co
 - Implement Run/Stop, Restore, Commodore, function keys, modifier combinations, and key-repeat policy.
 - Release stuck keys on focus/window/app deactivation.
 
-**4.3 GameController integration** ⚠️ Partly done
+**4.3 GameController integration** ⚠️ Partly done (button mapping and release on disconnect are in and tested; a physical controller has not been tried)
 
 - Discover controllers and track connection lifecycle.
 - Map d-pad, sticks, and buttons to joystick ports.
@@ -527,7 +527,7 @@ Implement robust byte-buffer media parsers and native media import workflows.
 - File URLs stop working because security scope was not retained.
 - D64 parser is mistaken for full drive emulation.
 
-## 12. Phase 8 — Save states and debugger
+## 12. Phase 8 — Save states and debugger ✅ Done
 
 ### Objective
 
