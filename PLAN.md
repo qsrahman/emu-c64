@@ -606,6 +606,7 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 - Boot drive firmware.
 - Implement D64-backed sector access and standard DOS protocol behavior.
 - Add write support and write protection.
+- Create a blank D64, and step through the disks of a multi-disk program from a swap list.
 - Improve to track/GCR/rotational mechanics as supported software requires.
 - Integrate drive state into save states and UI.
 
@@ -652,9 +653,13 @@ Improve accuracy where evidence justifies it, finish the macOS experience, and m
 
 **10.4 Optional features**
 
-Do these only if the hardening below is not at risk.
+Do these only if the hardening below is not at risk. The first two are the next to take up; neither depends on Phase 9.
 
+- A speed setting besides warp, for example 50%, 100% and 200% of the machine's real speed.
 - Video recording with sound, through AVFoundation.
+- Play `.sid` (PSID) tune files. The C core runs the tune; the app reads the file.
+- A second and third SID at configurable addresses, off by default: they are added hardware, not a stock C64.
+- Record the input of a session and play it back.
 - Further CRT shader effects beyond scanlines.
 - 1351 mouse and paddles on the control ports.
 - REU memory expansion.

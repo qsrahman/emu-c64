@@ -1457,7 +1457,7 @@ The project must not distribute proprietary Commodore firmware or commercial gam
 - Improve VIC-II/SID/chip-revision behavior and cartridge families.
 - Improve native macOS UX, preferences, keyboard profiles, display effects, and accessibility.
 - Run fuzzers, sanitizers, regression tests, and release packaging.
-- Optionally, where hardening is not at risk: video recording, more CRT effects, mouse and paddles, REU, and run-ahead.
+- Optionally, where hardening is not at risk: a speed setting, video recording, `.sid` tune playback, a second and third SID, input recording and playback, more CRT effects, mouse and paddles, REU, and run-ahead.
 
 **Gate:** macOS release builds and tests pass on documented architectures; known limits and supported formats are published; no proprietary firmware/software is bundled without authorization.
 
