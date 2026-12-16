@@ -316,7 +316,7 @@ Generate C64 video frames in C and present them efficiently through a native Met
 
 ## 8. Phase 4 — CIA, keyboard, and joystick ✅ Done
 
-**Status (2026-12-14): ✅ done, except 4.3.** Controller buttons cannot be remapped (only the dead zone, port assignment and a jump button), and no physical gamepad has been tried. Focus loss is covered by code, not by a manual test.
+**Status (2026-12-16): ✅ done, except 4.3.** Controller buttons can be remapped, but no physical gamepad has been tried. Focus loss and deactivation are covered by automated tests, not by a manual test.
 
 ### Objective
 
@@ -470,6 +470,8 @@ Upgrade CPU and VIC-II cooperation to master-cycle and bus-cycle accuracy for do
 
 ## 11. Phase 7 — PRG, D64, TAP, and CRT media support
 
+**Status (2026-12-16): partly done.** PRG, P00, D64 and T64 are supported. TAP and CRT are postponed.
+
 ### Objective
 
 Implement robust byte-buffer media parsers and native media import workflows.
@@ -478,24 +480,24 @@ Implement robust byte-buffer media parsers and native media import workflows.
 
 **7.1 C media parsing**
 
-- Implement PRG loader.
-- Load a PRG straight into memory, by drag and drop or from recent files.
-- Implement D64 35-track parser, BAM/directory traversal, file extraction, optional error table, and write-protection state.
-- Implement TAP validation, pulse stream, datasette motor/transport behavior.
-- Implement CRT validation, chip packets, cartridge type profiles, and supported bank mappings.
-- Implement T64 archive and P00 container parsing: both wrap programs that load like a PRG.
-- Harden parser integer arithmetic, offsets, sizes, and allocation limits.
+- ✅ Implement PRG loader.
+- ✅ Load a PRG straight into memory, by drag and drop or from recent files.
+- ✅ Implement D64 35-track parser, BAM/directory traversal, file extraction and optional error table. Write-protection state is left to Phase 9: images are never written.
+- Implement TAP validation, pulse stream, datasette motor/transport behavior. (Postponed.)
+- Implement CRT validation, chip packets, cartridge type profiles, and supported bank mappings. (Postponed.)
+- ✅ Implement T64 archive and P00 container parsing: both wrap programs that load like a PRG.
+- ✅ Harden parser integer arithmetic, offsets, sizes, and allocation limits, with random-damage tests for PRG, P00, D64 and T64.
 
 **7.2 Swift media services/UI**
 
-- Add native fileImporter/open panels and security-scoped URL handling when needed.
-- Add Media Manager view for disk/tape/cartridge mount/eject and status.
-- Implement recent media with valid bookmark/security-scope policy.
-- Show structured parse errors.
-- List a D64 or T64 directory in the Media Manager; double-clicking a file loads it.
-- Warp automatically while the datasette motor runs, with a setting to turn this off.
+- ✅ Add native fileImporter/open panels and security-scoped URL handling when needed.
+- Add Media Manager view for disk/tape/cartridge mount/eject and status. (Done for D64 and T64; tape and cartridge are postponed.)
+- ✅ Implement recent media with valid bookmark/security-scope policy (paths only: the app is not sandboxed).
+- ✅ Show structured parse errors.
+- ✅ List a D64 or T64 directory in the Media Manager; double-clicking a file loads it.
+- Warp automatically while the datasette motor runs, with a setting to turn this off. (Postponed with TAP.)
 
-**7.3 Compatibility boundaries**
+**7.3 Compatibility boundaries** ✅
 
 - Document D64 host parsing versus actual 1541 drive emulation.
 - Do not claim custom-loader/protection support from sector parsing.
@@ -711,20 +713,22 @@ Do not distribute proprietary ROMs or games without rights. Treat all ROM/media/
 
 ## 16. Project-level release checklist
 
-- [ ] C core builds as strict C17 with CMake.
-- [ ] SwiftPM C target exposes the same C API/source set and is aligned with CMake.
-- [ ] Xcode app builds and runs on each claimed architecture.
-- [ ] All Unity and XCTest suites pass.
-- [ ] Sanitizers/static analysis/fuzzing have been run and results recorded.
-- [ ] App launches without ROMs and shows correct firmware setup guidance.
-- [ ] User ROM paths and SHA-256 metadata are correct.
-- [ ] BASIC boot tested with lawful user-supplied ROMs.
+Checked on 2026-12-16 against version 0.6.9 on Apple silicon, the only claimed architecture; details are in [docs/release.md](docs/release.md). Still open: the audio path has not been checked by ear or across a device change and no physical gamepad has been tried; TAP and CRT are not supported; there is no 1541 to describe; and no release notes have been written.
+
+- [x] C core builds as strict C17 with CMake.
+- [x] SwiftPM C target exposes the same C API/source set and is aligned with CMake.
+- [x] Xcode app builds and runs on each claimed architecture.
+- [x] All Unity and XCTest suites pass.
+- [x] Sanitizers/static analysis/fuzzing have been run and results recorded.
+- [x] App launches without ROMs and shows correct firmware setup guidance.
+- [x] User ROM paths and SHA-256 metadata are correct.
+- [x] BASIC boot tested with lawful user-supplied ROMs.
 - [ ] Keyboard, joystick, video, and audio paths pass their acceptance tests.
 - [ ] Supported PRG/D64/TAP/CRT operations are tested and documented.
-- [ ] Save-state validation and round-trip tests pass.
+- [x] Save-state validation and round-trip tests pass.
 - [ ] 1541 features are described according to actual drive-test evidence.
-- [ ] Clean shutdown stops worker/audio/frame leases and releases resources.
-- [ ] User data survives upgrades and is never stored inside the app bundle.
-- [ ] Third-party licenses are included.
-- [ ] No proprietary firmware or software is bundled without documented permission.
+- [x] Clean shutdown stops worker/audio/frame leases and releases resources.
+- [x] User data survives upgrades and is never stored inside the app bundle.
+- [x] Third-party licenses are included.
+- [x] No proprietary firmware or software is bundled without documented permission.
 - [ ] Release notes state tested macOS versions, architectures, and compatibility limitations.
