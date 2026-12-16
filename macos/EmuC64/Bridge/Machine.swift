@@ -36,6 +36,9 @@ struct Program: Equatable, Sendable {
     /// Loads where BASIC programs live, so RUN starts it.
     let isBasic: Bool
 
+    /// Writes on the CPU's stack, $0100 to $01FF, which BASIC is using while the program loads.
+    var overwritesStack: Bool { address < 0x0200 && Int(address) + length > 0x0100 }
+
     /// Validates `data` without loading it.
     static func inspect(_ data: Data) throws -> Program {
         var program = C64Program()

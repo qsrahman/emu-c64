@@ -14,7 +14,7 @@ Loading (`c64_machine_load_prg`):
 - The bytes go to RAM, including the RAM under BASIC, KERNAL, character ROM and I/O. No chip
   register is written. Addresses `$0000` and `$0001` reach the RAM hidden by the processor port.
 - `$AE/$AF` are set to the end address, as a KERNAL `LOAD` does.
-- A program that loads at `$0801` counts as BASIC: BASIC's end-of-program pointers (`$2D` to `$32`)
+- A program that loads at `$0801`, or at `$0800` with a zero first byte, counts as BASIC: BASIC's end-of-program pointers (`$2D` to `$32`)
   are set too. A BASIC program saved from another start address is not relinked and counts as
   machine code.
 

@@ -266,6 +266,20 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    func testAProgramThatLoadsOverTheStackIsWarnedAbout() async throws {
+        XCTAssertFalse(Program(address: 0x0801, length: 100, isBasic: true).overwritesStack)
+        XCTAssertFalse(Program(address: 0x0002, length: 0xFE, isBasic: false).overwritesStack)
+        XCTAssertFalse(Program(address: 0x0200, length: 100, isBasic: false).overwritesStack)
+        XCTAssertTrue(Program(address: 0x0002, length: 0xFF, isBasic: false).overwritesStack)
+
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        let url = try writeProgram("autostart.prg", [0x20, 0x01] + [UInt8](repeating: 0, count: 300))
+        await model.openFile(url, mode: .run)
+        XCTAssertTrue(model.programNotice?.contains("over the stack") == true)
+        model.emulator.shutdown()
+    }
+
     func testSavingAProgramFromADiskWritesAPRG() async throws {
         let model = makeModel()
         let url = temporary.appending(path: "games.d64")

@@ -143,6 +143,16 @@ regression fixture is `test_composed_frame_is_unchanged`, which uses synthetic R
 
 ## Timing test programs
 
+`c64_play` tries a program with scripted input and captures the picture at chosen points. It takes a
+PRG or P00, or a D64 or T64 whose first program it uses:
+
+```bash
+./build/macos-release/tests/c64_play "$HOME/Library/Application Support/emu-c64/roms" game.d64 wait=500 joy2=16 wait=10 joy2=0 wait=100 bmp=frame.bmp
+```
+
+The steps are described at the top of [`play.c`](../tests/external/play.c). The programs tried with it
+are listed in [compatibility](compatibility.md#software-tried).
+
 `c64_testbench` runs one program of the VICE test suite, and `testbench.py` runs all that apply and
 prints a count for each group ([timing.md](timing.md#test-programs)). It needs your ROMs and a
 checkout of the suite, which is not downloaded for you:

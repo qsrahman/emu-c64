@@ -86,6 +86,12 @@ target_link_libraries(c64_frame PRIVATE c64_core)
 target_include_directories(c64_frame PRIVATE ${C64_CORE_DIR})
 c64_target_defaults(c64_frame)
 
+# Scripted input and pictures, for trying software (docs/development.md).
+add_executable(c64_play external/play.c)
+target_link_libraries(c64_play PRIVATE c64_core)
+target_include_directories(c64_play PRIVATE ${C64_CORE_DIR})
+c64_target_defaults(c64_play)
+
 # A long run with random input on the user's own firmware (docs/development.md).
 add_executable(c64_soak external/soak.c)
 target_link_libraries(c64_soak PRIVATE c64_core)

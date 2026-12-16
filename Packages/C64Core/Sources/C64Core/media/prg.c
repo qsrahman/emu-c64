@@ -29,7 +29,9 @@ C64Result c64_prg_read(const void* bytes, size_t length, C64Program* out, const 
     }
     *out = (C64Program){ .address = (C64Word)address,
                          .length = (uint32_t)payload,
-                         .basic = address == BASIC_START };
+                         /* Some load one byte early, to supply the zero BASIC wants there. */
+                         .basic = address == BASIC_START ||
+                                  (address == BASIC_START - 1 && image[2] == 0) };
     *data = image + 2;
     return C64_RESULT_OK;
 }

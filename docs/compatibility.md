@@ -58,6 +58,11 @@ The nine rows after Soulless were run on 2026-12-16 on the core alone, not throu
 a 6581 and scripted input. Each was followed for a short time only: none was played through, and no
 sound was checked.
 
+Some were then tried in the app. Wild Boa Snake ran from its D64, Space Shooter started a game when
+Space (fire) was held, and Tiny Bubbles brought up the warning that it loads over the stack.
+Astroblast, which loads at `$0800`, was not started automatically; the loader now counts such a program
+as BASIC. Sound was not checked in the app either.
+
 D64 images from other sources have been opened; the T64 and P00 parsers have only been tried with
 files built for testing.
 

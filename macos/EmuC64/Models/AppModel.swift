@@ -437,7 +437,11 @@ final class AppModel {
         // Missing firmware and the like are already on screen.
         guard actionError == nil else { return false }
         try await emulator.startProgram(data, run: run)
-        if !program.isBasic {
+        if program.overwritesStack {
+            programNotice =
+                "\(name) loads over the stack, as a program does that starts itself while a disk "
+                + "drive loads it. There is no drive yet, so it will probably not work."
+        } else if !program.isBasic {
             programNotice = String(
                 format: "%@ is loaded at $%04X (%d). It is not a BASIC program, so start it "
                     + "with SYS and its entry address.",

@@ -278,7 +278,7 @@ bool c64_machine_basic_ready(const C64Machine* machine);
 typedef struct C64Program {
     C64Word address; /* where the first byte goes */
     uint32_t length; /* bytes, not counting the address */
-    bool basic;      /* loads where BASIC programs live, so RUN starts it */
+    bool basic;      /* loads at $0801, or at $0800 with the zero before it, so RUN starts it */
 } C64Program;
 
 /* Validates a PRG image without loading it. */

@@ -1,5 +1,10 @@
 # Release notes
 
+## Next version (after 0.7.1)
+
+- Programs that load at `$0800`, one byte below BASIC, now run by themselves.
+- A warning when a program loads over the stack, as one does that starts itself from disk.
+
 ## 0.7.1
 
 - Fixed a crash on launch on macOS 15, present in 0.7.0 and earlier.

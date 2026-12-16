@@ -79,6 +79,15 @@ static void test_prg_load(void) {
         TEST_ASSERT_EQUAL_HEX8(0x08, c64_machine_peek(machine, (C64Word)(pointer + 1)));
     }
 
+    /* One byte early is BASIC too, if that byte is the zero which belongs there. */
+    static const uint8_t early[] = { 0x00, 0x08, 0x00, 0x11 };
+    static const uint8_t not_early[] = { 0x00, 0x08, 0x60 };
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_prg_inspect(early, sizeof early, &program, &error));
+    TEST_ASSERT_TRUE(program.basic);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK,
+                          c64_prg_inspect(not_early, sizeof not_early, &program, &error));
+    TEST_ASSERT_FALSE(program.basic);
+
     /* Not BASIC: BASIC's pointers stay, and the VIC-II register under the RAM is untouched. */
     c64_machine_poke(machine, 0xD020, 0x02);
     TEST_ASSERT_EQUAL_INT(
