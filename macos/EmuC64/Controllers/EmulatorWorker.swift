@@ -48,6 +48,8 @@ enum MachineCommand: Sendable {
     case reset
     case setPaused(Bool)
     case setWarp(Bool)
+    /// The pace as a percentage of the real machine's, above zero. Warp overrides it.
+    case setSpeed(Int)
     case setPalette(PaletteChoice)
     case setInput(InputState)
     /// PETSCII to type, a keyboard buffer at a time.
@@ -129,6 +131,7 @@ final class EmulatorWorker: @unchecked Sendable {
     private var machine: Machine?
     private var paused = false
     private var warp = false
+    private var speed = 100
     private var palette = PaletteChoice.pepto
     private var input = InputState()
     private var autofire = [Autofire(), Autofire()]
@@ -307,6 +310,10 @@ final class EmulatorWorker: @unchecked Sendable {
             warp = value
             restartSound()
             restartClock()
+        case .setSpeed(let value):
+            speed = max(1, value)
+            restartSound()
+            restartClock()
         case .setSampleRate(let value):
             sampleRate = value
             restartSound()
@@ -480,7 +487,9 @@ final class EmulatorWorker: @unchecked Sendable {
     private func restartSound() {
         guard let machine else { return }
         let audible = sampleRate > 0 && !paused && !warp
-        machine.setAudio(audible ? audio : nil, sampleRate: sampleRate)
+        machine.setAudio(
+            audible ? audio : nil,
+            sampleRate: AudioPacing.emulatedRate(sampleRate, speed: speed))
         audio.restart(cushion: audible ? AudioPacing.targetFill(sampleRate: sampleRate) : 0)
     }
 
@@ -495,7 +504,8 @@ final class EmulatorWorker: @unchecked Sendable {
         let now = ContinuousClock.now
         var cycles = Self.warpChunk
         if !warp {
-            let paced = pacing.cycles(for: now - lastTick, clockHz: machine.snapshot.clock_hz)
+            let clockHz = UInt64(machine.snapshot.clock_hz) * UInt64(speed) / 100
+            let paced = pacing.cycles(for: now - lastTick, clockHz: UInt32(clockHz))
             cycles = paced.cycles
             if paced.capped {
                 catchUps += 1
@@ -505,7 +515,9 @@ final class EmulatorWorker: @unchecked Sendable {
         if sampleRate > 0 && !warp {
             machine.setAudio(
                 audio,
-                sampleRate: AudioPacing.correctedRate(sampleRate: sampleRate, fill: audio.available))
+                sampleRate: AudioPacing.emulatedRate(
+                    AudioPacing.correctedRate(sampleRate: sampleRate, fill: audio.available),
+                    speed: speed))
         }
         if !keys.isIdle, let next = keys.next(at: machine.snapshot.cycles) {
             machine.setKeys(next)

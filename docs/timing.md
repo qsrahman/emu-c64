@@ -75,6 +75,9 @@ high-pass that removes the constant offset. The same machine and writes give the
 app nudges the rate by up to 0.5% to keep about 50 ms buffered against the audio device's clock.
 Warp, pause and power off produce nothing.
 
+At a speed other than 100% the SID is asked for proportionally more or fewer samples per emulated
+second, so the device still gets its own rate and the pitch follows the speed.
+
 ## Power on
 
 RAM starts as alternating runs of 64 bytes of `$00` and `$FF`, color RAM as zeros. Real chips vary;

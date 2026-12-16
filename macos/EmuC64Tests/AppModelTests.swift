@@ -137,6 +137,23 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    func testSpeedSettingPacesTheMachineAndIsKept() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        XCTAssertEqual(model.speedPercent, 100)
+        model.setSpeedPercent(50)
+        await model.powerOn()
+        // Only the ceiling is asserted: an instrumented build may not reach even half speed.
+        try await waitFor(model) { $0.speed > 0 && $0.speed <= 70 }
+
+        let again = makeModel()
+        XCTAssertEqual(again.speedPercent, 50)
+        again.setSpeedPercent(37)
+        XCTAssertEqual(again.speedPercent, 100)
+        again.emulator.shutdown()
+        model.emulator.shutdown()
+    }
+
     private func writeProgram(_ name: String, _ bytes: [UInt8]) throws -> URL {
         let url = temporary.appending(path: name)
         try Data(bytes).write(to: url)

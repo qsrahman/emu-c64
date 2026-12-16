@@ -89,10 +89,13 @@ struct Configuration: Codable, Equatable {
         var pauseInBackground: Bool?
         /// How many seconds of play can be rewound; 0 turns rewind off.
         var rewindSeconds: Int?
+        /// The pace as a percentage of the real machine's.
+        var speedPercent: Int?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case pauseInBackground = "pause_in_background"
             case rewindSeconds = "rewind_seconds"
+            case speedPercent = "speed_percent"
         }
     }
 

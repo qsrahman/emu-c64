@@ -36,6 +36,12 @@ struct MachineCommands: View {
             isOn: Binding(get: { status.warp }, set: { _ in Task { await model.toggleWarp() } })
         )
         .keyboardShortcut("w", modifiers: [.command, .control])
+        Picker(
+            "Speed",
+            selection: Binding(get: { model.speedPercent }, set: { model.setSpeedPercent($0) })
+        ) {
+            ForEach(AppModel.speedChoices, id: \.self) { Text("\($0)%").tag($0) }
+        }
         Toggle(
             "Mute",
             isOn: Binding(get: { model.audioSettings.muted }, set: { _ in model.toggleMute() })

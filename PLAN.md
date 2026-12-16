@@ -653,9 +653,9 @@ Improve accuracy where evidence justifies it, finish the macOS experience, and m
 
 **10.4 Optional features**
 
-Do these only if the hardening below is not at risk. The first two are the next to take up; neither depends on Phase 9.
+Do these only if the hardening below is not at risk. The first two were chosen to come first; neither depends on Phase 9.
 
-- A speed setting besides warp, for example 50%, 100% and 200% of the machine's real speed.
+- ✅ A speed setting besides warp: 50%, 100% and 200% of the machine's real speed.
 - Video recording with sound, through AVFoundation.
 - Play `.sid` (PSID) tune files. The C core runs the tune; the app reads the file.
 - A second and third SID at configurable addresses, off by default: they are added hardware, not a stock C64.

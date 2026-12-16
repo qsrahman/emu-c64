@@ -27,6 +27,7 @@ EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePath
 - `EmulatorView` locks the window to the picture's shape, so there are bars only in full screen. The
   window's content must therefore be the picture alone: status goes in the title bar's subtitle.
 - Warp runs the machine without pacing, in chunks short enough to keep commands responsive.
+- The speed setting (50%, 100% or 200%) scales the clock rate the pacing works to.
 - `InputController` combines the Mac keyboard, the on-screen keyboard and controllers into one
   `InputState` and posts it to the worker on change. AppKit and GameController types stop there;
   the core sees C64 keys and joystick switches.

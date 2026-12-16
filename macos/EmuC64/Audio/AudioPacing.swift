@@ -8,6 +8,12 @@ enum AudioPacing {
         Int(sampleRate) / 20  // 50 ms
     }
 
+    /// The rate to give the SID, which counts in the machine's own time: at half speed it has to
+    /// make twice the samples for each second of that. The pitch follows the speed, as on tape.
+    static func emulatedRate(_ deviceRate: UInt32, speed: Int) -> UInt32 {
+        UInt32(UInt64(deviceRate) * 100 / UInt64(speed))
+    }
+
     static func correctedRate(sampleRate: UInt32, fill: Int) -> UInt32 {
         guard sampleRate > 0 else { return 0 }
         let target = Double(targetFill(sampleRate: sampleRate))

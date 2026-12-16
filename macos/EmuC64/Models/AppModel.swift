@@ -119,6 +119,7 @@ final class AppModel {
         }
         applyAudio()
         emulator.setRewindSeconds(rewindSeconds)
+        emulator.setSpeed(speedPercent)
         refreshFirmware()
         showingSetup = dataDirectory != nil && !missingFirmware.isEmpty
         refreshStates()
@@ -213,6 +214,22 @@ final class AppModel {
         configuration.general = general
         save { try ConfigurationStore.save(general: general, to: $0) }
         emulator.setRewindSeconds(seconds)
+    }
+
+    static let speedChoices = [50, 100, 200]
+
+    /// A value edited into the file that is not one of the choices counts as normal speed.
+    var speedPercent: Int {
+        let saved = configuration.general?.speedPercent ?? 100
+        return Self.speedChoices.contains(saved) ? saved : 100
+    }
+
+    func setSpeedPercent(_ percent: Int) {
+        var general = configuration.general ?? Configuration.General()
+        general.speedPercent = percent
+        configuration.general = general
+        save { try ConfigurationStore.save(general: general, to: $0) }
+        emulator.setSpeed(speedPercent)
     }
 
     /// Pauses as the app goes to the background, if asked to, and on return resumes only what it

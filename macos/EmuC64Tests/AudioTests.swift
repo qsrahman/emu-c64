@@ -12,6 +12,13 @@ final class AudioPacingTests: XCTestCase {
         XCTAssertEqual(AudioPacing.correctedRate(sampleRate: 0, fill: 10), 0)
     }
 
+    func testTheSidIsAskedForMoreSamplesWhenTheMachineRunsSlower() {
+        XCTAssertEqual(AudioPacing.emulatedRate(48_000, speed: 100), 48_000)
+        XCTAssertEqual(AudioPacing.emulatedRate(48_000, speed: 50), 96_000)
+        XCTAssertEqual(AudioPacing.emulatedRate(48_000, speed: 200), 24_000)
+        XCTAssertEqual(AudioPacing.emulatedRate(0, speed: 50), 0)
+    }
+
     func testSettingsDefaultsAndLimits() {
         XCTAssertEqual(AudioSettings(nil), AudioSettings())
         XCTAssertEqual(AudioSettings(.init(volume: 7)).volume, 1)

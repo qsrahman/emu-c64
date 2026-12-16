@@ -1,5 +1,10 @@
 # Release notes
 
+## Next version (after 0.7.2)
+
+- A speed setting of 50%, 100% or 200% (Machine > Speed, or Settings), remembered between launches.
+  The sound is lower or higher with it.
+
 ## 0.7.2
 
 - Programs that load at `$0800`, one byte below BASIC, now run by themselves.

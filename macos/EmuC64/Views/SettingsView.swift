@@ -49,6 +49,15 @@ private struct MachineSettingsView: View {
                     get: { model.pausesInBackground },
                     set: { model.setPausesInBackground($0) }))
             Picker(
+                "Speed",
+                selection: Binding(
+                    get: { model.speedPercent }, set: { model.setSpeedPercent($0) })
+            ) {
+                ForEach(AppModel.speedChoices, id: \.self) { Text("\($0)%").tag($0) }
+            }
+            Text("Sound is higher or lower with the speed. Warp Speed overrides this.")
+                .foregroundStyle(.secondary)
+            Picker(
                 "Rewind history",
                 selection: Binding(
                     get: { model.rewindSeconds }, set: { model.setRewindSeconds($0) })

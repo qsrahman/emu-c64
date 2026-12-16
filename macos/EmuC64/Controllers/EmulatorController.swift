@@ -59,6 +59,11 @@ final class EmulatorController {
         try await worker.send(.setWarp(warp))
     }
 
+    /// The pace as a percentage of the real machine's.
+    func setSpeed(_ percent: Int) {
+        worker.post(.setSpeed(percent))
+    }
+
     func setPalette(_ palette: PaletteChoice) async throws {
         try await worker.send(.setPalette(palette))
     }
