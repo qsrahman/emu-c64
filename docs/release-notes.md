@@ -1,6 +1,6 @@
 # Release notes
 
-## Next version (after 0.7.1)
+## 0.7.2
 
 - Programs that load at `$0800`, one byte below BASIC, now run by themselves.
 - A warning when a program loads over the stack, as one does that starts itself from disk.

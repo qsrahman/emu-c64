@@ -250,7 +250,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.1;
+				MARKETING_VERSION = 0.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.qsrahman.EmuC64;
 				PRODUCT_MODULE_NAME = EmuC64;
 				PRODUCT_NAME = "Emu C64";
@@ -275,7 +275,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.1;
+				MARKETING_VERSION = 0.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.qsrahman.EmuC64;
 				PRODUCT_MODULE_NAME = EmuC64;
 				PRODUCT_NAME = "Emu C64";
