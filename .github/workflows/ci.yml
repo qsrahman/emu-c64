@@ -44,3 +44,10 @@ jobs:
       - run: >
           xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -configuration Release
           -destination 'generic/platform=macOS' build
+      - name: Keep crash reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-reports
+          path: ~/Library/Logs/DiagnosticReports/
+          if-no-files-found: warn
