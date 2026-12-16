@@ -1,6 +1,6 @@
 # Release notes
 
-## Next version (after 0.7.0)
+## 0.7.1
 
 - Fixed a crash on launch on macOS 15, present in 0.7.0 and earlier.
 
@@ -12,7 +12,7 @@ and character ROMs ([ROMs](roms.md)).
 ### Requirements and testing
 
 - macOS 14 or later on Apple silicon. Intel Macs are not supported.
-- Developed on macOS 27. It has not been run on macOS 14, and 0.7.0 crashes on launch on macOS 15.
+- Developed on macOS 27. It has not been run on macOS 14, and 0.7.0 and earlier crash on launch on macOS 15.
 - The build is ad hoc signed and **not notarized**. On another Mac, Gatekeeper refuses it until you
   right-click it and choose Open.
 
