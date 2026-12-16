@@ -1,0 +1,37 @@
+# Debugger
+
+Debug > Show Debugger (⌥⌘D). It shows copies of the machine that the emulator worker sends about ten
+times a second, and everything it does is a command to the worker.
+
+## What it does
+
+| Area | What is there |
+|---|---|
+| Control | Continue and pause; Step (⌘'), Step Over (⇧⌘'), Step Cycle (⌥⌘'); soft reset |
+| Code | Disassembly from the instruction under way, or from an address typed in; breakpoints by address |
+| Memory | 256 bytes as the CPU sees them or as the RAM alone; search; writing a byte while paused |
+| Chips | Banking and the memory map, VIC-II, both CIAs, SID, and the serial bus lines the C64 drives |
+| Trace | The last 256 bus cycles, while "Record bus cycles" is on |
+| Bus overlay | Tints the picture: red where the VIC-II holds the bus, yellow where the CPU writes |
+| Labels | Load Labels reads VICE `al C:c000 .name` lines and `name = $c000` lines, up to 1 MiB |
+
+## Behavior worth knowing
+
+- A **breakpoint** stops when the CPU arrives at the address between two instructions, before running
+  it. An interrupt due at that moment is taken first, so the same breakpoint stops again on return.
+  Breakpoints stay while the window is closed and across power cycles, but not across a quit.
+- **Pause** stops between any two cycles, so PC may point inside an instruction. The listing starts at
+  the instruction's first byte. After loading a state saved mid-instruction, that start is not known
+  until the next instruction.
+- **Step Over** runs a `JSR` at the usual speed until it returns. A breakpoint inside ends it.
+- Stepping while the machine runs pauses it first. The picture changes only when a frame completes.
+- Writing in the I/O area changes a chip register, with whatever that causes.
+- The **overlay** shows only the cycles that fall inside the picture: most sprite fetches happen in
+  the horizontal blanking and are not visible. It also appears in screenshots taken while it is on.
+  It never changes what the machine does.
+
+## Not there
+
+Watchpoints, conditional breakpoints, an assembler, drive or cartridge state (they do not exist yet),
+and saving breakpoints or labels between launches. Performance counters are in Settings >
+Diagnostics.

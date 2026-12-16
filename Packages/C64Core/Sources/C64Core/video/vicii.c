@@ -561,9 +561,13 @@ static void output_pending(C64VicII* vic) {
     }
 }
 
+int c64_vicii_column(unsigned cycle) {
+    return (int)(8 * (cycle - 1)) - FIRST_COLUMN_PIXEL;
+}
+
 static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
     const unsigned row = (vic->line + vic->lines - vic->first_line) % vic->lines;
-    const int column = (int)(8 * (vic->cycle - 1)) - FIRST_COLUMN_PIXEL;
+    const int column = c64_vicii_column(vic->cycle);
     const unsigned scroll = vic->registers[REG_CONTROL2] & 7u;
     const bool columns40 = (vic->registers[REG_CONTROL2] & 0x08u) != 0;
     const unsigned left = columns40 ? 24 : 31;

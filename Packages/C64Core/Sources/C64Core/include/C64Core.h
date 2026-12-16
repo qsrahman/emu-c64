@@ -461,4 +461,153 @@ C64Result c64_machine_save_state(const C64Machine* machine, const void* thumbnai
 C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t length,
                                  C64Error* error);
 
+/* ---- debugger ----
+ *
+ * Machine operations like the rest: only the owner calls them. Everything is returned as copies.
+ * Reading never has side effects. Breakpoints and capture settings are not part of a save state
+ * and last as long as the machine does. */
+
+/* The most cycles of history c64_machine_read_trace can give. */
+#define C64_TRACE_CAPACITY 4096u
+
+#define C64_CAPTURE_TRACE 0x01u   /* keep the last C64_TRACE_CAPACITY cycles */
+#define C64_CAPTURE_OVERLAY 0x02u /* tint published frames by what the bus did in each cycle */
+
+/* What a 4 KiB page reads from. */
+typedef enum C64MemoryTarget {
+    C64_TARGET_RAM,
+    C64_TARGET_BASIC,
+    C64_TARGET_KERNAL,
+    C64_TARGET_CHARGEN,
+    C64_TARGET_IO,
+    C64_TARGET_CARTRIDGE,
+    C64_TARGET_OPEN
+} C64MemoryTarget;
+
+typedef enum C64MemoryView {
+    C64_VIEW_CPU, /* what the CPU sees under the current banking */
+    C64_VIEW_RAM  /* the RAM, whatever is mapped over it */
+} C64MemoryView;
+
+typedef struct C64CpuDebug {
+    C64Word pc; /* where the CPU is fetching; between two instructions, the next one */
+    /* Where the instruction under way starts, or the next one does: what a listing should show.
+     * Not known for an instruction already under way when a state was loaded. */
+    C64Word instruction_address;
+    C64Byte a, x, y, sp, p;
+    C64Byte instruction_cycle; /* 0 between two instructions */
+    bool jammed;
+    C64Byte port_direction, port_data; /* the 6510 port at $00 and $01 */
+} C64CpuDebug;
+
+typedef struct C64BankDebug {
+    bool loram, hiram, charen, game, exrom;
+    C64Byte pages[16]; /* a C64MemoryTarget for reads of each 4 KiB page */
+} C64BankDebug;
+
+#define C64_VIC_REGISTERS 47u
+
+typedef struct C64VicDebug {
+    C64Word line;
+    C64Byte cycle;
+    C64Byte registers[C64_VIC_REGISTERS];  /* as read at $D000 to $D02E */
+    C64Word bank, screen, charset, bitmap; /* addresses the chip fetches from */
+    C64Word vc, vc_base;
+    C64Byte rc;
+    C64Byte sprite_dma; /* a bit per sprite being fetched */
+    bool ba, irq, bad_line, display_state;
+} C64VicDebug;
+
+typedef struct C64CiaDebug {
+    C64Byte port_a, port_b; /* the levels on the pins */
+    C64Byte ddr_a, ddr_b;
+    C64Word timer_a, latch_a, timer_b, latch_b;
+    C64Byte control_a, control_b;
+    C64Byte flags, mask; /* interrupt data and mask */
+    bool irq;
+    C64Byte time[4], alarm[4]; /* BCD tenths, seconds, minutes, hours */
+} C64CiaDebug;
+
+typedef struct C64VoiceDebug {
+    C64Word frequency, pulse_width;
+    C64Byte control, attack_decay, sustain_release;
+    C64Byte level; /* the envelope */
+    C64Byte phase; /* 0 attack, 1 decay and sustain, 2 release */
+} C64VoiceDebug;
+
+typedef struct C64SidDebug {
+    C64VoiceDebug voices[3];
+    C64Word cutoff;
+    C64Byte routing, mode_volume; /* $D417 and $D418 */
+} C64SidDebug;
+
+/* The serial bus as the C64 drives it: true where it pulls a line low. */
+typedef struct C64IecDebug {
+    bool atn, clock, data;
+} C64IecDebug;
+
+typedef struct C64DebugState {
+    C64Cycle cycles;
+    C64CpuDebug cpu;
+    C64BankDebug bank;
+    C64VicDebug vic;
+    C64CiaDebug cia[2];
+    C64SidDebug sid;
+    C64IecDebug iec;
+} C64DebugState;
+
+void c64_machine_get_debug_state(const C64Machine* machine, C64DebugState* out);
+
+/* Copies count bytes from address on, wrapping at $FFFF. */
+void c64_machine_read_memory(const C64Machine* machine, C64MemoryView view, C64Word address,
+                             uint8_t* out, size_t count);
+/* In the CPU's view this is a CPU write: under a ROM it reaches the RAM, and in the I/O area it
+ * changes a chip register, with whatever that causes. */
+void c64_machine_write_memory(C64Machine* machine, C64MemoryView view, C64Word address,
+                              uint8_t value);
+
+typedef struct C64Instruction {
+    C64Word address;
+    C64Byte length; /* 1 to 3 */
+    C64Byte bytes[3];
+    bool official; /* a documented opcode */
+    char text[20]; /* "LDA $1234,X"; undocumented mnemonics start with '*' */
+} C64Instruction;
+
+/* Decodes count instructions, one after another, from address on in the CPU's view. */
+void c64_machine_disassemble(const C64Machine* machine, C64Word address, C64Instruction* out,
+                             size_t count);
+
+/* A breakpoint stops c64_machine_run_debug when the CPU arrives at the address between two
+ * instructions, before running what is there. An interrupt that is due at that moment is taken
+ * first, so the same breakpoint stops again when it returns. */
+void c64_machine_set_breakpoint(C64Machine* machine, C64Word address, bool enabled);
+void c64_machine_clear_breakpoints(C64Machine* machine);
+
+typedef enum C64Stop {
+    C64_STOP_NONE, /* ran all the cycles asked for */
+    C64_STOP_BREAKPOINT,
+    C64_STOP_STEP /* a step over finished */
+} C64Stop;
+
+/* Like c64_machine_run_cycles, but returns early at a breakpoint or at the end of a step over.
+ * stop, which may not be NULL, says why it returned. */
+C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* stop,
+                                C64Error* error);
+
+/* Runs to the next instruction boundary: one instruction, or the rest of the one under way, or an
+ * interrupt sequence, with any cycles the VIC-II holds the CPU for. A jammed CPU runs one cycle. */
+C64Result c64_machine_step(C64Machine* machine, C64Error* error);
+
+/* If the CPU is about to run a JSR, arranges for c64_machine_run_debug to stop when it has returned
+ * and gives true. Otherwise gives false: a single step does the same. */
+bool c64_machine_begin_step_over(C64Machine* machine);
+void c64_machine_cancel_step_over(C64Machine* machine);
+
+/* A combination of C64_CAPTURE_*; 0 (the default) costs nothing while running. */
+void c64_machine_set_debug_capture(C64Machine* machine, unsigned capture);
+/* Writes up to count of the most recent cycles, oldest first, and returns how many. Only cycles
+ * run while C64_CAPTURE_TRACE was set are there. */
+size_t c64_machine_read_trace(const C64Machine* machine, C64CycleTrace* out, size_t count);
+
 #endif

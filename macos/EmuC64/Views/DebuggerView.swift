@@ -1,0 +1,299 @@
+import SwiftUI
+
+/// CPU, code, memory, chips and the bus. It shows copies the worker sends and changes nothing
+/// itself.
+struct DebuggerView: View {
+    let debugger: DebuggerModel
+    @State private var codeAddress = ""
+    @State private var breakpoint = ""
+    @State private var showingLabels = false
+
+    private var emulator: EmulatorController { debugger.emulator }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            controls.padding(8)
+            Divider()
+            if let snapshot = emulator.debug {
+                registers(snapshot).padding(8)
+                Divider()
+                HSplitView {
+                    code(snapshot).frame(minWidth: 320)
+                    TabView {
+                        MemoryPane(debugger: debugger, snapshot: snapshot)
+                            .tabItem { Text("Memory") }
+                        chips(snapshot).tabItem { Text("Chips") }
+                        trace(snapshot).tabItem { Text("Trace") }
+                    }
+                    .frame(minWidth: 540)
+                }
+            } else {
+                ContentUnavailableView(
+                    "The machine is off", systemImage: "power",
+                    description: Text("Power it on to look inside."))
+                    .frame(maxHeight: .infinity)
+            }
+        }
+        .font(.system(.body, design: .monospaced))
+        .task { await debugger.open() }
+        .onDisappear { Task { await debugger.close() } }
+        .fileImporter(isPresented: $showingLabels, allowedContentTypes: [.data, .text]) { result in
+            if case .success(let url) = result {
+                debugger.loadLabels(from: url)
+            }
+        }
+    }
+
+    private var controls: some View {
+        HStack {
+            Button(emulator.mode.paused ? "Continue" : "Pause") {
+                Task { try? await emulator.setPaused(!emulator.mode.paused) }
+            }
+            Button("Step") { Task { await debugger.step(.instruction) } }
+            Button("Step Over") { Task { await debugger.step(.over) } }
+            Button("Step Cycle") { Task { await debugger.step(.cycle) } }
+            Button("Soft Reset") { Task { try? await emulator.reset() } }
+            Spacer()
+            Toggle(
+                "Bus overlay",
+                isOn: Binding(
+                    get: { emulator.busOverlay }, set: { emulator.setBusOverlay($0) })
+            )
+            .help("Tints the picture: red where the VIC-II holds the bus, yellow where the CPU writes")
+            Button("Load Labels…") { showingLabels = true }
+        }
+        .disabled(!emulator.mode.powered)
+    }
+
+    private func registers(_ snapshot: DebugSnapshot) -> some View {
+        HStack(spacing: 16) {
+            Text("PC \(hex(snapshot.pc))")
+            Text("A \(hex(snapshot.a))")
+            Text("X \(hex(snapshot.x))")
+            Text("Y \(hex(snapshot.y))")
+            Text("SP \(hex(snapshot.sp))")
+            Text("NV-BDIZC \(snapshot.flags)")
+            Spacer()
+            Text("cycle \(snapshot.cycles)").foregroundStyle(.secondary)
+        }
+        .textSelection(.enabled)
+    }
+
+    private func code(_ snapshot: DebugSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                TextField("Address", text: $codeAddress)
+                    .frame(width: 90)
+                    .onSubmit {
+                        Task {
+                            await debugger.show {
+                                $0.codeAddress = DebuggerModel.number(codeAddress)
+                            }
+                        }
+                    }
+                Button("Follow PC") {
+                    codeAddress = ""
+                    Task { await debugger.show { $0.codeAddress = nil } }
+                }
+            }
+            List(snapshot.code) { instruction in
+                line(instruction, isCurrent: instruction.address == snapshot.instructionAddress)
+            }
+            breakpoints
+        }
+        .padding(8)
+    }
+
+    private func line(_ instruction: DebugSnapshot.Instruction, isCurrent: Bool) -> some View {
+        let address = instruction.address
+        let set = emulator.breakpoints.contains(address)
+        return VStack(alignment: .leading, spacing: 0) {
+            if let label = debugger.labels[address] {
+                Text("\(label):").foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button {
+                    emulator.toggleBreakpoint(address)
+                } label: {
+                    Image(systemName: set ? "circle.fill" : "circle")
+                        .foregroundStyle(set ? .red : .secondary.opacity(0.4))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(set ? "Remove" : "Set") breakpoint at \(hex(address))")
+                Text(hex(address))
+                Text(instruction.bytes.map { String(hex($0).dropFirst()) }.joined(separator: " "))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 80, alignment: .leading)
+                Text(debugger.named(instruction.text))
+            }
+        }
+        .listRowBackground(isCurrent ? Color.accentColor.opacity(0.25) : nil)
+    }
+
+    private var breakpoints: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                TextField("Breakpoint", text: $breakpoint)
+                    .frame(width: 90)
+                    .onSubmit(addBreakpoint)
+                Button("Add", action: addBreakpoint)
+                Button("Clear All") { emulator.clearBreakpoints() }
+                    .disabled(emulator.breakpoints.isEmpty)
+            }
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(emulator.breakpoints.sorted(), id: \.self) { address in
+                        Button("\(hex(address)) ✕") { emulator.toggleBreakpoint(address) }
+                    }
+                }
+            }
+            if let message = debugger.message {
+                Text(message).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func addBreakpoint() {
+        guard let address = DebuggerModel.number(breakpoint) else { return }
+        if !emulator.breakpoints.contains(address) {
+            emulator.toggleBreakpoint(address)
+        }
+        breakpoint = ""
+    }
+
+    private func chips(_ snapshot: DebugSnapshot) -> some View {
+        ScrollView {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 300), alignment: .topLeading)],
+                alignment: .leading, spacing: 12
+            ) {
+                ForEach(snapshot.chips, id: \.title) { section in
+                    GroupBox(section.title) {
+                        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
+                            ForEach(section.rows, id: \.name) { row in
+                                GridRow {
+                                    Text(row.name).foregroundStyle(.secondary)
+                                    Text(row.value)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    private func trace(_ snapshot: DebugSnapshot) -> some View {
+        VStack(alignment: .leading) {
+            Toggle(
+                "Record bus cycles",
+                isOn: Binding(
+                    get: { debugger.request.trace },
+                    set: { on in Task { await debugger.show { $0.trace = on } } }))
+            ScrollView([.vertical, .horizontal]) {
+                Text(snapshot.trace.joined(separator: "\n"))
+                    .textSelection(.enabled)
+                    .fixedSize()
+            }
+            .defaultScrollAnchor(.bottomLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(8)
+    }
+}
+
+private struct MemoryPane: View {
+    let debugger: DebuggerModel
+    let snapshot: DebugSnapshot
+    @State private var address = "0400"
+    @State private var value = ""
+    @State private var search = ""
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                TextField("Address", text: $address)
+                    .frame(width: 80)
+                    .onSubmit(go)
+                Button("Go", action: go)
+                Button("◀") { move(by: -DebugRequest.memoryBytes) }
+                    .accessibilityLabel("Previous page")
+                Button("▶") { move(by: DebugRequest.memoryBytes) }
+                    .accessibilityLabel("Next page")
+                Toggle(
+                    "RAM only",
+                    isOn: Binding(
+                        get: { debugger.request.ramView },
+                        set: { on in Task { await debugger.show { $0.ramView = on } } }))
+            }
+            HStack {
+                TextField("Bytes, e.g. 4C 00", text: $search)
+                    .frame(width: 180)
+                    .onSubmit(find)
+                Button("Find Next", action: find)
+                Spacer()
+                TextField("Byte", text: $value)
+                    .frame(width: 50)
+                Button("Write", action: write)
+                    .disabled(!debugger.emulator.mode.paused)
+                    .help("Writes the byte at the address above, while paused")
+            }
+            if !debugger.request.ramView, let target = DebuggerModel.number(address),
+                (0xD000...0xDFFF).contains(target)
+            {
+                Label(
+                    "Writing to I/O changes a chip register.",
+                    systemImage: "exclamationmark.triangle")
+            }
+            ScrollView([.vertical, .horizontal]) {
+                Text(dump)
+                    .font(.system(.subheadline, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize()
+            }
+            .defaultScrollAnchor(.topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(8)
+    }
+
+    private var dump: String {
+        stride(from: 0, to: snapshot.memory.count, by: 16).map { start in
+            let row = snapshot.memory[start..<min(start + 16, snapshot.memory.count)]
+            let bytes = row.map { String(hex($0).dropFirst()) }.joined(separator: " ")
+            let text = String(row.map { (32..<127).contains($0) ? Character(UnicodeScalar($0)) : "." })
+            return "\(hex(snapshot.memoryAddress &+ UInt16(start)))  \(bytes)  \(text)"
+        }
+        .joined(separator: "\n")
+    }
+
+    private func go() {
+        guard let target = DebuggerModel.number(address) else { return }
+        Task { await debugger.show { $0.memoryAddress = target } }
+    }
+
+    private func move(by offset: Int) {
+        let target = debugger.request.memoryAddress &+ UInt16(truncatingIfNeeded: offset)
+        address = String(hex(target).dropFirst())
+        Task { await debugger.show { $0.memoryAddress = target } }
+    }
+
+    private func find() {
+        let words = search.split(whereSeparator: \.isWhitespace)
+        let bytes = words.compactMap { UInt8($0, radix: 16) }
+        guard bytes.count == words.count else { return }
+        Task {
+            await debugger.find(bytes)
+            address = String(hex(debugger.request.memoryAddress).dropFirst())
+        }
+    }
+
+    private func write() {
+        guard let target = DebuggerModel.number(address), let byte = UInt8(value, radix: 16) else {
+            return
+        }
+        Task { await debugger.write(byte, at: target) }
+    }
+}

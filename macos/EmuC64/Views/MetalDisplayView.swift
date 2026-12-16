@@ -9,6 +9,8 @@ struct MetalDisplayView: NSViewRepresentable {
     /// Not read here: the renderer has its own copy. A change makes SwiftUI update the view.
     let settings: DisplaySettings
     let animating: Bool
+    /// The cycle count while paused. Not read: a step changes it, which redraws the picture.
+    let pausedAt: UInt64
     /// What VoiceOver reads as the display's value.
     let summary: String
 

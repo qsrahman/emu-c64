@@ -88,7 +88,7 @@ struct StateInfo: Equatable, Sendable {
 
 /// Owns one C machine. Not Sendable: the emulator worker is its only user.
 final class Machine {
-    private let handle: OpaquePointer
+    let handle: OpaquePointer
     /// Held so that it outlives the C machine that writes into it.
     private let frames: FrameExchange
     private var audio: AudioBuffer?

@@ -161,6 +161,6 @@ SwiftUI previews use `AppModel.preview()`, which has its own temporary data fold
 
 ## Further reading
 
-[architecture.md](architecture.md), [input.md](input.md), [save-states.md](save-states.md),
+[architecture.md](architecture.md), [input.md](input.md), [save-states.md](save-states.md), [debugger.md](debugger.md),
 [release.md](release.md), [roms.md](roms.md),
 [media-formats.md](media-formats.md) and [development.md](development.md).

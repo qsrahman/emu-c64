@@ -17,6 +17,7 @@
 #include "video/vicii.h"
 
 #define COLOR_RAM_SIZE 1024u
+#define BUS_MAP_LINES 312u
 
 struct C64Machine {
     C64MachineModel model;
@@ -47,7 +48,25 @@ struct C64Machine {
     C64Byte chargen[C64_CHARGEN_SIZE];
     uint8_t fingerprints[3][C64_SHA256_SIZE];
     unsigned loaded; /* bit per C64FirmwareRole */
+
+    /* The debugger's, none of it part of a save state. */
+    C64Word instruction_address; /* the PC at the last instruction boundary */
+    uint8_t breakpoints[0x10000 / 8];
+    unsigned breakpoint_count;
+    bool stepping_over;
+    C64Word step_address; /* where a step over ends, */
+    C64Byte step_sp;      /* with the stack at least this far unwound */
+    unsigned capture;     /* C64_CAPTURE_* */
+    C64CycleTrace history[C64_TRACE_CAPACITY];
+    size_t history_next, history_count;
+    uint8_t bus_map[BUS_MAP_LINES][C64_VIC_MAX_CYCLES]; /* what each cycle of a line last did */
 };
+
+/* machine.c: one master cycle, numbered cycle. The caller counts it in cycles. */
+void machine_run_cycle(C64Machine* m, C64Cycle cycle);
+/* debug.c: notes a cycle that just ran for the trace and the overlay, and tints a finished frame. */
+void machine_capture(C64Machine* m);
+void machine_apply_overlay(C64Machine* m);
 
 /* memory_map.c: the system bus behind the processor port, and what the VIC-II sees. */
 C64Byte machine_peek_system(const C64Machine* m, C64Word address);
@@ -58,5 +77,7 @@ C64Byte machine_vic_color(void* context, C64Word index);
 C64Byte machine_vic_cpu_bus(void* context);
 /* The PLA sees the port's pins, not the port: call after anything that may change them. */
 void machine_update_banking(C64Machine* m);
+/* The levels on a CIA's port pins; chip is 0 or 1. */
+void machine_port_pins(const C64Machine* m, unsigned chip, C64Byte* a, C64Byte* b);
 
 #endif

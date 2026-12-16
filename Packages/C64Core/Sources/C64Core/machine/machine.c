@@ -41,6 +41,9 @@ static const uint32_t palettes[C64_PALETTE_COUNT][16] = {
 static void finish_frame(C64Machine* m) {
     m->vic.frame_done = false;
     if (m->frames != NULL) {
+        if ((m->capture & C64_CAPTURE_OVERLAY) != 0) {
+            machine_apply_overlay(m);
+        }
         const Profile* profile = &profiles[m->model.video_standard];
         const C64VideoFrame layout = { .width = C64_VIC_FRAME_WIDTH,
                                        .height = m->vic.height,
@@ -198,6 +201,10 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     fill_ram(machine->ram);
     memset(machine->color, 0, sizeof machine->color);
     machine->cycles = 0;
+    machine->history_count = 0;
+    machine->history_next = 0;
+    machine->stepping_over = false;
+    memset(machine->bus_map, 0, sizeof machine->bus_map);
     c64_keyboard_reset(&machine->keyboard);
     memset(machine->pot, 0xFF, sizeof machine->pot);
     memset(machine->mouse_counter, 0, sizeof machine->mouse_counter);
@@ -241,7 +248,41 @@ static void report_cycle(C64Machine* m, C64Cycle cycle) {
     m->trace.ba = m->vic.ba;
     m->trace.irq = m->cia[0].irq || c64_vicii_irq(&m->vic);
     m->trace.nmi = m->cia[1].irq || m->restore;
-    m->hook(m->hook_context, &m->trace);
+    if (m->capture != 0) {
+        machine_capture(m);
+    }
+    if (m->hook != NULL) {
+        m->hook(m->hook_context, &m->trace);
+    }
+}
+
+void machine_run_cycle(C64Machine* machine, C64Cycle cycle) {
+    if (m6502_at_boundary(machine->cpu)) {
+        M6502State state;
+        m6502_get_state(machine->cpu, &state);
+        machine->instruction_address = state.pc;
+    }
+    /* The VIC-II has the first half of the cycle and decides whether the CPU gets the second. */
+    c64_vicii_tick(&machine->vic);
+    c64_cia_tick(&machine->cia[0]);
+    c64_cia_tick(&machine->cia[1]);
+    /* The IRQ and NMI lines are wired-OR; BA from the VIC-II is what holds RDY. */
+    m6502_set_irq(machine->cpu, machine->cia[0].irq || c64_vicii_irq(&machine->vic));
+    m6502_set_nmi(machine->cpu, machine->cia[1].irq || machine->restore);
+    m6502_set_rdy_hold(machine->cpu, machine->vic.ba);
+    machine->trace.access = C64_BUS_NONE;
+    m6502_tick(machine->cpu);
+    if (machine->hook != NULL || machine->capture != 0) {
+        report_cycle(machine, cycle);
+    }
+    machine_update_banking(machine); /* the next access sees a changed mapping */
+    int16_t sample;
+    if (c64_sid_tick(&machine->sid, &sample) && machine->audio != NULL) {
+        c64_audio_write(machine->audio, sample);
+    }
+    if (machine->vic.frame_done) {
+        finish_frame(machine);
+    }
 }
 
 C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* error) {
@@ -252,28 +293,7 @@ C64Result c64_machine_run_cycles(C64Machine* machine, uint64_t count, C64Error* 
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
     }
     for (uint64_t i = 0; i < count; i++) {
-        /* The VIC-II has the first half of the cycle and decides whether the CPU gets the
-         * second. */
-        c64_vicii_tick(&machine->vic);
-        c64_cia_tick(&machine->cia[0]);
-        c64_cia_tick(&machine->cia[1]);
-        /* The IRQ and NMI lines are wired-OR; BA from the VIC-II is what holds RDY. */
-        m6502_set_irq(machine->cpu, machine->cia[0].irq || c64_vicii_irq(&machine->vic));
-        m6502_set_nmi(machine->cpu, machine->cia[1].irq || machine->restore);
-        m6502_set_rdy_hold(machine->cpu, machine->vic.ba);
-        machine->trace.access = C64_BUS_NONE;
-        m6502_tick(machine->cpu);
-        if (machine->hook != NULL) {
-            report_cycle(machine, machine->cycles + i);
-        }
-        machine_update_banking(machine); /* the next access sees a changed mapping */
-        int16_t sample;
-        if (c64_sid_tick(&machine->sid, &sample) && machine->audio != NULL) {
-            c64_audio_write(machine->audio, sample);
-        }
-        if (machine->vic.frame_done) {
-            finish_frame(machine);
-        }
+        machine_run_cycle(machine, machine->cycles + i);
     }
     machine->cycles += count;
     return C64_RESULT_OK;

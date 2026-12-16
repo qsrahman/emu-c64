@@ -82,6 +82,9 @@ struct EmuC64App: App {
             CommandMenu("Machine") {
                 MachineCommands(model: model)
             }
+            CommandMenu("Debug") {
+                DebugCommands(model: model)
+            }
         }
 
         Window("Media", id: "media") {
@@ -94,6 +97,11 @@ struct EmuC64App: App {
         }
         .defaultSize(width: 720, height: 560)
 
+        Window("Debugger", id: "debugger") {
+            DebuggerView(debugger: model.debugger)
+        }
+        .defaultSize(width: 1000, height: 640)
+
         Window("Keyboard", id: "keyboard") {
             VirtualKeyboardView(input: model.input)
         }
@@ -102,6 +110,32 @@ struct EmuC64App: App {
         Settings {
             SettingsView(model: model)
         }
+    }
+}
+
+private struct DebugCommands: View {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let powered = model.emulator.mode.powered
+        Button("Show Debugger") { openWindow(id: "debugger") }
+            .keyboardShortcut("d", modifiers: [.command, .option])
+        Divider()
+        Button("Step") { Task { await model.debugger.step(.instruction) } }
+            .keyboardShortcut("'")
+            .disabled(!powered)
+        Button("Step Over") { Task { await model.debugger.step(.over) } }
+            .keyboardShortcut("'", modifiers: [.command, .shift])
+            .disabled(!powered)
+        Button("Step Cycle") { Task { await model.debugger.step(.cycle) } }
+            .keyboardShortcut("'", modifiers: [.command, .option])
+            .disabled(!powered)
+        Divider()
+        Toggle(
+            "Bus Overlay",
+            isOn: Binding(
+                get: { model.emulator.busOverlay }, set: { model.emulator.setBusOverlay($0) }))
     }
 }
 

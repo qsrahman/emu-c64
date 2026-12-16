@@ -115,6 +115,8 @@ void c64_vicii_reset(C64VicII* vic);
 void c64_vicii_tick(C64VicII* vic); /* one CPU cycle */
 
 bool c64_vicii_irq(const C64VicII* vic);
+/* The framebuffer column of the first of a cycle's eight pixels; may be outside the frame. */
+int c64_vicii_column(unsigned cycle);
 
 /* reg is mirrored every 64 bytes. peek has no side effects; read clears the collision registers
  * as the chip does. */

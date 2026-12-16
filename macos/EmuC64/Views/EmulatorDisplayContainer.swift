@@ -11,6 +11,7 @@ struct EmulatorDisplayContainer: View {
                 MetalDisplayView(
                     renderer: renderer, input: model.input, settings: model.settings,
                     animating: status.powered && !status.paused,
+                    pausedAt: status.paused ? status.cycles : 0,
                     summary: model.summary(of: status)
                 )
             } else {
@@ -32,6 +33,8 @@ struct EmulatorDisplayContainer: View {
             "Powered off"
         } else if status.jammed {
             "The CPU is halted. Reset to continue."
+        } else if status.paused && status.stoppedByDebugger {
+            "Stopped by the debugger at \(hex(status.pc))"
         } else if status.paused {
             "Paused"
         } else {

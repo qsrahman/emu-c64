@@ -17,6 +17,7 @@ final class AppModel {
     /// nil without Metal. Owned here so it is created once, however often views are rebuilt.
     let renderer: DisplayRenderer?
     let emulator: EmulatorController
+    let debugger: DebuggerModel
     let input: InputController
     private(set) var inputSettings = InputSettings()
     private(set) var audioSettings = AudioSettings()
@@ -78,6 +79,7 @@ final class AppModel {
         audioBuffer = samples
         audioOutput = AudioOutput(buffer: samples)
         emulator = EmulatorController(frames: frames, audio: samples)
+        debugger = DebuggerModel(emulator: emulator)
         renderer = DisplayRenderer(frames: frames)
         input = InputController(
             send: { [emulator] state in emulator.setInput(state) },

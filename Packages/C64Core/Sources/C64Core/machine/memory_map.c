@@ -22,7 +22,7 @@ static void cia2_pins(const C64Machine* m, C64Byte* a, C64Byte* b) {
     *b = c64_cia_output_b(&m->cia[1]);
 }
 
-static void port_pins(const C64Machine* m, unsigned chip, C64Byte* a, C64Byte* b) {
+void machine_port_pins(const C64Machine* m, unsigned chip, C64Byte* a, C64Byte* b) {
     if (chip == 0) {
         c64_keyboard_pins(&m->keyboard, c64_cia_output_a(&m->cia[0]), c64_cia_output_b(&m->cia[0]),
                           a, b);
@@ -63,7 +63,7 @@ static C64Byte io_peek(const C64Machine* m, C64Word address) {
     if (page < 0xE) {
         C64Byte a;
         C64Byte b;
-        port_pins(m, page - 0xC, &a, &b);
+        machine_port_pins(m, page - 0xC, &a, &b);
         return c64_cia_peek(&m->cia[page - 0xC], address, a, b);
     }
     return open; /* cartridge I/O: nothing there */

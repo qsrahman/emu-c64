@@ -46,6 +46,7 @@ Formatting, static analysis and the CMake/SwiftPM consistency check are describe
 
 ## New to the code?
 
+- [Debugger](docs/debugger.md), what it shows and how breakpoints and stepping behave.
 - [Release checklist](docs/release.md), what is checked, how it was checked and what is still open.
 - [Onboarding: C64Core](docs/onboarding-core.md), the emulator itself.
 - [Onboarding: the EmuC64 app](docs/onboarding-app.md), the macOS app around it.

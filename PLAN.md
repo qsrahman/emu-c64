@@ -552,7 +552,7 @@ Implement portable state serialization and a useful native debugger without expo
 - Restore only at a safe worker boundary.
 - Clear/resynchronize audio/video output after restore.
 
-**8.3 Debugger UI/API**
+**8.3 Debugger UI/API** ✅ done (see [docs/debugger.md](docs/debugger.md))
 
 - Add CPU registers, disassembly, memory, breakpoints, trace, VIC-II, CIA, SID, and bus views.
 - Add a bus and DMA overlay on the display, fed by the per-cycle trace hook.

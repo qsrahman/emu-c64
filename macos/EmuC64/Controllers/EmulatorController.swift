@@ -10,14 +10,22 @@ final class EmulatorController {
     /// For menus. `status` changes ten times a second while the machine runs, and a menu rebuilt
     /// that often makes AppKit warn while it is open, so anything that builds one reads this.
     private(set) var mode = MachineMode()
+    /// What the debugger asked to see, as of the last status.
+    private(set) var debug: DebugSnapshot?
+    private(set) var breakpoints: Set<UInt16> = []
+    private(set) var busOverlay = false
 
     @ObservationIgnored private var worker: EmulatorWorker!
 
     init(frames: FrameExchange, audio: AudioBuffer) {
+        // The main queue keeps the order the worker published in.
         worker = EmulatorWorker(frames: frames, audio: audio) { [weak self] status in
-            // The main queue keeps the order the worker published in.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.receive(status) }
+            }
+        } onDebug: { [weak self] snapshot in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.debug = snapshot }
             }
         }
     }
@@ -100,6 +108,43 @@ final class EmulatorController {
     /// Goes back a few seconds.
     func rewind() async throws {
         try await worker.send(.rewind)
+    }
+
+    func toggleBreakpoint(_ address: UInt16) {
+        breakpoints.formSymmetricDifference([address])
+        worker.post(.setBreakpoints(breakpoints))
+    }
+
+    func clearBreakpoints() {
+        breakpoints = []
+        worker.post(.setBreakpoints(breakpoints))
+    }
+
+    func watch(_ request: DebugRequest?) async throws {
+        try await worker.send(.watch(request))
+        if request == nil {
+            debug = nil
+        }
+    }
+
+    func setBusOverlay(_ shown: Bool) {
+        busOverlay = shown
+        worker.post(.setBusOverlay(shown))
+    }
+
+    func step(_ kind: StepKind) async throws {
+        try await worker.send(.step(kind))
+    }
+
+    func writeMemory(_ value: UInt8, at address: UInt16, ramView: Bool) async throws {
+        try await worker.send(.writeMemory(value, at: address, ramView: ramView))
+    }
+
+    /// All 64 KiB of a view.
+    func readMemory(ramView: Bool) async throws -> Data {
+        let sink = StateSink()
+        try await worker.send(.readMemory(ramView: ramView, sink))
+        return sink.data ?? Data()
     }
 
     func shutdown() {

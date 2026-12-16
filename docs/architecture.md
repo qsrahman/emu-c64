@@ -57,7 +57,7 @@ CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 | `audio/` | SID and the sample ring |
 | `video/` | VIC-II and frame exchange |
 | `media/` | Media parsers (PRG, P00, D64, T64) |
-| `machine/` | The machine: `machine.c` (lifecycle, cycle loop), `memory_map.c` (the system bus and the VIC-II's view), `basic.c` (typing, BASIC prompt, loading a PRG), `state.c` (save states, see [save-states.md](save-states.md)) |
+| `machine/` | The machine: `machine.c` (lifecycle, cycle loop), `memory_map.c` (the system bus and the VIC-II's view), `basic.c` (typing, BASIC prompt, loading a PRG), `state.c` (save states, see [save-states.md](save-states.md)), `debug.c` (copies for the debugger, breakpoints, stepping, bus trace and overlay; see [debugger.md](debugger.md)) |
 
 A component includes only the public headers, `core/` and itself; the `core_boundary` test enforces
 this. The one exception is `hardware/port6510`, which also includes `m6502.h`. `machine/` is the one place they are combined. The PLA does not know about the processor port:

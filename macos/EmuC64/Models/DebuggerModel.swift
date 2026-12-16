@@ -1,0 +1,109 @@
+import Foundation
+import Observation
+
+/// The debugger window's state: what it looks at, the label names, and its commands. The machine
+/// is reached through the controller, as everywhere else.
+@MainActor
+@Observable
+final class DebuggerModel {
+    let emulator: EmulatorController
+    private(set) var request = DebugRequest()
+    private(set) var labels: [UInt16: String] = [:]
+    /// The outcome of the last search or label load, or what went wrong.
+    private(set) var message: String?
+    @ObservationIgnored private var isOpen = false
+
+    init(emulator: EmulatorController) {
+        self.emulator = emulator
+    }
+
+    func open() async {
+        isOpen = true
+        await watch()
+    }
+
+    func close() async {
+        isOpen = false
+        await watch()
+    }
+
+    private func watch() async {
+        await perform { try await emulator.watch(isOpen ? request : nil) }
+    }
+
+    /// Changes what is looked at, at once.
+    func show(_ change: (inout DebugRequest) -> Void) async {
+        change(&request)
+        await watch()
+    }
+
+    func step(_ kind: StepKind) async {
+        // A listing left elsewhere would hide where the step went.
+        request.codeAddress = nil
+        await watch()
+        await perform { try await emulator.step(kind) }
+    }
+
+    func write(_ value: UInt8, at address: UInt16) async {
+        await perform {
+            try await emulator.writeMemory(value, at: address, ramView: request.ramView)
+        }
+    }
+
+    /// Looks for the bytes from just after the address shown, wrapping around, and shows them.
+    func find(_ bytes: [UInt8]) async {
+        guard !bytes.isEmpty else { return }
+        await perform {
+            let memory = [UInt8](try await emulator.readMemory(ramView: request.ramView))
+            let start = Int(request.memoryAddress) + 1
+            let found = (0..<memory.count).lazy.map { (start + $0) % memory.count }.first { at in
+                bytes.indices.allSatisfy { memory[(at + $0) % memory.count] == bytes[$0] }
+            }
+            guard let found else {
+                message = "Not found"
+                return
+            }
+            message = "Found at \(hex(UInt16(found)))"
+            request.memoryAddress = UInt16(found)
+            try await emulator.watch(isOpen ? request : nil)
+        }
+    }
+
+    func loadLabels(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let data = try handle.read(upToCount: LabelFile.largest) ?? Data()
+            labels = LabelFile.parse(String(decoding: data, as: UTF8.self))
+            message = "\(labels.count) labels from \(url.lastPathComponent)"
+        } catch {
+            message = "Could not read the labels: \(error.localizedDescription)"
+        }
+    }
+
+    /// An instruction's text with any address that has a name replaced by it.
+    func named(_ text: String) -> String {
+        guard let dollar = text.firstIndex(of: "$"), !text.contains("#") else { return text }
+        let digits = text[text.index(after: dollar)...].prefix(while: \.isHexDigit)
+        guard let address = UInt16(digits, radix: 16), let name = labels[address] else {
+            return text
+        }
+        return text.replacingCharacters(in: dollar..<digits.endIndex, with: name)
+    }
+
+    /// Reads a hexadecimal number, with or without its `$`.
+    static func number(_ text: String) -> UInt16? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        return UInt16(trimmed.hasPrefix("$") ? String(trimmed.dropFirst()) : trimmed, radix: 16)
+    }
+
+    private func perform(_ action: () async throws -> Void) async {
+        do {
+            try await action()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}

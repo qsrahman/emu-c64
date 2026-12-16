@@ -1,0 +1,375 @@
+/* What a debugger looks at and does: copies of the chips' state, memory, disassembly, breakpoints,
+ * stepping, and the record of what the bus did. */
+#include <string.h>
+
+#include "core/error.h"
+#include "machine/machine.h"
+#include "machine/machine_internal.h"
+#include "opcodes.h"
+
+/* Longer than any instruction, even with the VIC-II taking the bus at every chance. */
+#define STEP_LIMIT 1000u
+#define OPCODE_JSR 0x20u
+
+_Static_assert(C64_TARGET_RAM == (int)C64_MAP_RAM && C64_TARGET_BASIC == (int)C64_MAP_BASIC &&
+                   C64_TARGET_KERNAL == (int)C64_MAP_KERNAL &&
+                   C64_TARGET_CHARGEN == (int)C64_MAP_CHARGEN && C64_TARGET_IO == (int)C64_MAP_IO,
+               "the public targets follow the PLA's");
+
+/* What a cycle did, as bits of the bus map. Reads are not kept: the CPU reads in nearly every
+ * cycle, so tinting them would only hide the picture. */
+#define MAP_WRITE 0x01u
+#define MAP_DMA 0x02u
+
+/* ---- state ---- */
+
+static C64MemoryTarget target_of(const C64Machine* m, C64Word address) {
+    const C64PlaTarget target = c64_pla_cpu_read(&m->lines, address);
+
+    if (target == C64_MAP_ROML || target == C64_MAP_ROMH) {
+        return C64_TARGET_CARTRIDGE;
+    }
+    return target == C64_MAP_OPEN ? C64_TARGET_OPEN : (C64MemoryTarget)target;
+}
+
+static void copy_vic(const C64Machine* m, C64VicDebug* out) {
+    const C64VicII* vic = &m->vic;
+
+    out->line = (C64Word)vic->line;
+    out->cycle = (C64Byte)vic->cycle;
+    for (unsigned r = 0; r < C64_VIC_REGISTERS; r++) {
+        out->registers[r] = c64_vicii_peek(vic, r);
+    }
+    out->bank = (C64Word)((~(unsigned)c64_cia_output_a(&m->cia[1]) & 3u) << 14);
+    out->screen = (C64Word)(out->bank | ((vic->registers[0x18] & 0xF0u) << 6));
+    out->charset = (C64Word)(out->bank | ((vic->registers[0x18] & 0x0Eu) << 10));
+    out->bitmap = (C64Word)(out->bank | ((vic->registers[0x18] & 0x08u) << 10));
+    out->vc = (C64Word)vic->vc;
+    out->vc_base = (C64Word)vic->vc_base;
+    out->rc = (C64Byte)vic->rc;
+    for (unsigned n = 0; n < 8; n++) {
+        out->sprite_dma |= (C64Byte)(vic->sprites[n].dma ? 1u << n : 0u);
+    }
+    out->ba = vic->ba;
+    out->irq = c64_vicii_irq(vic);
+    out->bad_line = vic->bad_line;
+    out->display_state = vic->display_state;
+}
+
+static void copy_cia(const C64Machine* m, unsigned chip, C64CiaDebug* out) {
+    const C64Cia* cia = &m->cia[chip];
+
+    machine_port_pins(m, chip, &out->port_a, &out->port_b);
+    out->ddr_a = cia->ddr_a;
+    out->ddr_b = cia->ddr_b;
+    out->timer_a = cia->a.counter;
+    out->latch_a = cia->a.latch;
+    out->control_a = cia->a.control;
+    out->timer_b = cia->b.counter;
+    out->latch_b = cia->b.latch;
+    out->control_b = cia->b.control;
+    out->flags = cia->flags;
+    out->mask = cia->mask;
+    out->irq = cia->irq;
+    memcpy(out->time, cia->clock.time, sizeof out->time);
+    memcpy(out->alarm, cia->clock.alarm, sizeof out->alarm);
+}
+
+static void copy_sid(const C64Sid* sid, C64SidDebug* out) {
+    for (unsigned i = 0; i < 3; i++) {
+        const C64SidVoice* voice = &sid->voices[i];
+
+        out->voices[i] = (C64VoiceDebug){ .frequency = voice->frequency,
+                                          .pulse_width = voice->pulse_width,
+                                          .control = voice->control,
+                                          .attack_decay = voice->attack_decay,
+                                          .sustain_release = voice->sustain_release,
+                                          .level = voice->level,
+                                          .phase = (C64Byte)voice->state };
+    }
+    out->cutoff = sid->cutoff;
+    out->routing = sid->routing;
+    out->mode_volume = sid->mode;
+}
+
+void c64_machine_get_debug_state(const C64Machine* machine, C64DebugState* out) {
+    M6502State cpu;
+    C64Byte output;
+
+    if (machine == NULL || out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof *out);
+    out->cycles = machine->cycles;
+
+    m6502_get_state(machine->cpu, &cpu);
+    out->cpu = (C64CpuDebug){
+        .pc = cpu.pc,
+        .instruction_address =
+            m6502_at_boundary(machine->cpu) ? cpu.pc : machine->instruction_address,
+        .a = cpu.a,
+        .x = cpu.x,
+        .y = cpu.y,
+        .sp = cpu.sp,
+        .p = cpu.p,
+        .instruction_cycle = (C64Byte)m6502_instruction_cycle(machine->cpu),
+        .jammed = m6502_is_jammed(machine->cpu),
+        .port_direction = c64_machine_peek(machine, 0),
+        .port_data = c64_machine_peek(machine, 1),
+    };
+
+    out->bank.loram = machine->lines.loram;
+    out->bank.hiram = machine->lines.hiram;
+    out->bank.charen = machine->lines.charen;
+    out->bank.game = machine->lines.game;
+    out->bank.exrom = machine->lines.exrom;
+    for (unsigned page = 0; page < 16; page++) {
+        out->bank.pages[page] = (C64Byte)target_of(machine, (C64Word)(page << 12));
+    }
+
+    copy_vic(machine, &out->vic);
+    copy_cia(machine, 0, &out->cia[0]);
+    copy_cia(machine, 1, &out->cia[1]);
+    copy_sid(&machine->sid, &out->sid);
+
+    /* CIA 2 port A bits 3 to 5 drive ATN, CLK and DATA through inverters. */
+    output = (C64Byte)(machine->cia[1].port_a & machine->cia[1].ddr_a);
+    out->iec.atn = (output & 0x08u) != 0;
+    out->iec.clock = (output & 0x10u) != 0;
+    out->iec.data = (output & 0x20u) != 0;
+}
+
+/* ---- memory and code ---- */
+
+void c64_machine_read_memory(const C64Machine* machine, C64MemoryView view, C64Word address,
+                             uint8_t* out, size_t count) {
+    if (machine == NULL || out == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < count; i++) {
+        const C64Word at = (C64Word)(address + i);
+
+        out[i] =
+            view == C64_VIEW_RAM ? c64_ram_read(machine->ram, at) : c64_machine_peek(machine, at);
+    }
+}
+
+void c64_machine_write_memory(C64Machine* machine, C64MemoryView view, C64Word address,
+                              uint8_t value) {
+    if (machine == NULL) {
+        return;
+    }
+    if (view == C64_VIEW_RAM) {
+        c64_ram_write(machine->ram, address, value);
+    } else {
+        c64_machine_poke(machine, address, value);
+    }
+}
+
+void c64_machine_disassemble(const C64Machine* machine, C64Word address, C64Instruction* out,
+                             size_t count) {
+    if (machine == NULL || out == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < count; i++) {
+        C64Instruction* instruction = &out[i];
+
+        memset(instruction, 0, sizeof *instruction);
+        instruction->address = address;
+        c64_machine_read_memory(machine, C64_VIEW_CPU, address, instruction->bytes, 3);
+        instruction->official = m6502_opcode_is_official(instruction->bytes[0]);
+        instruction->length = (C64Byte)m6502_disassemble(
+            instruction->bytes, address, instruction->text, sizeof instruction->text);
+        address = (C64Word)(address + instruction->length);
+    }
+}
+
+/* ---- breakpoints and stepping ---- */
+
+static bool breakpoint_at(const C64Machine* m, C64Word address) {
+    return (m->breakpoints[address >> 3] & (1u << (address & 7u))) != 0;
+}
+
+void c64_machine_set_breakpoint(C64Machine* machine, C64Word address, bool enabled) {
+    if (machine == NULL || breakpoint_at(machine, address) == enabled) {
+        return;
+    }
+    machine->breakpoints[address >> 3] ^= (uint8_t)(1u << (address & 7u));
+    machine->breakpoint_count += enabled ? 1u : -1u;
+}
+
+void c64_machine_clear_breakpoints(C64Machine* machine) {
+    if (machine != NULL) {
+        memset(machine->breakpoints, 0, sizeof machine->breakpoints);
+        machine->breakpoint_count = 0;
+    }
+}
+
+/* Why to stop at the boundary the CPU has just reached. */
+static C64Stop stop_at_boundary(C64Machine* m) {
+    M6502State cpu;
+
+    m6502_get_state(m->cpu, &cpu);
+    if (m->breakpoint_count != 0 && breakpoint_at(m, cpu.pc)) {
+        m->stepping_over = false;
+        return C64_STOP_BREAKPOINT;
+    }
+    /* The stack check keeps a recursive call from ending the step one level too deep. */
+    if (m->stepping_over && cpu.pc == m->step_address && cpu.sp >= m->step_sp) {
+        m->stepping_over = false;
+        return C64_STOP_STEP;
+    }
+    return C64_STOP_NONE;
+}
+
+C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* stop,
+                                C64Error* error) {
+    if (machine == NULL || stop == NULL) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
+    }
+    *stop = C64_STOP_NONE;
+    if (machine->breakpoint_count == 0 && !machine->stepping_over) {
+        return c64_machine_run_cycles(machine, count, error);
+    }
+    if (!machine->powered) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
+    }
+    bool between = m6502_at_boundary(machine->cpu);
+    for (uint64_t i = 0; i < count && *stop == C64_STOP_NONE; i++) {
+        machine_run_cycle(machine, machine->cycles);
+        machine->cycles++;
+        /* Only on arriving: a CPU held at a boundary, or resuming from one, does not stop. */
+        const bool now = m6502_at_boundary(machine->cpu);
+        if (now && !between) {
+            *stop = stop_at_boundary(machine);
+        }
+        between = now;
+    }
+    return C64_RESULT_OK;
+}
+
+C64Result c64_machine_step(C64Machine* machine, C64Error* error) {
+    if (machine == NULL) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
+    }
+    if (!machine->powered) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
+    }
+    bool between = m6502_at_boundary(machine->cpu);
+    for (unsigned i = 0; i < STEP_LIMIT; i++) {
+        machine_run_cycle(machine, machine->cycles);
+        machine->cycles++;
+        const bool now = m6502_at_boundary(machine->cpu);
+        if ((now && !between) || m6502_is_jammed(machine->cpu)) {
+            break;
+        }
+        between = now;
+    }
+    return C64_RESULT_OK;
+}
+
+bool c64_machine_begin_step_over(C64Machine* machine) {
+    M6502State cpu;
+
+    if (machine == NULL || !machine->powered || !m6502_at_boundary(machine->cpu)) {
+        return false;
+    }
+    m6502_get_state(machine->cpu, &cpu);
+    if (c64_machine_peek(machine, cpu.pc) != OPCODE_JSR) {
+        return false;
+    }
+    machine->stepping_over = true;
+    machine->step_address = (C64Word)(cpu.pc + 3u);
+    machine->step_sp = cpu.sp;
+    return true;
+}
+
+void c64_machine_cancel_step_over(C64Machine* machine) {
+    if (machine != NULL) {
+        machine->stepping_over = false;
+    }
+}
+
+/* ---- the record of the bus ---- */
+
+void c64_machine_set_debug_capture(C64Machine* machine, unsigned capture) {
+    if (machine == NULL) {
+        return;
+    }
+    capture &= C64_CAPTURE_TRACE | C64_CAPTURE_OVERLAY;
+    /* What was recorded before a gap would read as if it led up to what comes after. */
+    if ((capture & ~machine->capture & C64_CAPTURE_TRACE) != 0) {
+        machine->history_count = 0;
+        machine->history_next = 0;
+    }
+    if ((capture & ~machine->capture & C64_CAPTURE_OVERLAY) != 0) {
+        memset(machine->bus_map, 0, sizeof machine->bus_map);
+    }
+    machine->capture = capture;
+}
+
+void machine_capture(C64Machine* m) {
+    const C64CycleTrace* trace = &m->trace;
+
+    if ((m->capture & C64_CAPTURE_TRACE) != 0) {
+        m->history[m->history_next] = *trace;
+        m->history_next = (m->history_next + 1u) % C64_TRACE_CAPACITY;
+        if (m->history_count < C64_TRACE_CAPACITY) {
+            m->history_count++;
+        }
+    }
+    if ((m->capture & C64_CAPTURE_OVERLAY) != 0 && trace->raster_line < BUS_MAP_LINES &&
+        trace->raster_cycle >= 1 && trace->raster_cycle <= C64_VIC_MAX_CYCLES) {
+        unsigned did = trace->access == C64_BUS_WRITE ? MAP_WRITE : 0u;
+        did |= trace->ba ? MAP_DMA : 0u;
+        m->bus_map[trace->raster_line][trace->raster_cycle - 1u] = (uint8_t)did;
+    }
+}
+
+size_t c64_machine_read_trace(const C64Machine* machine, C64CycleTrace* out, size_t count) {
+    if (machine == NULL || out == NULL) {
+        return 0;
+    }
+    if (count > machine->history_count) {
+        count = machine->history_count;
+    }
+    const size_t first = (machine->history_next + C64_TRACE_CAPACITY - count) % C64_TRACE_CAPACITY;
+    for (size_t i = 0; i < count; i++) {
+        out[i] = machine->history[(first + i) % C64_TRACE_CAPACITY];
+    }
+    return count;
+}
+
+/* A third of the way to red where the VIC-II held the bus, and to yellow where the CPU wrote. The pixels are
+ * BGRA. */
+void machine_apply_overlay(C64Machine* m) {
+    static const uint8_t red[3] = { 0x20, 0x20, 0xFF };
+    static const uint8_t yellow[3] = { 0x20, 0xFF, 0xFF };
+    uint8_t* pixels = m->vic.pixels;
+
+    if (pixels == NULL) {
+        return;
+    }
+    for (unsigned row = 0; row < m->vic.height; row++) {
+        const unsigned line = (m->vic.first_line + row) % m->vic.lines;
+
+        for (unsigned cycle = 1; cycle <= m->vic.cycles_per_line; cycle++) {
+            const unsigned did = m->bus_map[line][cycle - 1u];
+            const uint8_t* tint = (did & MAP_WRITE) != 0 ? yellow
+                                  : (did & MAP_DMA) != 0 ? red
+                                                         : NULL;
+            if (tint == NULL) {
+                continue;
+            }
+            const int column = c64_vicii_column(cycle);
+            for (int x = column; x < column + 8; x++) {
+                if (x >= 0 && x < C64_VIC_FRAME_WIDTH) {
+                    uint8_t* pixel = pixels + 4u * (row * C64_VIC_FRAME_WIDTH + (unsigned)x);
+                    for (unsigned channel = 0; channel < 3; channel++) {
+                        pixel[channel] = (uint8_t)((2u * pixel[channel] + tint[channel]) / 3u);
+                    }
+                }
+            }
+        }
+    }
+}
