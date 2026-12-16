@@ -44,9 +44,22 @@ which undocumented opcodes are exact, approximate or unstable.
 | Software | Source | Tried as | Result |
 |---|---|---|---|
 | Soulless (PAL) | [GeorgRottensteiner/Soulless](https://github.com/GeorgRottensteiner/Soulless) | PRG; D64 and T64 built around it | reaches the title screen; not played through, sound not checked |
+| Retaliate CE 1.0.0 | [lvcabral/retaliate64](https://github.com/lvcabral/retaliate64) | first program of the D64 | title and menu; **Load Game** and **DX Edition** give LOAD ERROR, as both need a disk drive; play not reached |
+| Wild Boa Snake 1.0 | [tstamborski/Wild-Boa-Snake](https://github.com/tstamborski/Wild-Boa-Snake) | first program of the D64 | plays with joystick 2 |
+| Astroblast 0.6.0 | [nealvis/astroblast](https://github.com/nealvis/astroblast) | PRG | plays; menu by keyboard |
+| T-Rex 64 1.0.2 | [maciejmalecki/trex64](https://github.com/maciejmalecki/trex64) | PRG | plays with joystick 2 |
+| MineCave 2.0 | [chaozznl/MineCave](https://github.com/chaozznl/MineCave) | PRG | reaches the game screen with joystick 1 |
+| Space Shooter | [lvcabral/spaceshooter](https://github.com/lvcabral/spaceshooter) | PRG | plays with joystick 2 |
+| Crowboy demo | [de-mux/c64-crowboy-demo](https://github.com/de-mux/c64-crowboy-demo) | PRG | plays with joystick 2 |
+| RetroSnake 1.0 | [gorkinovich/RetroSnake](https://github.com/gorkinovich/RetroSnake) | PRG | plays with the keyboard |
+| Tiny Bubbles 1.0 | [SPixs/TinyBubbles](https://github.com/SPixs/TinyBubbles) | PRG | **does not start**: it starts itself by overwriting the stack while the KERNAL's `LOAD` runs, which needs a disk drive. Started by hand at `$0120` in a test harness, it plays |
 
-The D64, T64 and P00 parsers have only been tried with files built for testing, not with images
-found elsewhere.
+The nine rows after Soulless were run on 2026-12-16 on the core alone, not through the app, as PAL with
+a 6581 and scripted input. Each was followed for a short time only: none was played through, and no
+sound was checked.
+
+D64 images from other sources have been opened; the T64 and P00 parsers have only been tried with
+files built for testing.
 
 ## Accessibility
 
