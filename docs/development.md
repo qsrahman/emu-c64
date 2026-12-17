@@ -150,6 +150,16 @@ interrupts and each bus line in both directions. With `C64_ROM_DIR` set, and the
 command channel and prints its status, which must be the power-on message `73,CBM DOS V2.6 1541`.
 `no_drive_is_not_present` checks that without a drive the same bus gives `?DEVICE NOT PRESENT`.
 
+The disk is tested the same way. `test_gcr.c` encodes every track, decodes it again and checks that
+a D64 survives the round trip byte for byte. With ROMs, `drive_dos_lists_a_blank_disk`,
+`drive_dos_saves_and_reads_back`, `drive_dos_refuses_to_write_a_protected_disk` and
+`drive_state_resumes_a_save` (a state saved in the middle of `SAVE`, loaded, and the save finishes)
+run the real DOS against blank disks. `c64_play ROMS - --drive --disk GAME.d64` mounts a disk and
+writes the drive's changes back to the file; `--blank` starts with an empty disk, `--protect`
+write-protects it, and the steps `insert=D64`, `eject=1`, `savestate=FILE` and `loadstate=FILE`
+change disks and save states while it runs. `c64_soak ROMS --drive` adds typed `LOAD`, `SAVE` and
+`SCRATCH`, and disk changes, to the soak's random input.
+
 ## Timing test programs
 
 `c64_play ROMS - --drive ...` runs the machine as it boots, with a 1541 (`-` for no program); its

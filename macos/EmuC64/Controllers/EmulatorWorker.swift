@@ -5,6 +5,7 @@ struct MachineMode: Equatable, Sendable {
     var powered = false
     var paused = false
     var warp = false
+    var drive = DriveMode()
 }
 
 /// A copy of the machine's state for the UI.
@@ -25,9 +26,12 @@ struct MachineStatus: Equatable, Sendable {
     var stoppedByDebugger = false
     /// The access that stopped it, if a watchpoint did.
     var watchHit: WatchHit?
+    var drive = DriveStatus()
+    /// Why the disk could not be written back to its file, until another disk goes in.
+    var diskError: String?
 
     var mode: MachineMode {
-        MachineMode(powered: powered, paused: paused, warp: warp)
+        MachineMode(powered: powered, paused: paused, warp: warp, drive: drive.mode)
     }
 }
 
@@ -51,6 +55,13 @@ enum MachineCommand: Sendable {
     /// The pace as a percentage of the real machine's, above zero. Warp overrides it.
     case setSpeed(Int)
     case setPalette(PaletteChoice)
+    /// Whether the next power on connects a 1541, which needs its ROM among the images.
+    case setDriveEnabled(Bool)
+    /// Puts a D64 in the drive. Whatever the drive writes to it goes back to `file`, if there is
+    /// one, once the disk has stopped.
+    case insertDisk(Data, writeProtected: Bool, file: URL?)
+    case ejectDisk
+    case setDiskWriteProtected(Bool)
     case setInput(InputState)
     /// PETSCII to type, a keyboard buffer at a time.
     case type([UInt8])
@@ -135,6 +146,10 @@ final class EmulatorWorker: @unchecked Sendable {
     private var warp = false
     private var speed = 100
     private var palette = PaletteChoice.pepto
+    private var driveEnabled = false
+    /// Where the disk in the drive is written back to; nil for a disk that has no file.
+    private var diskFile: URL?
+    private var diskError: String?
     private var input = InputState()
     private var autofire = [Autofire(), Autofire()]
     private var keys = KeyPacer()
@@ -235,6 +250,7 @@ final class EmulatorWorker: @unchecked Sendable {
             if stop { break }
             advance()
         }
+        flushDisk()
         machine = nil
         finished.signal()
     }
@@ -242,12 +258,18 @@ final class EmulatorWorker: @unchecked Sendable {
     private func apply(_ command: MachineCommand) throws {
         switch command {
         case .powerOn(let model, let images):
-            let new = try makeMachine(model, images)
+            let new = try makeMachine(model, images, withDrive: driveEnabled)
             try new.powerOn()
+            flushDisk()
+            diskFile = nil  // the new machine has no disk; the app puts it back
+            diskError = nil
             install(new)
         case .loadState(let data, let model, let images):
-            let new = try makeMachine(model, images)
+            let new = try makeMachine(model, images, withDrive: false)
             try new.loadState(data)
+            flushDisk()
+            diskFile = nil  // a state's disk is its own copy, not the file the old one came from
+            diskError = nil
             install(new)
         case .saveState(let thumbnail, let sink):
             guard let machine else { throw StateError.cannotSave }
@@ -262,7 +284,9 @@ final class EmulatorWorker: @unchecked Sendable {
         case .powerOff:
             typing = []
             history = []
+            flushDisk()
             machine = nil
+            diskFile = nil
             audio.restart(cushion: 0)
             paused = false
             cyclesAtLastStatus = 0
@@ -343,17 +367,64 @@ final class EmulatorWorker: @unchecked Sendable {
         case .setPalette(let value):
             palette = value
             machine?.setPalette(value)
+        case .setDriveEnabled(let value):
+            driveEnabled = value
+        case .insertDisk(let image, let writeProtected, let file):
+            guard let machine, machine.driveStatus.attached else { throw DriveError.noDrive }
+            flushDisk()
+            try machine.insertDisk(image, writeProtected: writeProtected)
+            diskFile = file
+            diskError = nil
+        case .ejectDisk:
+            guard let machine, machine.driveStatus.attached else { throw DriveError.noDrive }
+            flushDisk()
+            machine.ejectDisk()
+            diskFile = nil
+            diskError = nil
+        case .setDiskWriteProtected(let value):
+            guard let machine, machine.driveStatus.attached else { throw DriveError.noDrive }
+            machine.setDiskWriteProtected(value)
         }
     }
 
-    private func makeMachine(_ model: MachineModel, _ images: [FirmwareImage]) throws -> Machine {
+    private func makeMachine(
+        _ model: MachineModel, _ images: [FirmwareImage], withDrive: Bool
+    ) throws -> Machine {
         let new = try Machine(model: model, frames: frames)
         new.setPalette(palette)
         new.setVoiceMute(voiceMute)
         for image in images {
             try new.load(image)
         }
+        if withDrive {
+            try new.attachDrive()
+        }
         return new
+    }
+
+    /// Writes what the drive has written to the disk back to the disk's file, atomically. A disk
+    /// whose file cannot be written keeps its changes in the machine, and is let go of: trying
+    /// again on every status would not help, and the user is told.
+    private func flushDisk() {
+        guard let machine, let url = diskFile else { return }
+        let status = machine.driveStatus
+        guard status.hasDisk, status.modified, !status.writeProtected else { return }
+        do {
+            try machine.diskImage().write(to: url, options: .atomic)
+            machine.commitDisk()
+        } catch {
+            diskError = "Could not save \(url.lastPathComponent): \(error.localizedDescription)"
+            diskFile = nil
+        }
+    }
+
+    /// Once the motor has stopped DOS is done with the disk, so what was written is safe to save.
+    private func flushDiskWhenIdle() {
+        guard let machine, diskFile != nil else { return }
+        let status = machine.driveStatus
+        if status.modified && !status.motor {
+            flushDisk()
+        }
     }
 
     /// Makes a machine that is on the one in use, and starts it running.
@@ -554,7 +625,10 @@ final class EmulatorWorker: @unchecked Sendable {
     private func publish() {
         var status = MachineStatus()
         status.warp = warp
+        flushDiskWhenIdle()
+        status.diskError = diskError
         if let machine {
+            status.drive = machine.driveStatus
             let snapshot = machine.snapshot
             let now = ContinuousClock.now
             let interval = (now - lastStatus) / .seconds(1)

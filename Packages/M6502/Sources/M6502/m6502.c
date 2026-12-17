@@ -981,6 +981,10 @@ void m6502_set_rdy_hold(M6502* cpu, bool held) {
     cpu->rdy_held = held;
 }
 
+void m6502_set_overflow(M6502* cpu) {
+    cpu->r.p |= M6502_FLAG_V;
+}
+
 void m6502_get_state(const M6502* cpu, M6502State* state) {
     *state = cpu->r;
 }

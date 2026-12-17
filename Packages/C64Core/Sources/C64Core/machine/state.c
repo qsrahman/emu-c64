@@ -28,25 +28,30 @@ typedef enum Section {
     SECTION_CIA2,
     SECTION_SID,
     SECTION_THUMBNAIL,
+    SECTION_DRIVE,
     SECTION_COUNT
 } Section;
 
-/* The sections this build knows. A section it does not know is skipped only if it is optional. */
+/* The sections this build knows. A section it does not know is skipped only if it is optional.
+ * `always` is for those every state has; the drive's is there only if a drive was, but a build
+ * that does not know it must refuse the state, as the loaded drive's state would be lost. */
 static const struct {
     uint32_t id;
     uint16_t version;
     bool required;
+    bool always;
 } known[SECTION_COUNT] = {
-    [SECTION_PROFILE] = { FOURCC('P', 'R', 'O', 'F'), 1, true },
-    [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 1, true },
-    [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), 1, true },
-    [SECTION_RAM] = { FOURCC('R', 'A', 'M', ' '), 1, true },
-    [SECTION_COLOR] = { FOURCC('C', 'R', 'A', 'M'), 1, true },
-    [SECTION_VIC] = { FOURCC('V', 'I', 'C', ' '), 1, true },
-    [SECTION_CIA1] = { FOURCC('C', 'I', 'A', '1'), 1, true },
-    [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), 1, true },
-    [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), 1, true },
-    [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false },
+    [SECTION_PROFILE] = { FOURCC('P', 'R', 'O', 'F'), 1, true, true },
+    [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 1, true, true },
+    [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), 1, true, true },
+    [SECTION_RAM] = { FOURCC('R', 'A', 'M', ' '), 1, true, true },
+    [SECTION_COLOR] = { FOURCC('C', 'R', 'A', 'M'), 1, true, true },
+    [SECTION_VIC] = { FOURCC('V', 'I', 'C', ' '), 1, true, true },
+    [SECTION_CIA1] = { FOURCC('C', 'I', 'A', '1'), 1, true, true },
+    [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), 1, true, true },
+    [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), 1, true, true },
+    [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false, false },
+    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 1, true, false },
 };
 
 _Static_assert(C64_STATE_FORMAT_VERSION == 1, "the container below is format version 1");
@@ -109,6 +114,30 @@ static void put_cpu(const M6502Snapshot* s, C64StateWriter* writer) {
     c64_state_put_bool(writer, s->prev_irq_ready);
 }
 
+static void put_drive(const C64Machine* m, C64StateWriter* writer) {
+    const C64Drive1541* drive = &m->drive;
+    M6502Snapshot cpu;
+
+    c64_state_put_bytes(writer, m->drive_fingerprint, sizeof m->drive_fingerprint);
+    c64_state_put_u32(writer, m->drive_phase);
+    m6502_get_snapshot(drive->cpu, &cpu);
+    put_cpu(&cpu, writer);
+    c64_state_put_bytes(writer, drive->ram, sizeof drive->ram);
+    c64_via_save_state(&drive->via[0], writer);
+    c64_via_save_state(&drive->via[1], writer);
+    c64_state_put_u16(writer, (uint16_t)drive->half_track);
+    c64_state_put_u8(writer, (uint8_t)drive->phase_offset);
+    c64_state_put_u16(writer, (uint16_t)drive->position);
+    c64_state_put_u8(writer, (uint8_t)drive->countdown);
+    c64_state_put_bool(writer, drive->sync);
+    c64_state_put_u32(writer, drive->sensor_hold_cycles);
+    c64_state_put_bool(writer, drive->sensor_hold_value);
+    c64_state_put_bool(writer, drive->disk != NULL);
+    if (drive->disk != NULL) {
+        c64_drive_disk_save_state(drive->disk, writer);
+    }
+}
+
 /* Writes the whole state, or only measures it if the writer has no buffer. */
 static void write_state(const C64Machine* m, const void* thumbnail, size_t thumbnail_length,
                         C64StateWriter* writer) {
@@ -164,6 +193,12 @@ static void write_state(const C64Machine* m, const void* thumbnail, size_t thumb
     end_section(writer, start);
     count = 9;
 
+    if (m->drive_attached) {
+        start = begin_section(writer, SECTION_DRIVE);
+        put_drive(m, writer);
+        end_section(writer, start);
+        count++;
+    }
     if (thumbnail_length != 0) {
         start = begin_section(writer, SECTION_THUMBNAIL);
         c64_state_put_bytes(writer, thumbnail, thumbnail_length);
@@ -181,8 +216,7 @@ static void write_state(const C64Machine* m, const void* thumbnail, size_t thumb
 size_t c64_machine_state_size(const C64Machine* machine, size_t thumbnail_length) {
     C64StateWriter writer;
 
-    if (machine == NULL || !machine->powered || machine->drive_attached ||
-        thumbnail_length > C64_STATE_MAX_THUMBNAIL) {
+    if (machine == NULL || !machine->powered || thumbnail_length > C64_STATE_MAX_THUMBNAIL) {
         return 0;
     }
     c64_state_writer_init(&writer, NULL, 0);
@@ -202,10 +236,6 @@ C64Result c64_machine_save_state(const C64Machine* machine, const void* thumbnai
     }
     if (!machine->powered) {
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
-    }
-    if (machine->drive_attached) {
-        return c64_error_set(error, C64_RESULT_INVALID_STATE,
-                             "save states do not include the disk drive yet");
     }
     needed = c64_machine_state_size(machine, thumbnail_length);
     if (needed > capacity) {
@@ -333,7 +363,7 @@ static C64Result parse_container(const void* bytes, size_t length, Parsed* parse
         return c64_error_set(error, C64_RESULT_CORRUPT_DATA, "the save state has extra bytes");
     }
     for (unsigned s = 0; s < SECTION_COUNT; s++) {
-        if (known[s].required && !parsed->section[s].present) {
+        if (known[s].always && !parsed->section[s].present) {
             return c64_error_set(error, C64_RESULT_CORRUPT_DATA, "a section is missing");
         }
     }
@@ -416,6 +446,70 @@ static C64Result damaged(C64Error* error, const char* part) {
     return c64_error_set(error, C64_RESULT_CORRUPT_DATA, "the %s state is damaged", part);
 }
 
+#define MAX_CLOCK_HZ 1100000u /* above both machine clocks: the drive's phase is below the clock */
+
+/* The drive's state, read into this and applied only when everything else has been checked. */
+typedef struct DriveState {
+    uint32_t phase;
+    M6502Snapshot cpu;
+    C64Byte ram[C64_DRIVE1541_RAM_SIZE];
+    C64Via via[2];
+    unsigned half_track, phase_offset, position, countdown;
+    bool sync;
+    unsigned sensor_hold_cycles;
+    bool sensor_hold_value;
+    C64DriveDisk* disk; /* owned until applied */
+} DriveState;
+
+static C64Result get_drive(const C64Machine* machine, const Parsed* parsed, DriveState* out,
+                           C64Error* error) {
+    C64StateReader reader = section_reader(parsed, SECTION_DRIVE);
+    uint8_t fingerprint[C64_SHA256_SIZE];
+
+    c64_state_get_bytes(&reader, fingerprint, sizeof fingerprint);
+    if (!machine->drive_rom_loaded) {
+        return c64_error_set(error, C64_RESULT_MISSING_FIRMWARE,
+                             "the state has a disk drive, which needs the 1541 ROM");
+    }
+    if (memcmp(fingerprint, machine->drive_fingerprint, sizeof fingerprint) != 0) {
+        return c64_error_set(error, C64_RESULT_INCOMPATIBLE,
+                             "the 1541 ROM differs from the one the state was saved with");
+    }
+    memset(out, 0, sizeof *out);
+    out->phase = c64_state_get_u32(&reader);
+    get_cpu(&reader, &out->cpu);
+    c64_state_get_bytes(&reader, out->ram, sizeof out->ram);
+    for (unsigned i = 0; i < 2; i++) {
+        out->via[i] = machine->drive.via[i];
+        if (!c64_via_load_state(&out->via[i], &reader)) {
+            return damaged(error, "drive");
+        }
+    }
+    out->half_track = c64_state_get_u16(&reader);
+    out->phase_offset = c64_state_get_u8_max(&reader, 3);
+    out->position = c64_state_get_u16(&reader);
+    out->countdown = c64_state_get_u8(&reader);
+    out->sync = c64_state_get_bool(&reader);
+    out->sensor_hold_cycles = c64_state_get_u32(&reader);
+    out->sensor_hold_value = c64_state_get_bool(&reader);
+    if (c64_state_get_bool(&reader)) {
+        out->disk = c64_drive_disk_load_state(&reader);
+        if (out->disk == NULL) {
+            return damaged(error, "disk");
+        }
+    }
+    if (!c64_state_reader_done(&reader) || !m6502_snapshot_is_valid(&out->cpu) ||
+        out->phase >= MAX_CLOCK_HZ || out->half_track > C64_DRIVE1541_MAX_HALF_TRACK ||
+        out->position >= C64_GCR_MAX_TRACK_BYTES || out->countdown == 0 ||
+        out->countdown > c64_gcr_cycles_per_byte(0) ||
+        out->sensor_hold_cycles > C64_DRIVE1541_SENSOR_HOLD_CYCLES) {
+        free(out->disk);
+        out->disk = NULL;
+        return damaged(error, "drive");
+    }
+    return C64_RESULT_OK;
+}
+
 C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t length,
                                  C64Error* error) {
     static const char* const rom_names[] = { "BASIC", "KERNAL", "character" };
@@ -427,13 +521,10 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     C64VicII vic;
     C64Cia cia[2];
     C64Sid sid;
+    DriveState drive = { 0 };
 
     if (machine == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
-    }
-    if (machine->drive_attached) {
-        return c64_error_set(error, C64_RESULT_INVALID_STATE,
-                             "save states do not include the disk drive yet");
     }
     /* 1. The container, then whether this machine can take it. Nothing is changed yet. */
     result = parse_container(bytes, length, &parsed, error);
@@ -496,6 +587,12 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     if (!c64_sid_load_state(&sid, &reader) || !c64_state_reader_done(&reader)) {
         return damaged(error, "SID");
     }
+    if (parsed.section[SECTION_DRIVE].present) {
+        result = get_drive(machine, &parsed, &drive, error);
+        if (result != C64_RESULT_OK) {
+            return result;
+        }
+    }
 
     /* 3. Commit. Nothing below can fail. */
     (void)m6502_set_snapshot(machine->cpu, &cpu);
@@ -509,9 +606,34 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     machine->cia[1] = cia[1];
     machine->sid = sid;
     machine->cycles = info.cycles;
+    /* The state says whether there is a drive: a state saved without one detaches it. */
+    machine->drive_attached = parsed.section[SECTION_DRIVE].present;
+    if (machine->drive_attached) {
+        C64Drive1541* const target = &machine->drive;
+
+        (void)m6502_set_snapshot(target->cpu, &drive.cpu);
+        memcpy(target->ram, drive.ram, sizeof target->ram);
+        target->via[0] = drive.via[0];
+        target->via[1] = drive.via[1];
+        target->half_track = drive.half_track;
+        target->phase_offset = drive.phase_offset;
+        target->position = drive.position;
+        target->countdown = drive.countdown;
+        target->sync = drive.sync;
+        target->sensor_hold_cycles = drive.sensor_hold_cycles;
+        target->sensor_hold_value = drive.sensor_hold_value;
+        c64_drive_set_disk_silently(target, drive.disk);
+        machine->drive_phase = drive.phase;
+    } else {
+        c64_drive_set_disk_silently(&machine->drive, NULL);
+    }
     machine->trace.access = C64_BUS_NONE;
     machine->powered = true;
     machine_update_banking(machine);
     machine_sync_iec(machine);
+    c64_iec_pull(&machine->iec, C64_IEC_DRIVE,
+                 machine->drive_attached
+                     ? c64_drive_pulled_lines(&machine->drive, c64_iec_lines(&machine->iec))
+                     : 0);
     return C64_RESULT_OK;
 }

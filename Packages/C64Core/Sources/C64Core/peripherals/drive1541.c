@@ -1,5 +1,6 @@
 #include "peripherals/drive1541.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "peripherals/iec.h"
@@ -16,7 +17,14 @@ enum {
 };
 
 /* VIA 2 port B bits. */
-enum { VIA2_MOTOR = 0x04, VIA2_LED = 0x08 };
+enum {
+    VIA2_STEPPER = 0x03,
+    VIA2_MOTOR = 0x04,
+    VIA2_LED = 0x08,
+    VIA2_WRITE_ENABLED = 0x10, /* the write-protect sensor: 1 with a disk that can be written */
+    VIA2_DENSITY_SHIFT = 5,
+    VIA2_SYNC = 0x80 /* low over a sync mark */
+};
 
 /* ---- the drive CPU's bus ---- */
 
@@ -84,8 +92,19 @@ bool c64_drive_init(C64Drive1541* drive) {
 }
 
 void c64_drive_shutdown(C64Drive1541* drive) {
+    free(drive->disk);
+    drive->disk = NULL;
     m6502_destroy(drive->cpu);
     drive->cpu = NULL;
+}
+
+void c64_drive_power_on(C64Drive1541* drive) {
+    memset(drive->ram, 0, sizeof drive->ram);
+    /* DOS starts out believing the head is on track 18, where it left it, and does not look for it
+     * unless a read fails; the head starts there so the belief holds. */
+    drive->half_track = 2u * (18u - 1u);
+    drive->position = 0;
+    drive->phase_offset = 2; /* track 18 at phase 0 */
 }
 
 void c64_drive_reset(C64Drive1541* drive) {
@@ -101,8 +120,152 @@ void c64_drive_reset(C64Drive1541* drive) {
         c64_via_reset(via);
     }
     drive->via[0].in_b = (C64Byte)(VIA1_OUTPUTS_FLOAT); /* nothing on the bus, device 8 */
+    drive->countdown = 1;
+    drive->sync = false;
     m6502_set_state(drive->cpu, &cold);
     m6502_reset(drive->cpu);
+}
+
+/* ---- the mechanics under VIA 2 ---- */
+
+unsigned c64_drive_track(const C64Drive1541* drive) {
+    return (drive->half_track & 1u) == 0 ? drive->half_track / 2u + 1u : 0u;
+}
+
+static bool sensor_base(const C64Drive1541* drive) {
+    return drive->disk != NULL && !drive->disk->write_protected;
+}
+
+static bool sensor_reads_writable(const C64Drive1541* drive) {
+    return drive->sensor_hold_cycles != 0 ? drive->sensor_hold_value : sensor_base(drive);
+}
+
+/* After the disk changes the sensor first reads what the new state is not, then settles. */
+static void flicker_sensor(C64Drive1541* drive) {
+    drive->sensor_hold_cycles = C64_DRIVE1541_SENSOR_HOLD_CYCLES;
+    drive->sensor_hold_value = !sensor_base(drive);
+}
+
+void c64_drive_set_disk_silently(C64Drive1541* drive, C64DriveDisk* disk) {
+    free(drive->disk);
+    drive->disk = disk;
+}
+
+void c64_drive_set_disk(C64Drive1541* drive, C64DriveDisk* disk) {
+    c64_drive_set_disk_silently(drive, disk);
+    flicker_sensor(drive);
+}
+
+void c64_drive_set_write_protected(C64Drive1541* drive, bool protect) {
+    if (drive->disk != NULL && drive->disk->write_protected != protect) {
+        drive->disk->write_protected = protect;
+        flicker_sensor(drive);
+    }
+}
+
+/* The head is a magnet pulled to the energized coil pair, so what matters is the phase relative to
+ * where the head is: energizing the next phase pulls it half a track inward, the one before
+ * outward, and two phases away goes nowhere. Track 18 starts at phase 0, which is what DOS powers
+ * up believing. A head at a stop stays there however it is pulled, and DOS bumps to the stop with
+ * more steps than it needs without keeping count: the stop takes up the extra steps, so the phase
+ * it ends on is the phase the head has there, and the next step inward moves it. */
+static unsigned head_phase(const C64Drive1541* drive) {
+    return (drive->half_track + drive->phase_offset) & 3u;
+}
+
+static void step_head(C64Drive1541* drive, unsigned phase) {
+    const unsigned delta = (phase - head_phase(drive)) & 3u;
+    const unsigned before = c64_drive_track(drive);
+
+    if (delta == 1 && drive->half_track < C64_DRIVE1541_MAX_HALF_TRACK) {
+        drive->half_track++;
+    } else if (delta == 3 && drive->half_track > 0) {
+        drive->half_track--;
+    } else if (delta != 2) {
+        drive->phase_offset = (phase - drive->half_track) & 3u; /* against a stop */
+    }
+    if (drive->disk != NULL && before != 0 && c64_drive_track(drive) != 0 &&
+        c64_drive_track(drive) <= drive->disk->tracks && before <= drive->disk->tracks) {
+        /* The disk keeps turning under the head: stay at the same part of the circle. */
+        const unsigned old_length = drive->disk->length[before - 1];
+        const unsigned new_length = drive->disk->length[c64_drive_track(drive) - 1];
+
+        if (old_length != 0 && new_length != 0) {
+            drive->position = (unsigned)((uint64_t)drive->position * new_length / old_length);
+        }
+    }
+}
+
+/* The head has a new byte. Reading it, or writing the one the CPU put on port A; either way the
+ * drive hardware tells the CPU it is ready for the next. */
+static void next_byte(C64Drive1541* drive, unsigned zone, bool writing) {
+    C64Via* const via = &drive->via[1];
+    C64DriveDisk* const disk = drive->disk;
+    const unsigned track = c64_drive_track(drive);
+    const bool over_data =
+        disk != NULL && track != 0 && track <= disk->tracks && zone == c64_gcr_zone(track);
+    C64Byte value = 0;
+    bool ready = true;
+
+    if (over_data) {
+        const unsigned length = disk->length[track - 1];
+
+        if (drive->position >= length) {
+            drive->position = 0;
+        }
+        if (writing && !disk->write_protected) {
+            value = c64_via_pins_a(via);
+            disk->gcr[track - 1][drive->position] = value;
+            disk->dirty[track - 1] = true;
+            disk->modified = true;
+            drive->sync = false;
+        } else {
+            const uint8_t* const gcr = disk->gcr[track - 1];
+            const unsigned next = drive->position + 1 >= length ? 0 : drive->position + 1;
+            const unsigned previous = drive->position == 0 ? length - 1 : drive->position - 1;
+
+            value = gcr[drive->position];
+            /* Valid GCR has no more than eight 1 bits in a row, which can make a single $FF byte
+             * in the data; a sync is ten or more, so it is two $FF bytes or more. It has no bytes
+             * to hand over. */
+            ready = value != 0xFF || (gcr[previous] != 0xFF && gcr[next] != 0xFF);
+            /* The sync flag drops at the first zero bit after the ones, which is the start of the
+             * byte after the last $FF: a byte-time before that byte is ready, and DOS counts on the
+             * gap to clear its V flag between the two. */
+            drive->sync = value == 0xFF && gcr[next] == 0xFF;
+        }
+        drive->position = drive->position + 1 >= length ? 0 : drive->position + 1;
+    } else {
+        drive->sync = false; /* no disk, between tracks or at the wrong speed: noise, no marks */
+    }
+    via->in_a = value;
+    if (ready) {
+        c64_via_set_ca1(via, false); /* byte ready: a falling edge for one cycle */
+        if (c64_via_ca2_pin(via)) {
+            m6502_set_overflow(drive->cpu);
+        }
+    }
+}
+
+static void run_mechanics(C64Drive1541* drive) {
+    C64Via* const via = &drive->via[1];
+    /* Only what the VIA drives counts: a pin left as an input does nothing here. */
+    const C64Byte driven = (C64Byte)(via->orb & via->ddrb);
+    const unsigned zone = (driven >> VIA2_DENSITY_SHIFT) & 3u;
+
+    c64_via_set_ca1(via, true); /* ends the byte-ready pulse */
+    if (drive->sensor_hold_cycles != 0) {
+        drive->sensor_hold_cycles--;
+    }
+    if ((driven & VIA2_STEPPER) != head_phase(drive)) {
+        step_head(drive, driven & VIA2_STEPPER);
+    }
+    if ((driven & VIA2_MOTOR) != 0 && --drive->countdown == 0) {
+        drive->countdown = c64_gcr_cycles_per_byte(zone);
+        next_byte(drive, zone, !c64_via_cb2_pin(via));
+    }
+    via->in_b = (C64Byte)(0xFF & (drive->sync ? ~VIA2_SYNC : 0xFF) &
+                          (sensor_reads_writable(drive) ? 0xFF : ~VIA2_WRITE_ENABLED));
 }
 
 void c64_drive_tick(C64Drive1541* drive, uint8_t bus_lines) {
@@ -114,9 +277,7 @@ void c64_drive_tick(C64Drive1541* drive, uint8_t bus_lines) {
         (C64Byte)(VIA1_OUTPUTS_FLOAT | ((bus_lines & C64_IEC_DATA) ? VIA1_DATA_IN : 0) |
                   ((bus_lines & C64_IEC_CLK) ? VIA1_CLK_IN : 0) | (atn ? VIA1_ATN_IN : 0));
     c64_via_set_ca1(bus_via, atn);
-    /* No disk yet: nothing is under the head, no sync mark, the disk reads as unprotected. */
-    disk_via->in_a = 0xFF;
-    disk_via->in_b = 0xFF;
+    run_mechanics(drive);
 
     c64_via_tick(bus_via);
     c64_via_tick(disk_via);

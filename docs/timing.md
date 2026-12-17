@@ -64,6 +64,18 @@ cycle adds 1,000,000 to an accumulator, and a drive cycle runs each time it reac
 clock, so over any second the drive gets exactly 1,000,000. The drive sees the bus as the previous
 cycle left it, and the computer sees what the drive pulled at the end of the previous cycle.
 
+## The disk
+
+The disk turns as bytes, not bits. One byte passes the head every 26, 28, 30 or 32 drive cycles
+(density zones 3 to 0, set by VIA 2's PB5 and PB6), which makes a track 7692, 7142, 6666 or 6250
+bytes at 300 rpm. When a byte passes, the drive raises CA1 (byte-ready, falling edge) and pulses the
+CPU's SO pin if CA2 is high; reading PA gives the byte. A run of two or more `$FF` bytes is sync:
+PB7 is low during it, and its flag drops one byte before the first data byte is ready, because DOS
+clears V between the two. The head moves one half track per stepper step (PB0-PB1 phases), and when
+it changes track the position is carried over in proportion. Writing (CB2 low) stores PA at the
+byte position. Not modeled: bit timing within a byte, flux transitions, speed variation, weak bits,
+half-track reads (they give garbage), and the head's travel time beyond the mechanical step.
+
 ## SID
 
 `audio/sid.c`, clocked once per CPU cycle. It was written from published descriptions of the chip,

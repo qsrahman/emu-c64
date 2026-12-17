@@ -26,7 +26,8 @@ m6502_destroy(cpu);
 - **Bus**: `read` and `write` are required; every call is one bus cycle. The context is borrowed.
 - **Pins**: `m6502_set_irq` (level), `m6502_set_nmi` (edge on false to true) and `m6502_set_rdy_hold`
   (the CPU repeats its next read cycle, writes still happen). A system with several sources on one
-  line ORs them itself. `m6502_reset` is the reset pin.
+  line ORs them itself. `m6502_reset` is the reset pin, and `m6502_set_overflow` is the SO pin: the
+  system sees the falling edge and calls it, and V is set.
 - **Stepping**: `m6502_tick` is one cycle, `m6502_step` runs to the next instruction boundary.
   `m6502_get_state` and `m6502_instruction_cycle` let a host trace every cycle; there is no hook.
 - **Opcodes**: `opcodes.h` has the table, instruction lengths and a disassembler.

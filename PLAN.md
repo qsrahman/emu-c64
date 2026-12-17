@@ -593,7 +593,7 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 
 - ✅ Add drive machine object, CPU, RAM, ROM mapping, and clock profile. (`peripherals/drive1541`; 1 MHz against either master clock; the app does not attach it yet)
 - ✅ Implement VIA 6522 devices, ports, timers, and interrupts. (`io/via`; no shift register, which the 1541 does not use)
-- Add Swift firmware discovery/validation for the user-supplied drive ROM.
+- ✅ Add Swift firmware discovery/validation for the user-supplied drive ROM. (16 KiB, optional; the Settings toggle needs it)
 
 **9.2 IEC bus**
 
@@ -604,11 +604,11 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 **9.3 Drive DOS and disk behavior**
 
 - ✅ Boot drive firmware. (DOS runs and answers on the bus; with no disk in it reports so)
-- Implement D64-backed sector access and standard DOS protocol behavior.
-- Add write support and write protection.
-- Create a blank D64, and step through the disks of a multi-disk program from a swap list.
-- Improve to track/GCR/rotational mechanics as supported software requires.
-- Integrate drive state into save states and UI.
+- ✅ Implement D64-backed sector access and standard DOS protocol behavior. (`peripherals/gcr`, `drivedisk`; `LOAD"$",8` and `LOAD"*",8,1` with the real DOS)
+- ✅ Add write support and write protection. (`SAVE`, `SCRATCH` and `NEW` round-trip; write-back to the D64 file in the app)
+- ✅ Create a blank D64, and step through the disks of a multi-disk program from a swap list. (Drive > New Blank Disk, Next/Previous Disk)
+- ✅ Improve to track/GCR/rotational mechanics as supported software requires. (Byte-accurate, density zones, sync, head stepping; not bit-accurate)
+- ✅ Integrate drive state into save states and UI. (`DRVE` section; Drive menu, LED and track indicator)
 
 ### Deliverables
 
@@ -619,8 +619,8 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 ### Acceptance gate
 
 - Drive firmware executes.
-- Standard DOS operations work through IEC for a documented test set.
-- Limitations for custom loaders and copy protection are explicit.
+- ✅ Standard DOS operations work through IEC for a documented test set. (`docs/development.md`, The 1541 drive)
+- ✅ Limitations for custom loaders and copy protection are explicit. (`docs/media-formats.md`)
 
 ### Exit risks
 
@@ -731,7 +731,7 @@ Checked on 2026-12-16 against version 0.6.9 on Apple silicon, the only claimed a
 - [ ] Keyboard, joystick, video, and audio paths pass their acceptance tests.
 - [ ] Supported PRG/D64/TAP/CRT operations are tested and documented.
 - [x] Save-state validation and round-trip tests pass.
-- [ ] 1541 features are described according to actual drive-test evidence.
+- [x] 1541 features are described according to actual drive-test evidence. (`docs/development.md`, `docs/compatibility.md`)
 - [x] Clean shutdown stops worker/audio/frame leases and releases resources.
 - [x] User data survives upgrades and is never stored inside the app bundle.
 - [x] Third-party licenses are included.

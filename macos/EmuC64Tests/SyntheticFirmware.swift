@@ -5,7 +5,7 @@ import Foundation
 /// Stand-in ROMs: a KERNAL whose reset vector points at a jump-to-self. No real firmware.
 enum SyntheticFirmware {
     static func bytes(for role: FirmwareRole) -> Data {
-        var bytes = Data(repeating: 0xEA, count: role.expectedSize ?? 16384)
+        var bytes = Data(repeating: 0xEA, count: role.expectedSize)
         if role == .kernal {
             // As a KERNAL and BASIC would: empty the key buffer (LDA #0; STA $C6) and report
             // direct mode (LDA #$80; STA $9D); then JMP to itself.

@@ -114,14 +114,14 @@ final class Machine {
         c64_machine_destroy(handle)
     }
 
-    /// The core copies the bytes before returning. Drive firmware is not loaded before Phase 9.
+    /// The core copies the bytes before returning.
     func load(_ image: FirmwareImage) throws {
         let role: C64FirmwareRole
         switch image.role {
         case .basic: role = C64_FIRMWARE_BASIC
         case .kernal: role = C64_FIRMWARE_KERNAL
         case .chargen: role = C64_FIRMWARE_CHARGEN
-        case .drive1541: return
+        case .drive1541: role = C64_FIRMWARE_DRIVE1541
         }
         precondition(image.sha256.count == Int(C64_SHA256_SIZE))
         var error = C64Error()

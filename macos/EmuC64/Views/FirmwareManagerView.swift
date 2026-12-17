@@ -68,7 +68,7 @@ struct FirmwareManagerView: View {
     }
 
     private func sizes(_ report: FirmwareReport) -> String {
-        let expected = report.role.expectedSize.map { "\($0) bytes" } ?? "depends on the drive"
+        let expected = "\(report.role.expectedSize) bytes"
         let actual = report.size.map { "\($0) bytes" } ?? "none"
         return "Expected \(expected), found \(actual)"
     }

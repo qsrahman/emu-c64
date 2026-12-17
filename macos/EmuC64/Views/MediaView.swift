@@ -78,10 +78,14 @@ struct MediaView: View {
             HStack {
                 Text(media.summary)
                 Spacer()
+                if let url = model.mediaURL, url.pathExtension.lowercased() == "d64" {
+                    Button("Insert in Drive") { Task { await model.insertDisk(url) } }
+                        .help("Put this disk in the 1541, so programs can load from it")
+                }
                 Button("Eject") { model.ejectMedia() }
             }
-            Text("Double-click a program to run it. There is no drive yet, so a program that loads "
-                + "more files will not work.")
+            Text("Double-click a program to run it from here. A program that loads more files "
+                + "needs the disk in the drive.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

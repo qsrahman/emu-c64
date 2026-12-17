@@ -45,10 +45,10 @@ final class FirmwareInspectorTests: TemporaryDirectoryTestCase {
         XCTAssertTrue(FirmwareInspector.inspect(.basic, at: link).report.isUsable)
     }
 
-    func testDriveROMSizeIsNotFixedButIsBounded() throws {
+    func testDriveROMMustBe16KiB() throws {
         try Data(count: 16384).write(to: file)
         XCTAssertTrue(FirmwareInspector.inspect(.drive1541, at: file).report.isUsable)
-        try Data(count: 100_000).write(to: file)
+        try Data(count: 8192).write(to: file)
         XCTAssertFalse(FirmwareInspector.inspect(.drive1541, at: file).report.isUsable)
     }
 }

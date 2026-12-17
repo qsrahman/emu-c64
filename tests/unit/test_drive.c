@@ -275,18 +275,129 @@ static void test_soft_reset_restarts_the_drive_without_clearing_its_ram(void) {
     stop();
 }
 
-static void test_saving_a_state_is_refused_while_a_drive_is_attached(void) {
+static uint8_t blank_disk[174848];
+static uint8_t state[1u << 20];
+
+static unsigned counter(void) {
+    return (unsigned)(machine->drive.ram[0x10] | (machine->drive.ram[0x11] << 8));
+}
+
+/* A state of a machine with a drive holds the drive's CPU and RAM and the disk with what the head
+ * has written to it, and carries on the same: a run from the state gives what the original run did. */
+static void test_a_state_carries_the_drive_and_its_disk(void) {
+    static const uint8_t code[] = { 0xE6, 0x10, 0xD0, 0x02, 0xE6, 0x11, 0x4C, 0x00, 0xC0 };
+    C64DriveStatus status;
+    size_t written;
+    unsigned expected;
+
+    start(C64_VIDEO_PAL, code, sizeof code, true);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK,
+        c64_machine_insert_disk(machine, blank_disk, sizeof blank_disk, false, &error),
+        error.message);
+    run(5000);
+    machine->drive.disk->gcr[2][100] ^= 0x5A; /* the head has written to track 3 */
+    const uint8_t written_byte = machine->drive.disk->gcr[2][100];
+    machine->drive.disk->dirty[2] = true;
+    machine->drive.disk->modified = true;
+    machine->drive.disk->write_protected = true;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK,
+        c64_machine_save_state(machine, NULL, 0, state, sizeof state, &written, &error),
+        error.message);
+    TEST_ASSERT_EQUAL_UINT(c64_machine_state_size(machine, 0), written);
+    run(20000);
+    expected = counter();
+    TEST_ASSERT_TRUE(expected > 5000 / 11);
+
+    run(1234); /* wander off, and the disk changes */
+    c64_machine_eject_disk(machine);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK, c64_machine_load_state(machine, state, written, &error), error.message);
+    c64_machine_get_drive_status(machine, &status);
+    TEST_ASSERT_TRUE(status.attached && status.disk && status.modified && status.write_protected);
+    TEST_ASSERT_EQUAL_HEX8(written_byte, machine->drive.disk->gcr[2][100]);
+    TEST_ASSERT_TRUE(machine->drive.disk->dirty[2]);
+    TEST_ASSERT_FALSE(machine->drive.disk->dirty[3]);
+    run(20000);
+    TEST_ASSERT_EQUAL_UINT(expected, counter());
+    stop();
+}
+
+static void test_a_state_without_a_drive_detaches_the_drive_that_is_there(void) {
     static const uint8_t code[] = { 0x4C, 0x00, 0xC0 };
-    uint8_t buffer[1];
+    C64DriveStatus status;
+    size_t written;
+
+    start(C64_VIDEO_PAL, code, sizeof code, false);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_save_state(machine, NULL, 0, state,
+                                                                sizeof state, &written, &error));
+    start(C64_VIDEO_PAL, code, sizeof code, true);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK, c64_machine_load_state(machine, state, written, &error), error.message);
+    c64_machine_get_drive_status(machine, &status);
+    TEST_ASSERT_FALSE(status.attached);
+    stop();
+}
+
+static void test_a_state_with_a_drive_needs_the_drive_rom_and_the_same_one(void) {
+    static const uint8_t code[] = { 0x4C, 0x00, 0xC0 };
+    C64DriveStatus status;
     size_t written;
 
     start(C64_VIDEO_PAL, code, sizeof code, true);
-    TEST_ASSERT_EQUAL_UINT(0, c64_machine_state_size(machine, 0));
-    TEST_ASSERT_EQUAL_INT(
-        C64_RESULT_INVALID_STATE,
-        c64_machine_save_state(machine, NULL, 0, buffer, sizeof buffer, &written, &error));
-    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE,
-                          c64_machine_load_state(machine, buffer, sizeof buffer, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_save_state(machine, NULL, 0, state,
+                                                                sizeof state, &written, &error));
+    machine->drive_fingerprint[0] ^= 1;
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INCOMPATIBLE,
+                          c64_machine_load_state(machine, state, written, &error));
+    start(C64_VIDEO_PAL, code, sizeof code, false);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_MISSING_FIRMWARE,
+                          c64_machine_load_state(machine, state, written, &error));
+    c64_machine_get_drive_status(machine, &status);
+    TEST_ASSERT_FALSE(status.attached);
+    stop();
+}
+
+static void test_a_damaged_drive_state_is_refused_and_changes_nothing(void) {
+    static const uint8_t code[] = { 0xE6, 0x10, 0x4C, 0x00, 0xC0 };
+    size_t written;
+
+    start(C64_VIDEO_PAL, code, sizeof code, true);
+    run(3000);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_save_state(machine, NULL, 0, state,
+                                                                sizeof state, &written, &error));
+    /* A shorter state cannot hold the section it says it has. */
+    for (size_t cut = written - 1; cut > written - 40; cut--) {
+        const unsigned before = counter();
+
+        TEST_ASSERT_TRUE(c64_machine_load_state(machine, state, cut, &error) != C64_RESULT_OK);
+        TEST_ASSERT_EQUAL_UINT(before, counter());
+    }
+    stop();
+}
+
+/* The head reads a disk the way DOS does: motor on, wait for the sync, then a byte at each BVC. */
+static void test_the_head_reads_the_first_header_of_track_18(void) {
+    static const uint8_t code[] = {
+        0xA9, 0x6F, 0x8D, 0x02, 0x1C, /* DDRB of VIA 2 */
+        0xA9, 0xEE, 0x8D, 0x0C, 0x1C, /* PCR: SOE on, read mode */
+        0xA9, 0x44, 0x8D, 0x00, 0x1C, /* motor on, the speed of tracks 18-24 */
+        0x2C, 0x00, 0x1C, 0x30, 0xFB, /* wait for SYNC */
+        0xAD, 0x01, 0x1C, 0xB8,       /* read, CLV */
+        0xA2, 0x00, 0x50, 0xFE, 0xB8, 0xAD, 0x01, 0x1C, 0x95,
+        0x20, 0xE8, 0xE0, 0x10, 0xD0, 0xF3, 0x4C, 0x27, 0xC0,
+    };
+    uint8_t expected[16];
+
+    start(C64_VIDEO_PAL, code, sizeof code, true);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK,
+        c64_machine_insert_disk(machine, blank_disk, sizeof blank_disk, false, &error),
+        error.message);
+    run(20000);
+    memcpy(expected, machine->drive.disk->gcr[17] + 5, sizeof expected);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, &machine->drive.ram[0x20], sizeof expected);
     stop();
 }
 
@@ -300,5 +411,9 @@ void run_drive_tests(void) {
     RUN_TEST(test_atn_reaches_the_drive_as_a_pin_and_an_interrupt_flag);
     RUN_TEST(test_a_drive_answers_atn_by_itself_until_it_acknowledges);
     RUN_TEST(test_soft_reset_restarts_the_drive_without_clearing_its_ram);
-    RUN_TEST(test_saving_a_state_is_refused_while_a_drive_is_attached);
+    RUN_TEST(test_a_state_carries_the_drive_and_its_disk);
+    RUN_TEST(test_a_state_without_a_drive_detaches_the_drive_that_is_there);
+    RUN_TEST(test_a_state_with_a_drive_needs_the_drive_rom_and_the_same_one);
+    RUN_TEST(test_a_damaged_drive_state_is_refused_and_changes_nothing);
+    RUN_TEST(test_the_head_reads_the_first_header_of_track_18);
 }

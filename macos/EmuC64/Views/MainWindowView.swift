@@ -24,6 +24,12 @@ struct MainWindowView: View {
                     .background(.regularMaterial)
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if status.drive.attached {
+                    DriveIndicator(drive: status.drive, diskName: model.diskURL?.lastPathComponent)
+                        .padding(10)
+                }
+            }
             .overlay(alignment: .top) {
                 if let notice = model.stateNotice {
                     Text(notice)
@@ -61,6 +67,14 @@ struct MainWindowView: View {
                     Task { await model.openFile(url) }
                 }
             }
+            .fileImporter(
+                isPresented: $model.showingInsertDisk, allowedContentTypes: [.data],
+                allowsMultipleSelection: true
+            ) { result in
+                if case .success(let urls) = result {
+                    Task { await model.insertDisks(urls) }
+                }
+            }
             .alert(
                 "Open",
                 isPresented: Binding(
@@ -95,6 +109,14 @@ struct MainWindowView: View {
         var problems = model.diagnostics
         if let audio = model.audioProblem {
             problems.append(audio)
+        }
+        if let error = model.emulator.status.diskError {
+            problems.append(error)
+        }
+        if model.driveEnabled && !model.driveROMUsable {
+            problems.append(
+                "The disk drive is on, but the 1541 ROM is missing or the wrong size. "
+                    + "Choose Machine > Set Up Firmware.")
         }
         if let error = model.actionError {
             problems.append(error)

@@ -10,12 +10,14 @@ exactly the bytes, in RAM and in the chips, that the saved machine would have re
 In: CPU (registers and the position inside the current instruction or interrupt sequence), the 6510
 port, RAM, color RAM, the VIC-II (counters, bad-line and sprite state, the pixels in flight), both
 CIAs, the SID (voices, envelopes, filter and output filters), the master cycle count, the video
-standard and SID model, and the SHA-256 fingerprints of the three ROMs.
+standard and SID model, and the SHA-256 fingerprints of the three ROMs. With a drive attached, the
+optional `DRVE` section: the drive ROM's fingerprint, its CPU, RAM and both VIAs, the head
+(half track, stepper offset, position in the track) and the disk with any tracks the drive has
+written. The disk in a state is its own copy; it is not tied to the file it came from.
 
 Not in: what the host owns or chooses. Keys and joystick switches, the palette, the audio sample
 rate and muted voices, the frame buffers and the audio ring. After a load the host clears its audio
-ring, and the first frame may be partly stale. Media and the 1541 are not machine state yet; they
-join the state with Phase 9.
+ring, and the first frame may be partly stale. Media in the Media window is not machine state.
 
 ## Container
 
@@ -33,7 +35,8 @@ required), `u32` payload length, `u32` CRC-32 of the payload, then the payload.
 
 Sections: `PROF` (model, cycles, fingerprints), `CPU `, `PORT`, `RAM `, `CRAM`, `VIC `, `CIA1`,
 `CIA2`, `SID `, and the optional `THMB`, a thumbnail the host supplies (a PNG; the core does not
-look inside it). An unknown optional section is skipped; an unknown required one, or a section
+look inside it), and `DRVE` (version 1), present when a drive was attached. Loading a state with
+`DRVE` needs the drive ROM it was saved with (same fingerprint); one without `DRVE` detaches the drive. An unknown optional section is skipped; an unknown required one, or a section
 version this build does not read, is refused.
 
 ## Loading

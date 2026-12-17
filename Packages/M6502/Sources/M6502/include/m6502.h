@@ -105,6 +105,11 @@ void m6502_set_nmi(M6502* cpu, bool asserted);
  * cycles still happen. A held cycle makes no bus access. */
 void m6502_set_rdy_hold(M6502* cpu, bool held);
 
+/* The SO pin: a falling edge on it sets the overflow flag, and nothing else about the pin matters.
+ * The system detects the edge and calls this between two ticks; the flag is set at once, so the next
+ * instruction sees it. Software clears it with CLV, or an instruction that changes it. */
+void m6502_set_overflow(M6502* cpu);
+
 void m6502_get_state(const M6502* cpu, M6502State* state);
 /* Cycles of the current instruction or interrupt sequence already run; 0 between two. */
 unsigned m6502_instruction_cycle(const M6502* cpu);

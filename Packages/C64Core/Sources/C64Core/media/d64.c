@@ -208,3 +208,73 @@ C64Result c64_disk_read_file(const C64Disk* disk, unsigned index, void* buffer, 
     *length = total;
     return C64_RESULT_OK;
 }
+
+/* ---- an empty disk ---- */
+
+static size_t blank_offset(unsigned track, unsigned sector) {
+    unsigned block = sector;
+
+    for (unsigned t = 1; t < track; t++) {
+        block += sectors_in(t);
+    }
+    return (size_t)block * 256u;
+}
+
+static uint8_t petscii_of(char c) {
+    if (c >= 'a' && c <= 'z') {
+        return (uint8_t)(c - 'a' + 'A');
+    }
+    return c >= 0x20 && c <= 0x5F ? (uint8_t)c : (uint8_t)'?';
+}
+
+C64Result c64_disk_create_blank(const char* name, const char* id, void* out, size_t capacity,
+                                C64Error* error) {
+    enum { BAM_TRACK = 18, DIRECTORY_SECTOR = 1, BAM_SIZE = 256, DISK_TRACKS = 35 };
+    uint8_t* image = out;
+    uint8_t* bam;
+
+    if (name == NULL || id == NULL || out == NULL || strlen(id) != 2) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "a name and a two-character ID");
+    }
+    if (capacity < C64_DISK_BLANK_SIZE) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT,
+                             "a blank disk needs %u bytes and the buffer has %zu",
+                             C64_DISK_BLANK_SIZE, capacity);
+    }
+    memset(image, 0, C64_DISK_BLANK_SIZE);
+    bam = image + blank_offset(BAM_TRACK, 0);
+    bam[0] = BAM_TRACK;
+    bam[1] = DIRECTORY_SECTOR;
+    bam[2] = 'A'; /* DOS version */
+    for (unsigned track = 1; track <= DISK_TRACKS; track++) {
+        const unsigned sectors = sectors_in(track);
+        uint8_t* entry = bam + 4 * track;
+        unsigned free_sectors = sectors;
+
+        entry[1] = 0xFF;
+        entry[2] = 0xFF;
+        entry[3] = (uint8_t)(sectors == 21   ? 0x1F
+                             : sectors == 19 ? 0x07
+                             : sectors == 18 ? 0x03
+                                             : 0x01);
+        if (track == BAM_TRACK) {
+            entry[1] = 0xFC; /* the BAM and the first directory block are in use */
+            free_sectors -= 2;
+        }
+        entry[0] = (uint8_t)free_sectors;
+    }
+    memset(bam + 0x90, 0xA0, 16);
+    for (unsigned i = 0; i < 16 && name[i] != '\0'; i++) {
+        bam[0x90 + i] = petscii_of(name[i]);
+    }
+    bam[0xA0] = 0xA0;
+    bam[0xA1] = 0xA0;
+    bam[0xA2] = petscii_of(id[0]);
+    bam[0xA3] = petscii_of(id[1]);
+    bam[0xA4] = 0xA0;
+    bam[0xA5] = '2';
+    bam[0xA6] = 'A';
+    memset(bam + 0xA7, 0xA0, 4);
+    image[blank_offset(BAM_TRACK, DIRECTORY_SECTOR) + 1] = 0xFF; /* the only directory block */
+    return C64_RESULT_OK;
+}

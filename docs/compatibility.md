@@ -14,7 +14,8 @@ not run.
 | I/O | two 6526 CIAs, keyboard, two joystick ports |
 | Memory | 64 KiB, no expansion |
 
-Not emulated: the 1541 disk drive, datasette, cartridges, paddles, mouse, light pen, user port and
+The 1541 is emulated as a computer of its own (byte-accurate disk, not bit-accurate) and runs the
+real DOS. Not emulated: datasette, cartridges, paddles, mouse, light pen, user port and
 REU. The 6567R56A, 8565/8562 and 6526A revisions are not modeled.
 
 ## Files
@@ -30,8 +31,12 @@ REU. The 6567R56A, 8565/8562 and 6526A revisions are not modeled.
 See [media formats](media-formats.md) for what each parser checks. Finder can open PRG, D64, T64 and
 `P00` to `P09` files in the app.
 
-A D64 or T64 is read by the app, not by the machine. `LOAD"$",8` does not work, and software that
-loads further files, uses a fast loader or checks copy protection will not run.
+A D64 or T64 opened with File > Open is read by the app, not by the machine. To load from it as a
+real machine would, turn on the 1541 (Settings > Machine) and put the D64 in the drive
+(Drive > Insert Disk). Then `LOAD"$",8` and `LOAD"*",8,1` work with the real DOS (checked against
+a user-supplied 1541 ROM with Wild Snake Boa and Retaliate CE), and `SAVE`, `SCRATCH` and `NEW` write
+to the file. Fast loaders, copy protection, 40-track tricks that rely on the error table, and anything
+that times the disk's bits will not run. T64 cannot go in the drive.
 
 ## Test results
 
@@ -95,7 +100,7 @@ on macOS 15 in CI. Version 0.7.0 and earlier crash on launch on macOS 15.
 | The emulator stops when you switch apps | **Settings > Machine**: turn off Pause while in the background |
 | Typing gives odd characters while firing | A real C64 does that too: joysticks share lines with the keyboard |
 | Arrows and Space do not type | A port is set to Keyboard joystick; set it to something else |
-| A game stops at "loading" | It loads more files from disk or tape, which is not supported yet |
+| A game stops at "loading" | Turn on the 1541 drive in **Settings > Machine** and put the game's D64 in it (**Drive > Insert Disk**); tape and fast loaders are not supported |
 | A machine-code program does nothing | Choose Start in the notice, which types `SYS` and the load address; if the program starts elsewhere, type `SYS` and its entry address |
 | Wrong speed or a broken picture | Check the video standard in **Settings > Machine**: much software is PAL only |
 | Finder opens another app | In Finder, **Get Info > Open with > Emu C64** |

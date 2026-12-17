@@ -50,11 +50,18 @@ final class AppModel {
     /// The last screenshot written, to report it.
     private(set) var lastScreenshot: URL?
     var showingOpenProgram = false
+    var showingInsertDisk = false
+    /// The D64 file in the drive; the drive's writes to it are saved there. nil without one, or
+    /// for a disk that came with a save state.
+    private(set) var diskURL: URL?
+    /// The disks that Next and Previous Disk go through, in the order they were chosen.
+    private(set) var diskList: [URL] = []
+    @ObservationIgnored private var diskProtected = false
     /// Something to tell the user about the program just opened.
     var programNotice: String?
     /// Where the program just opened can be started, if it is not BASIC.
     var programStart: ProgramStart?
-    /// The disk or archive in the Media window. The machine itself has no drive yet.
+    /// The disk or archive in the Media window, for looking at; the disk in the drive is separate.
     private(set) var media: (any MediaImage)?
     private(set) var mediaURL: URL?
     /// Counts mounts, so the main window knows when to bring up the Media window.
@@ -130,6 +137,7 @@ final class AppModel {
         emulator.setRewindSeconds(rewindSeconds)
         emulator.setSpeed(speedPercent)
         refreshFirmware()
+        emulator.setDriveEnabled(driveEnabled && driveROMUsable)
         showingSetup = dataDirectory != nil && !missingFirmware.isEmpty
         refreshStates()
     }
@@ -144,10 +152,25 @@ final class AppModel {
 
     /// Applies at the next power on.
     func setMachineModel(_ model: MachineModel) {
-        let machine = Configuration.Machine(
-            videoStandard: model.isNTSC ? "NTSC" : "PAL", sidModel: model.is8580 ? "8580" : "6581")
+        var machine = configuration.machine ?? Configuration.Machine()
+        machine.videoStandard = model.isNTSC ? "NTSC" : "PAL"
+        machine.sidModel = model.is8580 ? "8580" : "6581"
         save { try ConfigurationStore.save(machine: machine, to: $0) }
         configuration.machine = machine
+    }
+
+    var driveEnabled: Bool { configuration.machine?.drive ?? false }
+
+    /// Whether the 1541 ROM is there to be used.
+    var driveROMUsable: Bool { firmware.first { $0.role == .drive1541 }?.isUsable ?? false }
+
+    /// Applies at the next power on.
+    func setDriveEnabled(_ enabled: Bool) {
+        var machine = configuration.machine ?? Configuration.Machine()
+        machine.drive = enabled
+        configuration.machine = machine
+        save { try ConfigurationStore.save(machine: machine, to: $0) }
+        emulator.setDriveEnabled(enabled && driveROMUsable)
     }
 
     /// Takes effect at once, and is kept even if it cannot be saved.
@@ -467,8 +490,8 @@ final class AppModel {
         if program.overwritesStack {
             programNotice =
                 "\(name) loads over the stack, as a program does that starts itself while a disk "
-                + "drive loads it. There is no drive yet, so it will probably not work. It can be "
-                + "started at its load address."
+                + "drive loads it, so it may not work from here. It can be started at its load "
+                + "address."
             programStart = ProgramStart(address: program.address, jumps: true)
         } else if !program.isBasic {
             programNotice = String(
@@ -545,8 +568,13 @@ final class AppModel {
         renderer?.showsPicture = true
         // A new machine starts running.
         pausedInBackground = false
+        emulator.setDriveEnabled(driveEnabled && driveROMUsable)
         await perform {
             try await emulator.powerOn(model: machineModel, images: images)
+        }
+        // The disk stays in the drive when the computer is switched off.
+        if actionError == nil, let diskURL, emulator.mode.drive.attached {
+            await putInDrive(diskURL)
         }
     }
 
@@ -572,6 +600,97 @@ final class AppModel {
 
     func toggleWarp() async {
         await perform { try await emulator.setWarp(!emulator.status.warp) }
+    }
+
+    // MARK: Disk drive
+
+    /// The disk is read afresh from its file each time it is put in the drive.
+    private func putInDrive(_ url: URL) async {
+        do {
+            let image = try Self.read(url, upTo: Disk.largestImage + 1)
+            try await emulator.insertDisk(image, writeProtected: diskProtected, file: url)
+            diskURL = url
+            actionError = nil
+        } catch {
+            report(error, opening: url.lastPathComponent)
+        }
+    }
+
+    /// A drive has to be there to take a disk. With the machine off it is switched on, and the
+    /// machine started; on a machine that was started without one that is left to the user.
+    private func prepareDrive() async -> Bool {
+        if emulator.mode.drive.attached { return true }
+        guard driveROMUsable else {
+            actionError =
+                "The 1541 ROM is missing or the wrong size, so there is no drive. "
+                + "Choose it under Machine > Set Up Firmware."
+            return false
+        }
+        guard !emulator.mode.powered else {
+            actionError = DriveError.noDrive.errorDescription
+            return false
+        }
+        setDriveEnabled(true)
+        await powerOn()
+        return emulator.mode.drive.attached
+    }
+
+    /// Puts the first of these in the drive, and makes them the disks that Next Disk goes through.
+    func insertDisks(_ urls: [URL]) async {
+        guard let first = urls.first else { return }
+        diskList = urls
+        await insertDisk(first)
+    }
+
+    func insertDisk(_ url: URL) async {
+        if !diskList.contains(url) {
+            diskList.append(url)
+        }
+        guard await prepareDrive() else { return }
+        await putInDrive(url)
+        if diskURL == url {
+            rememberProgram(url)
+        }
+    }
+
+    /// The next or previous of the disks chosen together, wrapping around.
+    func nextDisk(offset: Int) async {
+        guard diskList.count > 1 else { return }
+        let index = diskURL.flatMap { diskList.firstIndex(of: $0) } ?? 0
+        await insertDisk(diskList[(index + offset + diskList.count) % diskList.count])
+    }
+
+    func ejectDisk() async {
+        guard emulator.mode.drive.attached else {
+            diskURL = nil
+            return
+        }
+        await perform {
+            try await emulator.ejectDisk()
+            diskURL = nil
+        }
+    }
+
+    var diskIsWriteProtected: Bool {
+        emulator.mode.drive.hasDisk ? emulator.mode.drive.writeProtected : diskProtected
+    }
+
+    func setDiskWriteProtected(_ protected: Bool) async {
+        diskProtected = protected
+        guard emulator.mode.drive.hasDisk else { return }
+        await perform { try await emulator.setDiskWriteProtected(protected) }
+    }
+
+    /// Writes an empty, formatted disk named for its file and puts it in the drive.
+    func newBlankDisk(at url: URL) async {
+        do {
+            let name = url.deletingPathExtension().lastPathComponent
+            try BlankDisk.make(name: name).write(to: url, options: .atomic)
+        } catch {
+            report(error, opening: url.lastPathComponent)
+            return
+        }
+        await insertDisk(url)
     }
 
     // MARK: Save states
@@ -647,6 +766,8 @@ final class AppModel {
             renderer?.isNTSC = info.model.isNTSC
             renderer?.showsPicture = true
             pausedInBackground = false
+            // Whatever disk the state has is its own copy, not the file that was in the drive.
+            diskURL = nil
         }
         if actionError == nil { announce("Loaded \(name)") }
         refreshStates()

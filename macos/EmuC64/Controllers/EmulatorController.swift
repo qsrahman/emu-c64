@@ -68,6 +68,24 @@ final class EmulatorController {
         try await worker.send(.setPalette(palette))
     }
 
+    /// Applies at the next power on.
+    func setDriveEnabled(_ enabled: Bool) {
+        worker.post(.setDriveEnabled(enabled))
+    }
+
+    /// `file` is where the drive's writes to the disk are saved; nil keeps them in the machine.
+    func insertDisk(_ image: Data, writeProtected: Bool, file: URL?) async throws {
+        try await worker.send(.insertDisk(image, writeProtected: writeProtected, file: file))
+    }
+
+    func ejectDisk() async throws {
+        try await worker.send(.ejectDisk)
+    }
+
+    func setDiskWriteProtected(_ protected: Bool) async throws {
+        try await worker.send(.setDiskWriteProtected(protected))
+    }
+
     func setInput(_ input: InputState) {
         worker.post(.setInput(input))
     }

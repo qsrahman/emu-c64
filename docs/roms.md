@@ -23,7 +23,7 @@ On launch the app creates `roms/c64/`, `roms/drive1541/`, `media/`, `states/`, `
 | `c64/basic.rom` | BASIC | 8 KiB |
 | `c64/kernal.rom` | KERNAL | 8 KiB |
 | `c64/chargen.rom` | Character generator | 4 KiB |
-| `drive1541/1541.rom` | 1541 firmware, only for full drive emulation | per drive ROM profile |
+| `drive1541/1541.rom` | 1541 firmware, only for full drive emulation | 16384 bytes |
 
 ## Using other locations
 
@@ -65,7 +65,7 @@ and lets you choose a ROM folder or individual files. Choices are written to `pa
 Fingerprint names are added only when they can be verified against a trustworthy source.
 
 Images are read when you power on, so a change takes effect at the next power on. BASIC, KERNAL and
-the character ROM are required. The 1541 ROM is inspected but not used before Phase 9.
+the character ROM are required. The 1541 ROM (16 KiB) is needed only by the disk drive, which is off until you turn it on in Settings > Machine; with no ROM the drive cannot be turned on.
 
 ## First run
 

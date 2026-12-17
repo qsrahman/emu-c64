@@ -85,6 +85,9 @@ struct EmuC64App: App {
             CommandMenu("Machine") {
                 MachineCommands(model: model)
             }
+            CommandMenu("Drive") {
+                DriveCommands(model: model)
+            }
             CommandMenu("Debug") {
                 DebugCommands(model: model)
             }

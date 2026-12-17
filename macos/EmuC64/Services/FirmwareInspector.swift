@@ -37,9 +37,6 @@ enum FirmwareInspector {
     /// trustworthy source: guessing one would mislabel a user's ROM.
     static let knownRevisions: [String: String] = [:]
 
-    /// No C64 or drive ROM is larger. Checked before reading.
-    private static let sizeLimit = 64 * 1024
-
     /// Reads one image. The size is checked before the contents are read.
     static func inspect(
         _ role: FirmwareRole, at url: URL,
@@ -62,11 +59,8 @@ enum FirmwareInspector {
             else {
                 return (report(.invalid("not a regular file")), nil)
             }
-            if let expected = role.expectedSize, size != expected {
-                return (report(.invalid("must be \(expected) bytes"), size: size), nil)
-            }
-            guard size > 0, size <= sizeLimit else {
-                return (report(.invalid("not a plausible ROM size"), size: size), nil)
+            if size != role.expectedSize {
+                return (report(.invalid("must be \(role.expectedSize) bytes"), size: size), nil)
             }
             let bytes = try Data(contentsOf: file)
             guard bytes.count == size else {

@@ -23,10 +23,13 @@ struct Configuration: Codable, Equatable {
     struct Machine: Codable, Equatable {
         var videoStandard: String?
         var sidModel: String?
+        /// Connect a 1541 disk drive at power on.
+        var drive: Bool?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case videoStandard = "video_standard"
             case sidModel = "sid_model"
+            case drive
         }
     }
 

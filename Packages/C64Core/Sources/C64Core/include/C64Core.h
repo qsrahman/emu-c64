@@ -243,22 +243,47 @@ C64Result c64_machine_load_firmware(C64Machine* machine, C64FirmwareRole role, c
 /* Connects or disconnects a 1541 as device 8 on the serial bus. Only while powered off, and
  * connecting needs the drive ROM loaded: C64_RESULT_MISSING_FIRMWARE otherwise. A powered-on
  * machine with a drive starts the drive's CPU along with its own. With no drive the bus is just
- * the computer's. The drive has a CPU, RAM, ROM and two VIAs and talks over the serial lines;
- * there is no disk behind it yet, so DOS finds none.
+ * the computer's. The drive has a CPU, RAM, ROM and two VIAs and talks over the serial lines; its
+ * own DOS runs on them and reads and writes the disk through a model of the motor, the head and
+ * the GCR on each track. It is accurate to the byte, not the bit: standard DOS operations work,
+ * and a fast loader or copy protection that depends on exact timing or on odd data does not.
  *
- * Not yet in a save state: c64_machine_save_state and c64_machine_load_state refuse while a drive
- * is attached. */
+ * A save state includes the drive and its disk, and loading one attaches or detaches the drive as
+ * the state had it. */
 C64Result c64_machine_set_drive_attached(C64Machine* machine, bool attached, C64Error* error);
 
 /* What the drive is doing, for the interface and for tests. Everything is zero without a drive. */
 typedef struct C64DriveStatus {
     bool attached;
-    bool led;        /* the activity LED */
-    bool motor;      /* the spindle motor */
-    C64Word pc;      /* where the drive's CPU is */
-    uint64_t cycles; /* drive CPU cycles since power on */
+    bool led;             /* the activity LED */
+    bool motor;           /* the spindle motor */
+    C64Word pc;           /* where the drive's CPU is */
+    uint64_t cycles;      /* drive CPU cycles since power on */
+    bool disk;            /* a disk is in */
+    bool write_protected; /* and cannot be written */
+    bool modified;        /* and has been written since it went in or was last committed */
+    unsigned track;       /* the track under the head, from 1, or 0 between tracks */
 } C64DriveStatus;
 void c64_machine_get_drive_status(const C64Machine* machine, C64DriveStatus* out);
+
+/* The disk in the drive. All of these need a drive attached (C64_RESULT_INVALID_STATE otherwise)
+ * but work with the machine on or off, and a disk can be changed while a program runs, as a person
+ * would: DOS notices the change the way it does on real hardware, though it may take a moment, and
+ * a program that has the old disk's BAM in mind gets what it deserves.
+ *
+ * Insert copies a D64 of 174848 bytes, or 196608 with 40 tracks, either one with its error table
+ * if it has one; the errors are ignored. It replaces any disk that was in; eject takes it out. */
+C64Result c64_machine_insert_disk(C64Machine* machine, const void* bytes, size_t length,
+                                  bool write_protected, C64Error* error);
+void c64_machine_eject_disk(C64Machine* machine);
+void c64_machine_set_disk_write_protected(C64Machine* machine, bool write_protected);
+/* The disk as it is now, with what the drive has written to it: the size of the image, or 0 with
+ * no disk; then the bytes, into a buffer of at least that size. Nothing is changed. */
+size_t c64_machine_disk_image_size(const C64Machine* machine);
+C64Result c64_machine_read_disk_image(const C64Machine* machine, void* out, size_t capacity,
+                                      size_t* written, C64Error* error);
+/* Says the host has saved the image: the disk counts as unmodified until it is written to again. */
+void c64_machine_commit_disk(C64Machine* machine);
 
 /* Clears memory and starts from reset. Needs all three firmware images. */
 C64Result c64_machine_power_on(C64Machine* machine, C64Error* error);
@@ -364,6 +389,14 @@ bool c64_disk_get_entry(const C64Disk* disk, unsigned index, C64DiskEntry* out);
  * capacity is too small; buffer may then hold part of the file. */
 C64Result c64_disk_read_file(const C64Disk* disk, unsigned index, void* buffer, size_t capacity,
                              size_t* length, C64Error* error);
+
+/* Makes an empty, formatted 35-track D64 the way DOS's NEW does: the BAM with every block free but
+ * the directory's, and an empty directory. out must hold C64_DISK_BLANK_SIZE bytes. name is up to
+ * 16 characters and id exactly 2, as ASCII: letters become the capitals PETSCII shows, other
+ * characters from $20 to $5F stay, and anything else is stored as '?'. A longer name is cut. */
+#define C64_DISK_BLANK_SIZE 174848u
+C64Result c64_disk_create_blank(const char* name, const char* id, void* out, size_t capacity,
+                                C64Error* error);
 
 /* ---- T64 and P00 files ----
  *

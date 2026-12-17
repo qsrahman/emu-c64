@@ -92,10 +92,17 @@ its own code pulls DATA.
 RAM, 16 KiB of the user's ROM and two VIAs (`io/via`). The machine runs it from the master clock with
 an accumulator, so on PAL it gets one or two cycles of some master cycles and on NTSC none in some:
 exactly 1,000,000 a second either way. The wiring (inverted inputs, the ATNA gate that pulls DATA
-by itself while ATN and ATNA differ) is described at `c64_drive_tick`. VIA 2 is a placeholder with
-no disk behind it: DOS boots, answers on the bus and reports that no disk is in. Reading sectors,
-GCR and the head are the next step. The drive ROM is loaded like the others but is optional, and a
-drive is attached only with `c64_machine_set_drive_attached`.
+by itself while ATN and ATNA differ) is described at `c64_drive_tick`. The drive ROM is loaded like
+the others but is optional, and a drive is attached only with `c64_machine_set_drive_attached`.
+
+Behind VIA 2 is a disk, `peripherals/drivedisk`: a D64 image plus its 35 or 40 tracks as GCR bytes
+(`peripherals/gcr`: sync, header, gap and data blocks as DOS reads them). `drive1541` turns the
+disk at the speed of the track's density zone (26 to 32 drive cycles a byte), raises byte-ready
+(CA1) and the SO pin when a byte passes the head, holds PB7 low during sync, and moves the head
+when DOS drives the stepper phases on PB0 and PB1. The head starts on track 18, where DOS believes
+it is at power on. A write (CB2 low) replaces bytes on the track under the head and marks it dirty;
+`c64_machine_read_disk_image` decodes dirty tracks back onto the D64 image, and the host saves
+that. All of this is in the core: Swift only moves bytes and shows the LED.
 
 ## Memory map
 

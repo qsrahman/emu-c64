@@ -249,7 +249,38 @@ static void test_random_damage(void) {
     close_disk();
 }
 
+static void test_a_blank_disk_is_an_empty_formatted_d64(void) {
+    static uint8_t blank[C64_DISK_BLANK_SIZE];
+    C64DiskInfo info;
+    C64DiskEntry entry;
+
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK,
+                          c64_disk_create_blank("my disk", "ab", blank, sizeof blank, &error));
+    TEST_ASSERT_EQUAL_INT_MESSAGE(C64_RESULT_OK, c64_disk_open(blank, sizeof blank, &disk, &error),
+                                  error.message);
+    c64_disk_get_info(disk, &info);
+    TEST_ASSERT_EQUAL_MEMORY("MY DISK", info.name, 7);
+    TEST_ASSERT_EQUAL_MEMORY("AB", info.id, 2);
+    TEST_ASSERT_EQUAL_UINT(664, info.blocks_free);
+    TEST_ASSERT_FALSE(c64_disk_get_entry(disk, 0, &entry));
+    TEST_ASSERT_EQUAL_HEX8('A', blank[offset_of(18, 0) + 0xA2]);
+    TEST_ASSERT_EQUAL_HEX8('B', blank[offset_of(18, 0) + 0xA3]);
+    TEST_ASSERT_EQUAL_HEX8(0xFC, blank[offset_of(18, 0) + 4 * 18 + 1]);
+    TEST_ASSERT_EQUAL_HEX8(17, blank[offset_of(18, 0) + 4 * 18]);
+}
+
+static void test_a_blank_disk_needs_a_two_character_id_and_room(void) {
+    static uint8_t blank[C64_DISK_BLANK_SIZE];
+
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT,
+                          c64_disk_create_blank("x", "a", blank, sizeof blank, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT,
+                          c64_disk_create_blank("x", "ab", blank, sizeof blank - 1, &error));
+}
+
 void run_d64_tests(void) {
+    RUN_TEST(test_a_blank_disk_is_an_empty_formatted_d64);
+    RUN_TEST(test_a_blank_disk_needs_a_two_character_id_and_room);
     RUN_TEST(test_directory_and_file);
     RUN_TEST(test_wrong_sizes);
     RUN_TEST(test_damaged_chains);

@@ -1,18 +1,23 @@
 /* Runs a program with scripted input on the user's firmware and captures what is on screen.
  *
- * usage: c64_play ROM_DIRECTORY FILE [--ntsc] [--drive] [--start ADDRESS] STEP...
+ * usage: c64_play ROM_DIRECTORY FILE [--ntsc] [--drive] [--disk D64 | --blank] [--protect] [--start ADDRESS]
+ *                   STEP...
  *
  * FILE is a PRG or P00, or a D64 or T64, whose first program is used. It is copied into memory and
  * RUN is typed; with --start (hexadecimal) the CPU goes to that address instead, for a program that
  * would start itself while a disk drive loaded it. FILE may be - to run the machine as it boots,
- * with nothing loaded. --drive attaches a 1541 with ROM_DIRECTORY/drive1541/1541.rom. The steps
- * run in order:
+ * with nothing loaded. --drive attaches a 1541 with ROM_DIRECTORY/drive1541/1541.rom, and --disk puts
+ * a D64 in it, or --blank an empty one that is not saved (either implies --drive), write-protected
+ * with --protect; the drive's disk is written
+ * back to the file when the run ends if it changed, unless it is protected. The steps run in order:
  *
  *   wait=FRAMES     run that many video frames
  *   joy1=SWITCHES   hold the joystick in port 1 (or joy2): 1 up, 2 down, 4 left, 8 right, 16 fire,
  *                   added together; 0 lets go
  *   down=KEY        press the key with that C64Key number; up=KEY releases it
  *   type=TEXT       type it on the keyboard, | being Return; waits until it has all been taken
+ *   savestate=FILE  write a save state to FILE (loadstate=FILE restores it)
+ *   insert=D64      put that disk in the drive while it runs (eject=1 takes it out)
  *   text=1          print the text screen, and where the drive's CPU is if there is a drive
  *   bmp=FILE        save the picture and print where the CPU is
  *   wav=FILE        save the sound since the program started, or since the last wav, as a mono
@@ -28,6 +33,7 @@
 #define BOOT_CYCLES 3000000u
 #define SAMPLE_RATE 48000u
 #define RING_SAMPLES (1u << 16)
+#define C64_DRIVE_DISK_BYTES (768u * 256u)
 
 static uint8_t image[1u << 20];
 static uint8_t program[65536 + 2];
@@ -182,6 +188,50 @@ static void type_run(C64Machine* machine) {
     c64_machine_poke(machine, KEY_COUNT, (C64Byte)(sizeof command - 1));
 }
 
+static bool insert_blank(C64Machine* machine, bool protect) {
+    static uint8_t disk[C64_DISK_BLANK_SIZE];
+    C64Error error = { 0 };
+
+    if (c64_disk_create_blank("BLANK", "00", disk, sizeof disk, &error) != C64_RESULT_OK ||
+        c64_machine_insert_disk(machine, disk, sizeof disk, protect, &error) != C64_RESULT_OK) {
+        (void)fprintf(stderr, "blank disk: %s\n", error.message);
+        return false;
+    }
+    return true;
+}
+
+static bool insert_disk(C64Machine* machine, const char* path, bool protect) {
+    static uint8_t disk[C64_DRIVE_DISK_BYTES];
+    C64Error error = { 0 };
+    const size_t length = read_file(path, disk, sizeof disk);
+
+    if (c64_machine_insert_disk(machine, disk, length, protect, &error) != C64_RESULT_OK) {
+        (void)fprintf(stderr, "%s: %s\n", path, error.message);
+        return false;
+    }
+    return true;
+}
+
+/* What the drive wrote goes back to the file. */
+static void save_disk(C64Machine* machine, const char* path) {
+    static uint8_t disk[C64_DRIVE_DISK_BYTES];
+    C64DriveStatus status;
+    C64Error error = { 0 };
+    size_t length = 0;
+
+    c64_machine_get_drive_status(machine, &status);
+    if (!status.modified || status.write_protected ||
+        c64_machine_read_disk_image(machine, disk, sizeof disk, &length, &error) != C64_RESULT_OK) {
+        return;
+    }
+    FILE* file = fopen(path, "wb");
+    if (file != NULL) {
+        (void)fwrite(disk, 1, length, file);
+        (void)fclose(file);
+        (void)printf("%s: written, %zu bytes\n", path, length);
+    }
+}
+
 /* Types through the KERNAL's keyboard buffer, which holds ten characters: waits a frame whenever it
  * is full. */
 static bool type_text(C64Machine* machine, const char* text) {
@@ -229,8 +279,10 @@ static void print_screen(C64Machine* machine) {
     }
     c64_machine_get_drive_status(machine, &drive);
     if (drive.attached) {
-        (void)printf("drive: pc $%04X, %llu cycles, led %d, motor %d\n", drive.pc,
-                     (unsigned long long)drive.cycles, drive.led, drive.motor);
+        (void)printf("drive: pc $%04X, %llu cycles, led %d, motor %d, track %u, disk %d%s%s\n",
+                     drive.pc, (unsigned long long)drive.cycles, drive.led, drive.motor,
+                     drive.track, drive.disk, drive.write_protected ? " protected" : "",
+                     drive.modified ? " modified" : "");
     }
 }
 
@@ -246,6 +298,37 @@ static bool save_picture(C64Machine* machine, C64FrameExchange* frames, const ch
         c64_frames_release(frames);
     }
     return saved;
+}
+
+static uint8_t state_buffer[2u << 20];
+
+static bool save_state(C64Machine* machine, const char* path) {
+    C64Error error = { 0 };
+    size_t length = 0;
+    FILE* file;
+
+    if (c64_machine_save_state(machine, NULL, 0, state_buffer, sizeof state_buffer, &length,
+                               &error) != C64_RESULT_OK) {
+        (void)fprintf(stderr, "save state: %s\n", error.message);
+        return false;
+    }
+    file = fopen(path, "wb");
+    if (file == NULL) {
+        return false;
+    }
+    (void)fwrite(state_buffer, 1, length, file);
+    return fclose(file) == 0;
+}
+
+static bool load_state(C64Machine* machine, const char* path) {
+    C64Error error = { 0 };
+    const size_t length = read_file(path, state_buffer, sizeof state_buffer);
+
+    if (c64_machine_load_state(machine, state_buffer, length, &error) != C64_RESULT_OK) {
+        (void)fprintf(stderr, "load state: %s\n", error.message);
+        return false;
+    }
+    return true;
 }
 
 static bool run_step(C64Machine* machine, C64FrameExchange* frames, const char* step) {
@@ -279,6 +362,12 @@ static bool run_step(C64Machine* machine, C64FrameExchange* frames, const char* 
         return type_text(machine, value);
     } else if (strncmp(step, "text=", 5) == 0) {
         print_screen(machine);
+    } else if (strncmp(step, "savestate=", 10) == 0 || strncmp(step, "loadstate=", 10) == 0) {
+        return step[0] == 's' ? save_state(machine, value) : load_state(machine, value);
+    } else if (strncmp(step, "insert=", 7) == 0) {
+        return insert_disk(machine, value, false);
+    } else if (strncmp(step, "eject=", 6) == 0) {
+        c64_machine_eject_disk(machine);
     } else if (strncmp(step, "wav=", 4) == 0) {
         return save_sound(value);
     } else if (strncmp(step, "bmp=", 4) == 0) {
@@ -296,6 +385,9 @@ int main(int argc, char** argv) {
     C64Error error = { 0 };
     const char* start = NULL;
     bool drive = false;
+    const char* disk_path = NULL;
+    bool protect = false;
+    bool blank = false;
     int next = 3;
     int status = EXIT_FAILURE;
 
@@ -304,6 +396,14 @@ int main(int argc, char** argv) {
             model.video_standard = C64_VIDEO_NTSC;
         } else if (strcmp(argv[next], "--drive") == 0) {
             drive = true;
+        } else if (strcmp(argv[next], "--disk") == 0 && next + 1 < argc) {
+            drive = true;
+            disk_path = argv[++next];
+        } else if (strcmp(argv[next], "--blank") == 0) {
+            drive = true;
+            blank = true;
+        } else if (strcmp(argv[next], "--protect") == 0) {
+            protect = true;
         } else if (strcmp(argv[next], "--start") == 0 && next + 1 < argc) {
             start = argv[++next];
         } else {
@@ -321,6 +421,14 @@ int main(int argc, char** argv) {
         c64_frames_create(&frames, &error) == C64_RESULT_OK && load_roms(machine, argv[1]) &&
         (!drive || load_drive(machine, argv[1])) &&
         c64_machine_power_on(machine, &error) == C64_RESULT_OK) {
+        if (blank && !insert_blank(machine, protect)) {
+            c64_machine_destroy(machine);
+            return EXIT_FAILURE;
+        }
+        if (disk_path != NULL && !insert_disk(machine, disk_path, protect)) {
+            c64_machine_destroy(machine);
+            return EXIT_FAILURE;
+        }
         c64_machine_set_frame_exchange(machine, frames);
         (void)c64_machine_run_cycles(machine, BOOT_CYCLES, &error);
         /* Only now: the boot is longer than the ring is. */
@@ -353,6 +461,9 @@ int main(int argc, char** argv) {
     }
     if (error.message[0] != '\0') {
         (void)fprintf(stderr, "%s\n", error.message);
+    }
+    if (disk_path != NULL && machine != NULL) {
+        save_disk(machine, disk_path);
     }
     c64_machine_destroy(machine);
     c64_frames_destroy(frames);

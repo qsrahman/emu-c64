@@ -11,12 +11,11 @@ enum FirmwareRole: CaseIterable, Sendable {
         }
     }
 
-    /// nil when the size depends on a drive ROM profile, which arrives with Phase 9.
-    var expectedSize: Int? {
+    var expectedSize: Int {
         switch self {
         case .basic, .kernal: 8192
         case .chargen: 4096
-        case .drive1541: nil
+        case .drive1541: 16384
         }
     }
 

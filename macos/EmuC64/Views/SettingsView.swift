@@ -37,6 +37,16 @@ private struct MachineSettingsView: View {
                 Text("6581").tag(false)
                 Text("8580").tag(true)
             }
+            Toggle(
+                "1541 disk drive",
+                isOn: Binding(
+                    get: { model.driveEnabled }, set: { model.setDriveEnabled($0) })
+            )
+            .disabled(!model.driveROMUsable)
+            if !model.driveROMUsable {
+                Text("The drive needs the 1541 ROM (16 KiB). Choose it under Firmware.")
+                    .foregroundStyle(.secondary)
+            }
             Text("These apply at the next power on.")
                 .foregroundStyle(.secondary)
             Button("Power Cycle Now") {

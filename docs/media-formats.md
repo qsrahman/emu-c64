@@ -65,11 +65,18 @@ Refused: any other length. A file is refused if its chain leaves the
 disk, loops, ends without a length, or passes a sector whose error code is above 1. A directory
 whose chain is broken lists what was found and is flagged.
 
-**This is not a disk drive.** The image is read by the host. The machine cannot see it, `LOAD"$",8`
-does not work, and software that loads more from the disk, uses a fast loader or checks copy
-protection will not run. That needs 1541 emulation (Phase 9).
+**The Media window is not a disk drive.** It reads the image on the host, so the machine cannot see
+it. To use a D64 from the machine put it in the 1541 (Drive > Insert Disk, or Insert in Drive in the
+Media window); the drive's DOS then reads and writes it, and `LOAD"$",8` works.
 
-The image is never written: writing is not implemented.
+**In the drive.** The image is turned into GCR tracks, 7692 to 6250 bytes by density, with sync marks,
+headers and gaps. Reading, `SAVE`, `SCRATCH`, `VALIDATE` and `NEW` work; what the drive writes is decoded
+back onto the D64 and saved to the file, atomically, once the motor has stopped, and on eject, power
+off and quit. Write Protected in the Drive menu makes the drive refuse writes (`26, WRITE PROTECT ON`).
+The error table of a 35- or 40-track image is ignored, and a 40-track image is 40 tracks. The bytes
+on a track are modelled, not the bits: software that times flux changes, uses a fast loader, copies
+protected disks, or reads half tracks will not work. New Blank Disk writes a formatted D64 named for
+the file.
 
 In the app, opening a D64 shows its directory in the Media window (File > Show Media). Double-clicking
 a PRG there power cycles the machine and loads it as above; right-click > Save as PRG writes it to a

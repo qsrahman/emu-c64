@@ -54,6 +54,22 @@ static void test_trace_without_peek_shows_registers_only(void) {
     m6502_destroy(nops);
 }
 
+/* The SO pin sets V, which only software clears; a branch on V sees it at once. */
+static void test_overflow_pin_sets_v_for_the_next_instruction(void) {
+    static const uint8_t code[] = { 0x70, 0x02, 0xEA, 0xEA, 0xB8 }; /* BVS +2, NOP, NOP, CLV */
+
+    harness_start();
+    load_program(PROGRAM, code, sizeof code);
+    TEST_ASSERT_EQUAL_HEX8(0, regs().p & M6502_FLAG_V);
+    m6502_set_overflow(cpu);
+    TEST_ASSERT_EQUAL_HEX8(M6502_FLAG_V, regs().p & M6502_FLAG_V);
+    (void)step(); /* taken */
+    TEST_ASSERT_EQUAL_HEX16(PROGRAM + 4, regs().pc);
+    (void)step(); /* CLV */
+    TEST_ASSERT_EQUAL_HEX8(0, regs().p & M6502_FLAG_V);
+    harness_stop();
+}
+
 /* IRQ is a level and the CPU never changes it. */
 static void test_irq_pin_is_a_level(void) {
     harness_start();
@@ -76,5 +92,6 @@ void run_api_tests(void) {
     RUN_TEST(test_runs_on_a_trivial_bus);
     RUN_TEST(test_trace_without_peek_shows_registers_only);
     RUN_TEST(test_irq_pin_is_a_level);
+    RUN_TEST(test_overflow_pin_sets_v_for_the_next_instruction);
     harness_stop();
 }

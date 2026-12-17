@@ -2,10 +2,13 @@
 
 ## Next version (after 0.7.4)
 
-- Core: a 1541 drive as a computer of its own on the serial bus, with its CPU, RAM, ROM and two VIA
-  6522 chips. The real DOS boots and answers over the bus. There is no disk behind it yet, and the
-  app does not use it yet, so nothing changes for the user. Save states are refused while a drive is
-  attached.
+- A 1541 disk drive. Turn it on in Settings > Machine (it needs your 1541 ROM, 16 KiB), then use
+  the Drive menu: Insert Disk, New Blank Disk, Eject, Write Protected, and Next or Previous Disk for
+  a game with several disks. `LOAD"$",8` and `LOAD"*",8,1` work, and so do `SAVE`, `SCRATCH` and
+  `NEW`; what the drive writes is saved to the D64 file. A light and the track show in the window.
+- The drive is a second computer in the core (CPU, RAM, ROM, two VIA 6522 chips, GCR disk), so it is
+  also in save states, which carry the disk with them. Fast loaders and copy protection are not
+  supported.
 
 ## 0.7.4
 

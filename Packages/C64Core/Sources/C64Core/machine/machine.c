@@ -207,6 +207,76 @@ C64Result c64_machine_set_drive_attached(C64Machine* machine, bool attached, C64
     return C64_RESULT_OK;
 }
 
+static C64Result need_drive(const C64Machine* machine, C64Error* error) {
+    if (machine == NULL) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
+    }
+    if (!machine->drive_attached) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE, "there is no drive");
+    }
+    return C64_RESULT_OK;
+}
+
+C64Result c64_machine_insert_disk(C64Machine* machine, const void* bytes, size_t length,
+                                  bool write_protected, C64Error* error) {
+    C64DriveDisk* disk;
+    const C64Result result = need_drive(machine, error);
+
+    if (result != C64_RESULT_OK) {
+        return result;
+    }
+    disk = c64_drive_disk_create(bytes, length, write_protected, error);
+    if (disk == NULL) {
+        return error != NULL && error->code != C64_RESULT_OK ? error->code
+                                                             : C64_RESULT_UNSUPPORTED_FORMAT;
+    }
+    c64_drive_set_disk(&machine->drive, disk);
+    return C64_RESULT_OK;
+}
+
+void c64_machine_eject_disk(C64Machine* machine) {
+    if (need_drive(machine, NULL) == C64_RESULT_OK) {
+        c64_drive_set_disk(&machine->drive, NULL);
+    }
+}
+
+void c64_machine_set_disk_write_protected(C64Machine* machine, bool write_protected) {
+    if (need_drive(machine, NULL) == C64_RESULT_OK) {
+        c64_drive_set_write_protected(&machine->drive, write_protected);
+    }
+}
+
+size_t c64_machine_disk_image_size(const C64Machine* machine) {
+    if (need_drive(machine, NULL) != C64_RESULT_OK || machine->drive.disk == NULL) {
+        return 0;
+    }
+    return (machine->drive.disk->tracks == 35 ? 683u : 768u) * 256u;
+}
+
+C64Result c64_machine_read_disk_image(const C64Machine* machine, void* out, size_t capacity,
+                                      size_t* written, C64Error* error) {
+    const size_t size = c64_machine_disk_image_size(machine);
+
+    if (out == NULL || written == NULL) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "invalid arguments");
+    }
+    if (size == 0) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE, "there is no disk");
+    }
+    if (capacity < size) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT,
+                             "the image needs %zu bytes and the buffer has %zu", size, capacity);
+    }
+    *written = c64_drive_disk_export(machine->drive.disk, out);
+    return C64_RESULT_OK;
+}
+
+void c64_machine_commit_disk(C64Machine* machine) {
+    if (need_drive(machine, NULL) == C64_RESULT_OK && machine->drive.disk != NULL) {
+        c64_drive_disk_commit(machine->drive.disk);
+    }
+}
+
 void c64_machine_get_drive_status(const C64Machine* machine, C64DriveStatus* out) {
     M6502State cpu;
 
@@ -219,6 +289,12 @@ void c64_machine_get_drive_status(const C64Machine* machine, C64DriveStatus* out
         out->attached = true;
         out->led = c64_drive_led(&machine->drive);
         out->motor = c64_drive_motor(&machine->drive);
+        out->track = c64_drive_track(&machine->drive);
+        if (machine->drive.disk != NULL) {
+            out->disk = true;
+            out->write_protected = machine->drive.disk->write_protected;
+            out->modified = machine->drive.disk->modified;
+        }
         out->pc = cpu.pc;
         out->cycles = m6502_cycles(machine->drive.cpu);
     }
@@ -247,7 +323,7 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     }
     fill_ram(machine->ram);
     machine->drive_phase = 0;
-    memset(machine->drive.ram, 0, sizeof machine->drive.ram);
+    c64_drive_power_on(&machine->drive);
     memset(machine->color, 0, sizeof machine->color);
     machine->cycles = 0;
     machine->history_count = 0;

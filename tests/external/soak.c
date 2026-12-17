@@ -1,6 +1,6 @@
 /* A long-duration stability run on the user's own firmware.
  *
- * usage: c64_soak ROM_DIRECTORY [--seconds N] [--ntsc] [--seed N]
+ * usage: c64_soak ROM_DIRECTORY [--seconds N] [--ntsc] [--drive] [--seed N]
  *
  * Two machines get the same random keys, joystick, paddle, mouse, reset and typing input, in the
  * same slices. Both have an audio ring and a frame exchange, drained as in the app: the SID's output
@@ -9,6 +9,9 @@
  *     is attached to it does not change it);
  *   - a state saved from one and loaded back must save to the same bytes again;
  *   - the audio drained must be within the range of 16-bit samples, and frames must be whole.
+ * With --drive both have a 1541 and an empty disk, and the random input also types disk commands
+ * (LOAD, SAVE, SCRATCH) and inserts, ejects and protects disks, so the drive's CPU, VIAs, head and
+ * written tracks are part of what is compared.
  * Any difference ends the run with the seed and the emulated time, so that it can be repeated. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,12 +33,15 @@ static uint32_t next_random(void) {
     return random_state;
 }
 
+static bool with_drive;
+
 static C64Machine* make(C64MachineModel model, const char* roms) {
     C64Machine* machine = NULL;
     C64Error error = { 0 };
 
     if (c64_machine_create(&model, &machine, &error) != C64_RESULT_OK ||
-        !load_roms(machine, roms) || c64_machine_power_on(machine, &error) != C64_RESULT_OK) {
+        !load_roms(machine, roms) || (with_drive && !load_drive(machine, roms)) ||
+        c64_machine_power_on(machine, &error) != C64_RESULT_OK) {
         c64_machine_destroy(machine);
         return NULL;
     }
@@ -54,6 +60,14 @@ static void input(C64Machine* const machines[2]) {
     const int dx = (int)(next_random() % 41u) - 20;
     const int dy = (int)(next_random() % 41u) - 20;
     static const uint8_t text[] = { 0x50, 0x52, 0x49, 0x4E, 0x54, 0x22, 0x48, 0x49, 0x22, 0x0D };
+    /* LOAD"$",8 / SAVE"X",8 / OPEN15,8,15,"S:X":CLOSE15 */
+    static const uint8_t load[] = { 0x4C, 0x4F, 0x41, 0x44, 0x22, 0x24, 0x22, 0x2C, 0x38, 0x0D };
+    static const uint8_t save_x[] = { 0x53, 0x41, 0x56, 0x45, 0x22, 0x58, 0x22, 0x2C, 0x38, 0x0D };
+    static const uint8_t scratch[] = { 0x4F, 0x50, 0x45, 0x4E, 0x31, 0x35, 0x2C, 0x38, 0x2C,
+                                       0x31, 0x35, 0x2C, 0x22, 0x53, 0x3A, 0x58, 0x22, 0x3A,
+                                       0x43, 0x4C, 0x4F, 0x53, 0x45, 0x31, 0x35, 0x0D };
+    static uint8_t disk[C64_DISK_BLANK_SIZE];
+    C64Error error = { 0 };
 
     for (unsigned i = 0; i < 2; i++) {
         C64Machine* machine = machines[i];
@@ -70,6 +84,29 @@ static void input(C64Machine* const machines[2]) {
             (void)c64_machine_type_text(machine, text, sizeof text);
         } else if (roll == 85) {
             c64_machine_reset(machine);
+        } else if (with_drive && roll < 90) {
+            switch (roll) {
+                case 86:
+                    (void)c64_machine_type_text(machine, load, sizeof load);
+                    break;
+                case 87:
+                    (void)c64_machine_type_text(machine, save_x, sizeof save_x);
+                    break;
+                case 88:
+                    (void)c64_machine_type_text(machine, scratch, sizeof scratch);
+                    break;
+                default:
+                    /* A disk change, the same for both machines: out, or a blank one in, protected
+                 * at random. */
+                    if (pressed) {
+                        c64_machine_eject_disk(machine);
+                    } else if (c64_disk_create_blank("SOAK", "01", disk, sizeof disk, &error) ==
+                               C64_RESULT_OK) {
+                        (void)c64_machine_insert_disk(machine, disk, sizeof disk, (key & 1u) != 0,
+                                                      &error);
+                    }
+                    break;
+            }
         }
     }
 }
@@ -107,13 +144,16 @@ int main(int argc, char** argv) {
     int status = EXIT_FAILURE;
 
     if (argc < 2) {
-        (void)fprintf(stderr, "usage: c64_soak ROM_DIRECTORY [--seconds N] [--ntsc] [--seed N]\n");
+        (void)fprintf(
+            stderr, "usage: c64_soak ROM_DIRECTORY [--seconds N] [--ntsc] [--drive] [--seed N]\n");
         return EXIT_FAILURE;
     }
     for (int i = 2; i < argc; i++) {
         const char* value = i + 1 < argc ? argv[i + 1] : NULL;
         if (strcmp(argv[i], "--ntsc") == 0) {
             model.video_standard = C64_VIDEO_NTSC;
+        } else if (strcmp(argv[i], "--drive") == 0) {
+            with_drive = true;
         } else if (value != NULL && strcmp(argv[i], "--seconds") == 0) {
             seconds = strtoul(argv[++i], NULL, 0);
         } else if (value != NULL && strcmp(argv[i], "--seed") == 0) {
@@ -127,6 +167,14 @@ int main(int argc, char** argv) {
 
     machines[0] = make(model, argv[1]);
     machines[1] = make(model, argv[1]);
+    for (unsigned i = 0; with_drive && i < 2 && machines[i] != NULL; i++) {
+        static uint8_t blank[C64_DISK_BLANK_SIZE];
+        if (c64_disk_create_blank("SOAK", "00", blank, sizeof blank, &error) != C64_RESULT_OK ||
+            c64_machine_insert_disk(machines[i], blank, sizeof blank, false, &error) !=
+                C64_RESULT_OK) {
+            goto done;
+        }
+    }
     if (machines[0] == NULL || machines[1] == NULL ||
         c64_frames_create(&exchanges[0], &error) != C64_RESULT_OK ||
         c64_frames_create(&exchanges[1], &error) != C64_RESULT_OK ||
