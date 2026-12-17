@@ -3,7 +3,7 @@
 ## 0.7.3
 
 - A speed setting of 50%, 100% or 200% (Machine > Speed, or Settings), remembered between launches.
-  The sound is lower or higher with it.
+  The sound is lower or higher with it. The toolbar has a Speed menu too.
 
 ## 0.7.2
 

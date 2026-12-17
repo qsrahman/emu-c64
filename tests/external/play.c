@@ -10,7 +10,9 @@
  *   joy1=SWITCHES   hold the joystick in port 1 (or joy2): 1 up, 2 down, 4 left, 8 right, 16 fire,
  *                   added together; 0 lets go
  *   down=KEY        press the key with that C64Key number; up=KEY releases it
- *   bmp=FILE        save the picture and print where the CPU is */
+ *   bmp=FILE        save the picture and print where the CPU is
+ *   wav=FILE        save the sound since the program started, or since the last wav, as a mono
+ *                   16-bit file at 48000 samples a second */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,9 +22,72 @@
 #include "roms.h"
 
 #define BOOT_CYCLES 3000000u
+#define SAMPLE_RATE 48000u
+#define RING_SAMPLES (1u << 16)
 
 static uint8_t image[1u << 20];
 static uint8_t program[65536 + 2];
+static C64Audio* ring;
+static int16_t* sound;
+static size_t sound_length;
+static size_t sound_capacity;
+
+/* Moves what the SID made into `sound`. Called after every frame, before the ring can fill. */
+static bool collect_sound(void) {
+    int16_t chunk[4096];
+    size_t count;
+
+    while ((count = c64_audio_read(ring, chunk, 4096)) > 0) {
+        if (sound_length + count > sound_capacity) {
+            const size_t capacity = sound_capacity == 0 ? 1u << 20 : sound_capacity * 2;
+            int16_t* grown = realloc(sound, capacity * sizeof *sound);
+            if (grown == NULL) {
+                return false;
+            }
+            sound = grown;
+            sound_capacity = capacity;
+        }
+        memcpy(sound + sound_length, chunk, count * sizeof *chunk);
+        sound_length += count;
+    }
+    return true;
+}
+
+static void put_u32(uint8_t* at, uint32_t value) {
+    for (unsigned i = 0; i < 4; i++) {
+        at[i] = (uint8_t)(value >> (8 * i));
+    }
+}
+
+static bool save_sound(const char* path) {
+    /* RIFF/WAVE, PCM, one channel, 16 bits; the lengths and the rate are filled in below. */
+    uint8_t header[44] = { 'R', 'I', 'F', 'F', 0,  0, 0,   0,   'W', 'A', 'V', 'E', 'f', 'm', 't',
+                           ' ', 16,  0,   0,   0,  1, 0,   1,   0,   0,   0,   0,   0,   0,   0,
+                           0,   0,   2,   0,   16, 0, 'd', 'a', 't', 'a', 0,   0,   0,   0 };
+    const uint32_t bytes = (uint32_t)(sound_length * 2);
+    FILE* file = fopen(path, "wb");
+    bool saved = file != NULL && collect_sound();
+
+    if (saved) {
+        put_u32(header + 4, 36 + bytes);
+        put_u32(header + 24, SAMPLE_RATE);
+        put_u32(header + 28, SAMPLE_RATE * 2);
+        put_u32(header + 40, bytes);
+        saved = fwrite(header, 1, sizeof header, file) == sizeof header;
+        /* 16-bit little-endian, whatever the host is. */
+        for (size_t i = 0; saved && i < sound_length; i++) {
+            const uint8_t pair[2] = { (uint8_t)(sound[i] & 0xFF),
+                                      (uint8_t)((sound[i] >> 8) & 0xFF) };
+            saved = fwrite(pair, 1, 2, file) == 2;
+        }
+    }
+    if (file != NULL) {
+        saved = fclose(file) == 0 && saved;
+    }
+    (void)printf("%s: %zu samples\n", path, sound_length);
+    sound_length = 0;
+    return saved;
+}
 
 static size_t read_file(const char* path, uint8_t* out, size_t capacity) {
     FILE* file = fopen(path, "rb");
@@ -142,6 +207,9 @@ static bool run_step(C64Machine* machine, C64FrameExchange* frames, const char* 
             if (c64_machine_run_frame(machine, &why, &error) != C64_RESULT_OK) {
                 return false;
             }
+            if (!collect_sound()) {
+                return false;
+            }
         }
         return true;
     }
@@ -151,6 +219,8 @@ static bool run_step(C64Machine* machine, C64FrameExchange* frames, const char* 
         c64_machine_set_key(machine, (C64Key)number, true);
     } else if (strncmp(step, "up=", 3) == 0) {
         c64_machine_set_key(machine, (C64Key)number, false);
+    } else if (strncmp(step, "wav=", 4) == 0) {
+        return save_sound(value);
     } else if (strncmp(step, "bmp=", 4) == 0) {
         return save_picture(machine, frames, value);
     } else {
@@ -188,6 +258,12 @@ int main(int argc, char** argv) {
         c64_machine_power_on(machine, &error) == C64_RESULT_OK) {
         c64_machine_set_frame_exchange(machine, frames);
         (void)c64_machine_run_cycles(machine, BOOT_CYCLES, &error);
+        /* Only now: the boot is longer than the ring is. */
+        if (c64_audio_create(RING_SAMPLES, &ring, &error) != C64_RESULT_OK) {
+            c64_machine_destroy(machine);
+            return EXIT_FAILURE;
+        }
+        c64_machine_set_audio(machine, ring, SAMPLE_RATE);
         if (c64_machine_load_prg(machine, program, length, NULL, &error) == C64_RESULT_OK) {
             if (start != NULL) {
                 M6502State cpu;
@@ -212,5 +288,7 @@ int main(int argc, char** argv) {
     }
     c64_machine_destroy(machine);
     c64_frames_destroy(frames);
+    c64_audio_destroy(ring);
+    free(sound);
     return status;
 }

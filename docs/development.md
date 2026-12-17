@@ -143,7 +143,8 @@ regression fixture is `test_composed_frame_is_unchanged`, which uses synthetic R
 
 ## Timing test programs
 
-`c64_play` tries a program with scripted input and captures the picture at chosen points. It takes a
+`c64_play` tries a program with scripted input and captures the picture, or the sound as a WAV file, at
+chosen points. It takes a
 PRG or P00, or a D64 or T64 whose first program it uses:
 
 ```bash

@@ -116,6 +116,16 @@ struct MainWindowView: View {
                 Task { await model.toggleWarp() }
             }
             .help(status.warp ? "Return to normal speed" : "Run as fast as possible")
+            Menu("Speed", systemImage: "speedometer") {
+                Picker(
+                    "Speed",
+                    selection: Binding(
+                        get: { model.speedPercent }, set: { model.setSpeedPercent($0) })
+                ) {
+                    ForEach(AppModel.speedChoices, id: \.self) { Text("\($0)%").tag($0) }
+                }
+            }
+            .help("Speed: \(model.speedPercent)% of a real C64")
             Button("Screenshot", systemImage: "camera") {
                 model.saveScreenshot()
             }
