@@ -34,7 +34,7 @@ been run:
 
 | Check | How | Last result |
 |---|---|---|
-| Core tests, all presets | `scripts/test-core.sh macos-debug`, `macos-release`, `macos-asan`, `macos-tsan` | pass (10 of 10; 8 of 8 under tsan) |
+| Core tests, all presets | `scripts/test-core.sh macos-debug`, `macos-release`, `macos-asan`, `macos-tsan` | pass (17 of 17 on all four presets, with ROMs, 2026-12-17) |
 | Format, analysis | `cmake --build --preset macos-debug --target format-check analyze cppcheck` | pass |
 | CMake and SwiftPM agree | `scripts/validate-build-configs.sh` | pass |
 | App tests | `xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -destination 'platform=macOS' test` | pass |
@@ -68,4 +68,5 @@ correctly, and it is not a measurement of speed or of the app's audio and frames
 - A run on macOS 14, the deployment target.
 - Hours-long soak runs and a soak run of the app itself, rather than the core.
 - A compatibility matrix with more than the software listed in [compatibility](compatibility.md).
-- The 1541, datasette and cartridges, which are later phases.
+- Datasette and cartridges, which are later phases. The 1541 is byte-accurate, not bit-accurate:
+  fast loaders and copy protection are not supported ([compatibility](compatibility.md)).
