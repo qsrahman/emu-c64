@@ -12,6 +12,8 @@ int main(void) {
     run_machine_tests();
     run_vicii_tests();
     run_cia_tests();
+    run_via_tests();
+    run_drive_tests();
     run_sid_tests();
     run_video_tests();
     run_d64_tests();

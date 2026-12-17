@@ -181,7 +181,8 @@ static void write_state(const C64Machine* m, const void* thumbnail, size_t thumb
 size_t c64_machine_state_size(const C64Machine* machine, size_t thumbnail_length) {
     C64StateWriter writer;
 
-    if (machine == NULL || !machine->powered || thumbnail_length > C64_STATE_MAX_THUMBNAIL) {
+    if (machine == NULL || !machine->powered || machine->drive_attached ||
+        thumbnail_length > C64_STATE_MAX_THUMBNAIL) {
         return 0;
     }
     c64_state_writer_init(&writer, NULL, 0);
@@ -201,6 +202,10 @@ C64Result c64_machine_save_state(const C64Machine* machine, const void* thumbnai
     }
     if (!machine->powered) {
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
+    }
+    if (machine->drive_attached) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE,
+                             "save states do not include the disk drive yet");
     }
     needed = c64_machine_state_size(machine, thumbnail_length);
     if (needed > capacity) {
@@ -426,6 +431,10 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     if (machine == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
     }
+    if (machine->drive_attached) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE,
+                             "save states do not include the disk drive yet");
+    }
     /* 1. The container, then whether this machine can take it. Nothing is changed yet. */
     result = parse_container(bytes, length, &parsed, error);
     if (result == C64_RESULT_OK) {
@@ -503,5 +512,6 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     machine->trace.access = C64_BUS_NONE;
     machine->powered = true;
     machine_update_banking(machine);
+    machine_sync_iec(machine);
     return C64_RESULT_OK;
 }

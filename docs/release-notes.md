@@ -1,5 +1,12 @@
 # Release notes
 
+## Next version (after 0.7.4)
+
+- Core: a 1541 drive as a computer of its own on the serial bus, with its CPU, RAM, ROM and two VIA
+  6522 chips. The real DOS boots and answers over the bus. There is no disk behind it yet, and the
+  app does not use it yet, so nothing changes for the user. Save states are refused while a drive is
+  attached.
+
 ## 0.7.4
 
 - A Start button in the notice for a program that is not BASIC: it starts the program at its load address.

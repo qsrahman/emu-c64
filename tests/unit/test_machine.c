@@ -170,7 +170,7 @@ static void test_firmware_loads_are_validated(void) {
                           c64_machine_load_firmware(machine, C64_FIRMWARE_BASIC, NULL, sizeof basic,
                                                     fingerprint, &error));
     TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT,
-                          c64_machine_load_firmware(machine, (C64FirmwareRole)3, basic,
+                          c64_machine_load_firmware(machine, (C64FirmwareRole)4, basic,
                                                     sizeof basic, fingerprint, &error));
     power_on();
     TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE,

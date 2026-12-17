@@ -141,9 +141,20 @@ It prints a hash of the bordered picture; `--expect HASH` makes it fail on a dif
 `--ntsc` selects the other machine. `--wav FILE` records the sound from when the program starts. Screens captured from real ROMs are not committed. The committed
 regression fixture is `test_composed_frame_is_unchanged`, which uses synthetic ROMs.
 
+## The 1541 drive
+
+Without ROMs checked in, the drive is tested two ways. The unit tests (`test_drive.c`, `test_via.c`)
+give the drive a few bytes of hand-written 6502 code as ROM and check the CPU, the clock, the
+interrupts and each bus line in both directions. With `C64_ROM_DIR` set, and the 1541 ROM at
+`drive1541/1541.rom` in it, `drive_dos_answers` runs the drive's real DOS: a BASIC program opens the
+command channel and prints its status, which must be the power-on message `73,CBM DOS V2.6 1541`.
+`no_drive_is_not_present` checks that without a drive the same bus gives `?DEVICE NOT PRESENT`.
+
 ## Timing test programs
 
-`c64_play` tries a program with scripted input and captures the picture, or the sound as a WAV file, at
+`c64_play ROMS - --drive ...` runs the machine as it boots, with a 1541 (`-` for no program); its
+steps `type=TEXT` (with `|` for Return) and `text=1` (print the screen) are for trying BASIC and DOS
+commands without a picture. `c64_play` tries a program with scripted input and captures the picture, or the sound as a WAV file, at
 chosen points. It takes a
 PRG or P00, or a D64 or T64 whose first program it uses:
 

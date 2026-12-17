@@ -13,6 +13,8 @@
 #include "io/keyboard.h"
 #include "m6502.h"
 #include "memory/memory.h"
+#include "peripherals/drive1541.h"
+#include "peripherals/iec.h"
 #include "video/frames.h"
 #include "video/vicii.h"
 
@@ -48,7 +50,16 @@ struct C64Machine {
     C64Byte kernal[C64_KERNAL_SIZE];
     C64Byte chargen[C64_CHARGEN_SIZE];
     uint8_t fingerprints[3][C64_SHA256_SIZE];
-    unsigned loaded; /* bit per C64FirmwareRole */
+    unsigned loaded; /* bit per C64FirmwareRole, of the computer's three */
+
+    /* The serial bus and the drive on it, if one is attached. The drive's clock is 1 MHz, so it
+     * runs its cycles in step with the master clock: drive_phase counts toward the next one. */
+    C64IecBus iec;
+    C64Drive1541 drive;
+    bool drive_attached;
+    bool drive_rom_loaded;
+    uint8_t drive_fingerprint[C64_SHA256_SIZE];
+    uint32_t drive_phase;
 
     /* The debugger's, none of it part of a save state. */
     C64Word instruction_address; /* the PC at the last instruction boundary */
@@ -83,6 +94,9 @@ C64Byte machine_vic_color(void* context, C64Word index);
 C64Byte machine_vic_cpu_bus(void* context);
 /* The PLA sees the port's pins, not the port: call after anything that may change them. */
 void machine_update_banking(C64Machine* m);
+/* The computer's pull on the serial bus follows CIA 2's port A: call after anything that may
+ * change it. */
+void machine_sync_iec(C64Machine* m);
 /* The levels on a CIA's port pins; chip is 0 or 1. */
 void machine_port_pins(const C64Machine* m, unsigned chip, C64Byte* a, C64Byte* b);
 

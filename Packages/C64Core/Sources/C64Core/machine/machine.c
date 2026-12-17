@@ -131,6 +131,11 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
             (void)c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not allocate the CPU");
         }
     }
+    if (m->cpu != NULL && !c64_drive_init(&m->drive)) {
+        (void)c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not allocate the drive's CPU");
+        m6502_destroy(m->cpu);
+        m->cpu = NULL;
+    }
     if (m->cpu == NULL) {
         c64_machine_destroy(m);
         return C64_RESULT_OUT_OF_MEMORY;
@@ -144,6 +149,7 @@ void c64_machine_destroy(C64Machine* machine) {
         return;
     }
     m6502_destroy(machine->cpu);
+    c64_drive_shutdown(&machine->drive);
     c64_port_destroy(machine->port);
     c64_ram_destroy(machine->ram);
     free(machine);
@@ -152,13 +158,14 @@ void c64_machine_destroy(C64Machine* machine) {
 C64Result c64_machine_load_firmware(C64Machine* machine, C64FirmwareRole role, const void* bytes,
                                     size_t length, const uint8_t sha256[C64_SHA256_SIZE],
                                     C64Error* error) {
-    static const char* const names[] = { "BASIC", "KERNAL", "character" };
-    static const size_t sizes[] = { C64_BASIC_SIZE, C64_KERNAL_SIZE, C64_CHARGEN_SIZE };
+    static const char* const names[] = { "BASIC", "KERNAL", "character", "1541" };
+    static const size_t sizes[] = { C64_BASIC_SIZE, C64_KERNAL_SIZE, C64_CHARGEN_SIZE,
+                                    C64_DRIVE1541_ROM_SIZE };
     C64Byte* destination;
 
     if (machine == NULL || bytes == NULL || sha256 == NULL ||
         (role != C64_FIRMWARE_BASIC && role != C64_FIRMWARE_KERNAL &&
-         role != C64_FIRMWARE_CHARGEN)) {
+         role != C64_FIRMWARE_CHARGEN && role != C64_FIRMWARE_DRIVE1541)) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "invalid firmware arguments");
     }
     if (machine->powered) {
@@ -169,6 +176,12 @@ C64Result c64_machine_load_firmware(C64Machine* machine, C64FirmwareRole role, c
                              "the %s ROM must be %zu bytes, not %zu", names[role], sizes[role],
                              length);
     }
+    if (role == C64_FIRMWARE_DRIVE1541) {
+        memcpy(machine->drive.rom, bytes, length);
+        memcpy(machine->drive_fingerprint, sha256, C64_SHA256_SIZE);
+        machine->drive_rom_loaded = true;
+        return C64_RESULT_OK;
+    }
     destination = role == C64_FIRMWARE_BASIC    ? machine->basic
                   : role == C64_FIRMWARE_KERNAL ? machine->kernal
                                                 : machine->chargen;
@@ -176,6 +189,39 @@ C64Result c64_machine_load_firmware(C64Machine* machine, C64FirmwareRole role, c
     memcpy(machine->fingerprints[role], sha256, C64_SHA256_SIZE);
     machine->loaded |= 1u << role;
     return C64_RESULT_OK;
+}
+
+C64Result c64_machine_set_drive_attached(C64Machine* machine, bool attached, C64Error* error) {
+    if (machine == NULL) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
+    }
+    if (machine->powered) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE,
+                             "power off before changing the drive");
+    }
+    if (attached && !machine->drive_rom_loaded) {
+        return c64_error_set(error, C64_RESULT_MISSING_FIRMWARE,
+                             "the 1541 ROM is required for a drive");
+    }
+    machine->drive_attached = attached;
+    return C64_RESULT_OK;
+}
+
+void c64_machine_get_drive_status(const C64Machine* machine, C64DriveStatus* out) {
+    M6502State cpu;
+
+    if (machine == NULL || out == NULL) {
+        return;
+    }
+    *out = (C64DriveStatus){ 0 };
+    if (machine->drive_attached) {
+        m6502_get_state(machine->drive.cpu, &cpu);
+        out->attached = true;
+        out->led = c64_drive_led(&machine->drive);
+        out->motor = c64_drive_motor(&machine->drive);
+        out->pc = cpu.pc;
+        out->cycles = m6502_cycles(machine->drive.cpu);
+    }
 }
 
 /* Real RAM powers on in a pattern that varies from chip to chip, and some software relies on
@@ -200,6 +246,8 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
                              "BASIC, KERNAL and character ROMs are all required");
     }
     fill_ram(machine->ram);
+    machine->drive_phase = 0;
+    memset(machine->drive.ram, 0, sizeof machine->drive.ram);
     memset(machine->color, 0, sizeof machine->color);
     machine->cycles = 0;
     machine->history_count = 0;
@@ -236,6 +284,12 @@ void c64_machine_reset(C64Machine* machine) {
     machine->debug_exit = -1;
     c64_cia_reset(&machine->cia[0]);
     c64_cia_reset(&machine->cia[1]);
+    /* The reset line is on the serial bus too, so the drive restarts with the computer. */
+    c64_iec_reset(&machine->iec);
+    if (machine->drive_attached) {
+        c64_drive_reset(&machine->drive);
+    }
+    machine_sync_iec(machine);
 }
 
 static void report_cycle(C64Machine* m, C64Cycle cycle) {
@@ -258,6 +312,21 @@ static void report_cycle(C64Machine* m, C64Cycle cycle) {
     }
 }
 
+/* The drive's 1 MHz clock against the master clock: a drive cycle is due each time the master
+ * cycles add up to one of its periods, so the master clock gives it one or none in a cycle (NTSC)
+ * or one or two (PAL). The drive sees the bus as the cycle before left it. */
+static void run_drive(C64Machine* m) {
+    const uint32_t clock_hz = profiles[m->model.video_standard].clock_hz;
+
+    m->drive_phase += C64_DRIVE1541_CLOCK_HZ;
+    while (m->drive_phase >= clock_hz) {
+        m->drive_phase -= clock_hz;
+        c64_drive_tick(&m->drive, c64_iec_lines(&m->iec));
+        c64_iec_pull(&m->iec, C64_IEC_DRIVE,
+                     c64_drive_pulled_lines(&m->drive, c64_iec_lines(&m->iec)));
+    }
+}
+
 void machine_run_cycle(C64Machine* machine, C64Cycle cycle) {
     if (m6502_at_boundary(machine->cpu)) {
         M6502State state;
@@ -268,6 +337,9 @@ void machine_run_cycle(C64Machine* machine, C64Cycle cycle) {
     c64_vicii_tick(&machine->vic);
     c64_cia_tick(&machine->cia[0]);
     c64_cia_tick(&machine->cia[1]);
+    if (machine->drive_attached) {
+        run_drive(machine);
+    }
     /* The IRQ and NMI lines are wired-OR; BA from the VIC-II is what holds RDY. */
     m6502_set_irq(machine->cpu, machine->cia[0].irq || c64_vicii_irq(&machine->vic));
     m6502_set_nmi(machine->cpu, machine->cia[1].irq || machine->restore);
@@ -278,6 +350,7 @@ void machine_run_cycle(C64Machine* machine, C64Cycle cycle) {
         report_cycle(machine, cycle);
     }
     machine_update_banking(machine); /* the next access sees a changed mapping */
+    machine_sync_iec(machine);
     int16_t sample;
     if (c64_sid_tick(&machine->sid, &sample) && machine->audio != NULL) {
         c64_audio_write(machine->audio, sample);
@@ -381,4 +454,5 @@ C64Byte c64_machine_peek(const C64Machine* machine, C64Word address) {
 void c64_machine_poke(C64Machine* machine, C64Word address, C64Byte value) {
     c64_port_write(machine->port, address, value, C64_BUS_DEBUG);
     machine_update_banking(machine);
+    machine_sync_iec(machine);
 }

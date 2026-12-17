@@ -17,6 +17,9 @@ These three are safe from any thread and allocate nothing.
 |---|---|
 | `c64_machine_create` / `_destroy` | Powered off, no firmware. `*out` is NULL on failure |
 | `c64_machine_load_firmware` | Copies the bytes and SHA-256. Exact size; refused while on |
+| `c64_machine_load_firmware` with `C64_FIRMWARE_DRIVE1541` | The 16 KiB 1541 ROM, which is optional |
+| `c64_machine_set_drive_attached` | Connects a 1541 as device 8, with a powered-off machine and the drive ROM loaded. It has no disk yet. Not saved by save states: they are refused while it is attached |
+| `c64_machine_get_drive_status` | Whether it is attached, its LED and motor lines, the drive CPU's PC and cycle count |
 | `c64_machine_power_on` | Needs BASIC, KERNAL and character ROMs. Clears RAM and color RAM |
 | `c64_machine_power_off` / `_reset` | Reset keeps memory |
 | `c64_machine_run_cycles` | Exactly that many CPU cycles; no allocation |

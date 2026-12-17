@@ -1,15 +1,19 @@
 /* Runs a program with scripted input on the user's firmware and captures what is on screen.
  *
- * usage: c64_play ROM_DIRECTORY FILE [--ntsc] [--start ADDRESS] STEP...
+ * usage: c64_play ROM_DIRECTORY FILE [--ntsc] [--drive] [--start ADDRESS] STEP...
  *
  * FILE is a PRG or P00, or a D64 or T64, whose first program is used. It is copied into memory and
  * RUN is typed; with --start (hexadecimal) the CPU goes to that address instead, for a program that
- * would start itself while a disk drive loaded it. The steps run in order:
+ * would start itself while a disk drive loaded it. FILE may be - to run the machine as it boots,
+ * with nothing loaded. --drive attaches a 1541 with ROM_DIRECTORY/drive1541/1541.rom. The steps
+ * run in order:
  *
  *   wait=FRAMES     run that many video frames
  *   joy1=SWITCHES   hold the joystick in port 1 (or joy2): 1 up, 2 down, 4 left, 8 right, 16 fire,
  *                   added together; 0 lets go
  *   down=KEY        press the key with that C64Key number; up=KEY releases it
+ *   type=TEXT       type it on the keyboard, | being Return; waits until it has all been taken
+ *   text=1          print the text screen, and where the drive's CPU is if there is a drive
  *   bmp=FILE        save the picture and print where the CPU is
  *   wav=FILE        save the sound since the program started, or since the last wav, as a mono
  *                   16-bit file at 48000 samples a second */
@@ -178,6 +182,58 @@ static void type_run(C64Machine* machine) {
     c64_machine_poke(machine, KEY_COUNT, (C64Byte)(sizeof command - 1));
 }
 
+/* Types through the KERNAL's keyboard buffer, which holds ten characters: waits a frame whenever it
+ * is full. */
+static bool type_text(C64Machine* machine, const char* text) {
+    C64Error error = { 0 };
+    C64Stop why;
+
+    for (; *text != '\0'; text++) {
+        while (c64_machine_peek(machine, KEY_COUNT) >= 10) {
+            if (c64_machine_run_frame(machine, &why, &error) != C64_RESULT_OK) {
+                return false;
+            }
+        }
+        const unsigned count = c64_machine_peek(machine, KEY_COUNT);
+        char key = *text == '|' ? '\r' : *text;
+        if (key >= 'a' && key <= 'z') {
+            key = (char)(key - 'a' + 'A'); /* the keyboard is in its upper-case mode */
+        }
+        c64_machine_poke(machine, (C64Word)(KEY_BUFFER + count), (C64Byte)key);
+        c64_machine_poke(machine, KEY_COUNT, (C64Byte)(count + 1));
+    }
+    return true;
+}
+
+/* The screen as text, from screen RAM at $0400: letters are codes 1-26, the rest is ASCII. */
+static void print_screen(C64Machine* machine) {
+    C64DriveStatus drive;
+
+    for (unsigned row = 0; row < 25; row++) {
+        char line[41];
+        unsigned length = 0;
+
+        for (unsigned column = 0; column < 40; column++) {
+            const C64Byte code = c64_machine_peek(machine, (C64Word)(0x0400 + row * 40 + column));
+            const C64Byte plain = code & 0x7F;
+            line[column] = plain == 0                    ? '@'
+                           : plain <= 26                 ? (char)('A' + plain - 1)
+                           : (plain >= 32 && plain < 64) ? (char)plain
+                                                         : ' ';
+            if (line[column] != ' ') {
+                length = column + 1;
+            }
+        }
+        line[length] = '\0';
+        (void)printf("%s\n", line);
+    }
+    c64_machine_get_drive_status(machine, &drive);
+    if (drive.attached) {
+        (void)printf("drive: pc $%04X, %llu cycles, led %d, motor %d\n", drive.pc,
+                     (unsigned long long)drive.cycles, drive.led, drive.motor);
+    }
+}
+
 static bool save_picture(C64Machine* machine, C64FrameExchange* frames, const char* path) {
     C64DebugState state;
     C64VideoFrame frame;
@@ -219,6 +275,10 @@ static bool run_step(C64Machine* machine, C64FrameExchange* frames, const char* 
         c64_machine_set_key(machine, (C64Key)number, true);
     } else if (strncmp(step, "up=", 3) == 0) {
         c64_machine_set_key(machine, (C64Key)number, false);
+    } else if (strncmp(step, "type=", 5) == 0) {
+        return type_text(machine, value);
+    } else if (strncmp(step, "text=", 5) == 0) {
+        print_screen(machine);
     } else if (strncmp(step, "wav=", 4) == 0) {
         return save_sound(value);
     } else if (strncmp(step, "bmp=", 4) == 0) {
@@ -235,12 +295,15 @@ int main(int argc, char** argv) {
     C64FrameExchange* frames = NULL;
     C64Error error = { 0 };
     const char* start = NULL;
+    bool drive = false;
     int next = 3;
     int status = EXIT_FAILURE;
 
     for (; next < argc && strncmp(argv[next], "--", 2) == 0; next++) {
         if (strcmp(argv[next], "--ntsc") == 0) {
             model.video_standard = C64_VIDEO_NTSC;
+        } else if (strcmp(argv[next], "--drive") == 0) {
+            drive = true;
         } else if (strcmp(argv[next], "--start") == 0 && next + 1 < argc) {
             start = argv[++next];
         } else {
@@ -252,9 +315,11 @@ int main(int argc, char** argv) {
         (void)fprintf(stderr, "usage: c64_play ROM_DIRECTORY FILE [options] STEP...\n");
         return EXIT_FAILURE;
     }
-    const size_t length = read_program(argv[2]);
-    if (length != 0 && c64_machine_create(&model, &machine, &error) == C64_RESULT_OK &&
+    const bool nothing = strcmp(argv[2], "-") == 0;
+    const size_t length = nothing ? 0 : read_program(argv[2]);
+    if ((length != 0 || nothing) && c64_machine_create(&model, &machine, &error) == C64_RESULT_OK &&
         c64_frames_create(&frames, &error) == C64_RESULT_OK && load_roms(machine, argv[1]) &&
+        (!drive || load_drive(machine, argv[1])) &&
         c64_machine_power_on(machine, &error) == C64_RESULT_OK) {
         c64_machine_set_frame_exchange(machine, frames);
         (void)c64_machine_run_cycles(machine, BOOT_CYCLES, &error);
@@ -264,8 +329,11 @@ int main(int argc, char** argv) {
             return EXIT_FAILURE;
         }
         c64_machine_set_audio(machine, ring, SAMPLE_RATE);
-        if (c64_machine_load_prg(machine, program, length, NULL, &error) == C64_RESULT_OK) {
-            if (start != NULL) {
+        if (nothing ||
+            c64_machine_load_prg(machine, program, length, NULL, &error) == C64_RESULT_OK) {
+            if (nothing) {
+                /* just the machine as it boots */
+            } else if (start != NULL) {
                 M6502State cpu;
                 m6502_get_state(machine->cpu, &cpu);
                 cpu.pc = (uint16_t)strtoul(start, NULL, 16);

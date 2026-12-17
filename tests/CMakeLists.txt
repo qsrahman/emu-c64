@@ -12,6 +12,8 @@ add_executable(c64_core_tests
     unit/test_vicii.c
     unit/test_video.c
     unit/test_cia.c
+    unit/test_via.c
+    unit/test_drive.c
     unit/test_sid.c
     unit/test_d64.c
     unit/test_t64.c
@@ -91,6 +93,25 @@ add_executable(c64_play external/play.c)
 target_link_libraries(c64_play PRIVATE c64_core)
 target_include_directories(c64_play PRIVATE ${C64_CORE_DIR})
 c64_target_defaults(c64_play)
+# The serial bus, asked through BASIC. With the real 1541 ROM (C64_ROM_DIR/drive1541/1541.rom) the
+# program opens the drive's command channel and prints its status message, so the drive's DOS has
+# to have booted and taken part in the whole handshake. Without a drive, opening a file on device 8
+# must fail the way a C64 does. (Reading the command channel of a missing drive is not tried: the
+# KERNAL waits for a talker that never comes.)
+set(C64_STATUS_PROGRAM "type=10 open15,8,15|20 input#15,a,b$,c,d|30 print b$|40 close15|run|")
+set(C64_OPEN_PROGRAM "type=open1,8,15,\"i\"|")
+if(C64_ROM_DIR)
+    add_test(NAME no_drive_is_not_present
+        COMMAND c64_play ${C64_ROM_DIR} - wait=100 ${C64_OPEN_PROGRAM} wait=200 text=1)
+    set_tests_properties(no_drive_is_not_present PROPERTIES
+        PASS_REGULAR_EXPRESSION "DEVICE NOT PRESENT")
+    if(EXISTS ${C64_ROM_DIR}/drive1541/1541.rom)
+        add_test(NAME drive_dos_answers
+            COMMAND c64_play ${C64_ROM_DIR} - --drive wait=100 ${C64_STATUS_PROGRAM} wait=400 text=1)
+        set_tests_properties(drive_dos_answers PROPERTIES
+            PASS_REGULAR_EXPRESSION "CBM DOS V2.6 1541")
+    endif()
+endif()
 
 # A long run with random input on the user's own firmware (docs/development.md).
 add_executable(c64_soak external/soak.c)

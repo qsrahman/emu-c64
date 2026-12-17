@@ -46,10 +46,13 @@ foreach(component IN LISTS directories)
     endif()
     file(GLOB_RECURSE files ${core}/${component}/*.[ch])
     foreach(file IN LISTS files)
-        # Only the processor port builds on the CPU library.
+        # Only the processor port and the drive, which is a whole computer around a 6502 and two
+        # VIAs, build on the CPU library and on other chips.
         set(also "")
         if(file MATCHES "/hardware/port6510\\.[ch]$")
             set(also "|m6502\\.h")
+        elseif(file MATCHES "/peripherals/drive1541\\.[ch]$")
+            set(also "|m6502\\.h|io/via\\.h")
         endif()
         file(STRINGS ${file} includes REGEX "^[ \t]*#[ \t]*include[ \t]*\"")
         foreach(include IN LISTS includes)

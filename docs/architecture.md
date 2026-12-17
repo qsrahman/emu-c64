@@ -46,6 +46,7 @@ CPU ──▶ 6510 port ──▶ PLA decode ──▶ RAM, BASIC, KERNAL, chara
 SID ── samples ─▶ C64Audio ring ─▶ host
 CIA 1 ◀─ keyboard matrix, joysticks ── IRQ ─▶ CPU
 CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
+CIA 2 ◀──▶ IEC bus (ATN, CLK, DATA) ◀──▶ 1541: VIA 1, its own 6502, RAM, ROM, VIA 2 (optional)
 ```
 
 | Directory | Contents |
@@ -54,14 +55,15 @@ CIA 2 ── VIC bank, serial lines ── NMI (with RESTORE) ─▶ CPU
 | `core/` | Bus interface, error helper, version, `state_io` (byte writer and reader with bounds and range checks, CRC-32) |
 | `memory/` | RAM |
 | `hardware/` | PLA address decoding; the 6510 processor port, on top of the 6502 library |
-| `io/` | CIA 6526; the keyboard matrix and joystick lines |
+| `io/` | CIA 6526 and VIA 6522; the keyboard matrix and joystick lines |
+| `peripherals/` | The serial (IEC) bus and the 1541 drive computer |
 | `audio/` | SID and the sample ring |
 | `video/` | VIC-II and frame exchange |
 | `media/` | Media parsers (PRG, P00, D64, T64) |
 | `machine/` | The machine: `machine.c` (lifecycle, cycle loop), `memory_map.c` (the system bus and the VIC-II's view), `basic.c` (typing, BASIC prompt, loading a PRG), `state.c` (save states, see [save-states.md](save-states.md)), `debug.c` (copies for the debugger, breakpoints, stepping, bus trace and overlay; see [debugger.md](debugger.md)) |
 
 A component includes only the public headers, `core/` and itself; the `core_boundary` test enforces
-this. The one exception is `hardware/port6510`, which also includes `m6502.h`. `machine/` is the one place they are combined. The PLA does not know about the processor port:
+this. The exceptions are `hardware/port6510`, which also includes `m6502.h`, and `peripherals/drive1541`, which also includes `m6502.h` and `io/via.h`: the drive is a whole computer. `machine/` is the one place the rest are combined. The PLA does not know about the processor port:
 the machine copies the port's pins into the PLA's lines after every CPU tick.
 
 ## The 6502 library
@@ -77,6 +79,23 @@ reverse; the `core_boundary` test checks both directions. The C64-specific parts
   from the VIC-II's BA and reads the CPU's state for the cycle hook.
 
 [Packages/M6502/README.md](../Packages/M6502/README.md) describes the library for reuse.
+
+## The serial bus and the 1541
+
+`peripherals/iec.h` is the bus: three open-collector lines (ATN, CLK, DATA), each low when any
+participant pulls it, and every participant reads the result, its own pull included. The computer's
+pull follows CIA 2's port A (bits 3, 4 and 5 through inverters) and is refreshed after every cycle;
+the drive's follows its VIA 1. Nothing answers for the drive: a device is present only when
+its own code pulls DATA.
+
+`peripherals/drive1541` is the drive as a separate computer: a second `M6502` at 1 MHz with 2 KiB of
+RAM, 16 KiB of the user's ROM and two VIAs (`io/via`). The machine runs it from the master clock with
+an accumulator, so on PAL it gets one or two cycles of some master cycles and on NTSC none in some:
+exactly 1,000,000 a second either way. The wiring (inverted inputs, the ATNA gate that pulls DATA
+by itself while ATN and ATNA differ) is described at `c64_drive_tick`. VIA 2 is a placeholder with
+no disk behind it: DOS boots, answers on the bus and reports that no disk is in. Reading sectors,
+GCR and the head are the next step. The drive ROM is loaded like the others but is optional, and a
+drive is attached only with `c64_machine_set_drive_attached`.
 
 ## Memory map
 

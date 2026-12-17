@@ -47,7 +47,8 @@ All paths are under `Packages/C64Core/Sources/C64Core/`.
 | `include/` | The public API | `C64Core.h` |
 | `machine/` | Wiring and the cycle loop (`machine.c`), the memory map (`memory_map.c`), typing and PRG loading (`basic.c`), save states (`state.c`); `machine_internal.h` is shared by these four only | `machine.c` |
 | `video/` | VIC-II and the frame exchange | `vicii.h` |
-| `io/` | CIA 6526 (two of them), and the keyboard matrix with the joysticks | `cia.h`, `keyboard.h` |
+| `io/` | CIA 6526 (two of them), VIA 6522 (two in the 1541), and the keyboard matrix with the joysticks | `cia.h`, `via.h`, `keyboard.h` |
+| `peripherals/` | The serial (IEC) bus and the 1541 drive computer, which has no disk yet | `iec.h`, `drive1541.h` |
 | `audio/` | SID and the sample ring | `sid.h` |
 | `hardware/` | PLA address decoding; the 6510 port over the 6502 library | `pla.h`, `port6510.h` |
 | `memory/` | 64 KiB of RAM | `memory.h` |
@@ -192,7 +193,9 @@ External tests are only registered when you point CMake at their data.
   advance when an audio ring and a frame exchange are attached. Two machines are only comparable if
   both have them (the soak test does this).
 - A write to `$D7FF` is recorded: the VICE test programs report their result there.
-- There is no 1541, tape or cartridge yet. `cia2_pins` shows where the serial bus is stubbed.
+- There is no tape or cartridge yet. The 1541 has its CPU, VIAs and the serial bus, and its DOS boots
+  and answers, but no disk is behind it. Save states do not include it: they are refused while a drive
+  is attached.
 
 ## Do not copy from other emulators
 

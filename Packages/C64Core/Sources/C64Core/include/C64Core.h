@@ -176,14 +176,16 @@ C64AudioStats c64_audio_stats(const C64Audio* audio);
 typedef struct C64Machine C64Machine;
 
 typedef enum C64FirmwareRole {
-    C64_FIRMWARE_BASIC,  /* 8 KiB */
-    C64_FIRMWARE_KERNAL, /* 8 KiB */
-    C64_FIRMWARE_CHARGEN /* 4 KiB */
+    C64_FIRMWARE_BASIC,    /* 8 KiB */
+    C64_FIRMWARE_KERNAL,   /* 8 KiB */
+    C64_FIRMWARE_CHARGEN,  /* 4 KiB */
+    C64_FIRMWARE_DRIVE1541 /* 16 KiB; optional, needed only with a drive attached */
 } C64FirmwareRole;
 
 #define C64_BASIC_SIZE 8192u
 #define C64_KERNAL_SIZE 8192u
 #define C64_CHARGEN_SIZE 4096u
+#define C64_DRIVE1541_ROM_SIZE 16384u
 #define C64_SHA256_SIZE 32u
 
 /* A copy of the machine's status. Holds no pointers. */
@@ -237,6 +239,26 @@ void c64_machine_destroy(C64Machine* machine); /* NULL is allowed. */
 C64Result c64_machine_load_firmware(C64Machine* machine, C64FirmwareRole role, const void* bytes,
                                     size_t length, const uint8_t sha256[C64_SHA256_SIZE],
                                     C64Error* error);
+
+/* Connects or disconnects a 1541 as device 8 on the serial bus. Only while powered off, and
+ * connecting needs the drive ROM loaded: C64_RESULT_MISSING_FIRMWARE otherwise. A powered-on
+ * machine with a drive starts the drive's CPU along with its own. With no drive the bus is just
+ * the computer's. The drive has a CPU, RAM, ROM and two VIAs and talks over the serial lines;
+ * there is no disk behind it yet, so DOS finds none.
+ *
+ * Not yet in a save state: c64_machine_save_state and c64_machine_load_state refuse while a drive
+ * is attached. */
+C64Result c64_machine_set_drive_attached(C64Machine* machine, bool attached, C64Error* error);
+
+/* What the drive is doing, for the interface and for tests. Everything is zero without a drive. */
+typedef struct C64DriveStatus {
+    bool attached;
+    bool led;        /* the activity LED */
+    bool motor;      /* the spindle motor */
+    C64Word pc;      /* where the drive's CPU is */
+    uint64_t cycles; /* drive CPU cycles since power on */
+} C64DriveStatus;
+void c64_machine_get_drive_status(const C64Machine* machine, C64DriveStatus* out);
 
 /* Clears memory and starts from reset. Needs all three firmware images. */
 C64Result c64_machine_power_on(C64Machine* machine, C64Error* error);
@@ -439,7 +461,7 @@ typedef struct C64StateInfo {
 C64Result c64_state_inspect(const void* bytes, size_t length, C64StateInfo* out, C64Error* error);
 
 /* The exact size of the state c64_machine_save_state would write, or 0 if the machine is off or
- * the thumbnail is too long. thumbnail_length may be 0. */
+ * the thumbnail is too long, or a drive is attached. thumbnail_length may be 0. */
 size_t c64_machine_state_size(const C64Machine* machine, size_t thumbnail_length);
 
 /* Writes the machine's state to out, which has room for capacity bytes (use the size above), and

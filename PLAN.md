@@ -591,19 +591,19 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 
 **9.1 Drive hardware**
 
-- Add drive machine object, CPU, RAM, ROM mapping, and clock profile.
-- Implement VIA 6522 devices, ports, timers, and interrupts.
+- ✅ Add drive machine object, CPU, RAM, ROM mapping, and clock profile. (`peripherals/drive1541`; 1 MHz against either master clock; the app does not attach it yet)
+- ✅ Implement VIA 6522 devices, ports, timers, and interrupts. (`io/via`; no shift register, which the 1541 does not use)
 - Add Swift firmware discovery/validation for the user-supplied drive ROM.
 
 **9.2 IEC bus**
 
-- Implement shared open-collector line state.
-- Connect C64 CIA 2 and drive VIA pins.
-- Test line direction/observation and protocol timing.
+- ✅ Implement shared open-collector line state. (`peripherals/iec.h`)
+- ✅ Connect C64 CIA 2 and drive VIA pins.
+- ✅ Test line direction/observation and protocol timing. (`test_drive.c`, and the drive's real DOS answering `73,CBM DOS V2.6 1541` with `C64_ROM_DIR`)
 
 **9.3 Drive DOS and disk behavior**
 
-- Boot drive firmware.
+- ✅ Boot drive firmware. (DOS runs and answers on the bus; with no disk in it reports so)
 - Implement D64-backed sector access and standard DOS protocol behavior.
 - Add write support and write protection.
 - Create a blank D64, and step through the disks of a multi-disk program from a swap list.

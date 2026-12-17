@@ -7,16 +7,29 @@
 /* A mirror of an unused SID register, where the VICE test programs report their result. */
 #define DEBUG_EXIT_ADDRESS 0xD7FFu
 
-/* CIA 2 port A: bits 0-1 the VIC bank, 3-5 drive the serial bus through inverters, 6-7 read the
- * clock and data lines. Nothing else is on the bus until Phase 9. */
+/* CIA 2 port A: bits 0-1 the VIC bank, bits 3-5 pull ATN, CLK and DATA low through inverters,
+ * and bits 6-7 read the clock and data lines as they are on the bus. */
+enum { CIA2_ATN_OUT = 0x08, CIA2_CLK_OUT = 0x10, CIA2_DATA_OUT = 0x20 };
+enum { CIA2_CLK_IN = 0x40, CIA2_DATA_IN = 0x80 };
+
+void machine_sync_iec(C64Machine* m) {
+    const C64Byte out = c64_cia_output_a(&m->cia[1]);
+
+    c64_iec_pull(&m->iec, C64_IEC_COMPUTER,
+                 (uint8_t)(((out & CIA2_ATN_OUT) ? C64_IEC_ATN : 0) |
+                           ((out & CIA2_CLK_OUT) ? C64_IEC_CLK : 0) |
+                           ((out & CIA2_DATA_OUT) ? C64_IEC_DATA : 0)));
+}
+
 static void cia2_pins(const C64Machine* m, C64Byte* a, C64Byte* b) {
+    const uint8_t bus = c64_iec_lines(&m->iec);
     unsigned lines = c64_cia_output_a(&m->cia[1]);
 
-    if (lines & 0x10u) {
-        lines &= ~0x40u;
+    if (bus & C64_IEC_CLK) {
+        lines &= ~(unsigned)CIA2_CLK_IN;
     }
-    if (lines & 0x20u) {
-        lines &= ~0x80u;
+    if (bus & C64_IEC_DATA) {
+        lines &= ~(unsigned)CIA2_DATA_IN;
     }
     *a = (C64Byte)lines;
     *b = c64_cia_output_b(&m->cia[1]);

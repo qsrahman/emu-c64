@@ -46,8 +46,23 @@ the interrupt registers with the line falling a cycle after the flag, the time-o
 alarm, the ports with the keyboard matrix (including ghosting) and joysticks, the VIC bank and the
 serial bus lines.
 
+The serial lines are now shared with the 1541 when one is attached (see below).
+
 Approximate or missing: the CNT and FLAG pins (nothing drives them), the serial shift register
 (output only raises its flag after 16 underflows), some time-of-day behavior, and the 6526A.
+
+## VIA 6522 and the 1541's clock
+
+Modelled: both timers (a timer loaded with N sets its flag N+1 cycles after the write, and a
+free-running one repeats every N+2), T1's PB7 output, T2 counting PB6 pulses, the port registers with
+input latching, CA1, CA2, CB1 and CB2 with edge selection, handshake, pulse and manual outputs, and
+the flag and enable registers. It is to the cycle, not the half cycle. Not modeled: the shift
+register (the register holds its value and nothing shifts), which the 1541 does not use.
+
+The drive runs at 1,000,000 Hz against the C64's 985,248 Hz (PAL) or 1,022,727 Hz (NTSC). Each master
+cycle adds 1,000,000 to an accumulator, and a drive cycle runs each time it reaches the master
+clock, so over any second the drive gets exactly 1,000,000. The drive sees the bus as the previous
+cycle left it, and the computer sees what the drive pulled at the end of the previous cycle.
 
 ## SID
 
