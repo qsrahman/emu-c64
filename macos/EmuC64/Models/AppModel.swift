@@ -12,6 +12,13 @@ enum OpenMode {
     case load
 }
 
+/// Where a program that is not BASIC can be started.
+struct ProgramStart: Equatable, Sendable {
+    let address: UInt16
+    /// Go straight there; otherwise type SYS.
+    let jumps: Bool
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -45,6 +52,8 @@ final class AppModel {
     var showingOpenProgram = false
     /// Something to tell the user about the program just opened.
     var programNotice: String?
+    /// Where the program just opened can be started, if it is not BASIC.
+    var programStart: ProgramStart?
     /// The disk or archive in the Media window. The machine itself has no drive yet.
     private(set) var media: (any MediaImage)?
     private(set) var mediaURL: URL?
@@ -454,17 +463,32 @@ final class AppModel {
         // Missing firmware and the like are already on screen.
         guard actionError == nil else { return false }
         try await emulator.startProgram(data, run: run)
+        programStart = nil
         if program.overwritesStack {
             programNotice =
                 "\(name) loads over the stack, as a program does that starts itself while a disk "
-                + "drive loads it. There is no drive yet, so it will probably not work."
+                + "drive loads it. There is no drive yet, so it will probably not work. It can be "
+                + "started at its load address."
+            programStart = ProgramStart(address: program.address, jumps: true)
         } else if !program.isBasic {
             programNotice = String(
-                format: "%@ is loaded at $%04X (%d). It is not a BASIC program, so start it "
-                    + "with SYS and its entry address.",
+                format: "%@ is loaded at $%04X (%d). It is not a BASIC program. If it starts "
+                    + "where it was loaded it can be started from here; otherwise use SYS and its "
+                    + "entry address.",
                 name, program.address, program.address)
+            programStart = ProgramStart(address: program.address, jumps: false)
         }
         return true
+    }
+
+    /// Starts the program that was just loaded: with SYS, which returns to BASIC if the program
+    /// ends with RTS, or, when the stack was written over, by going there directly.
+    func startLoadedProgram(_ start: ProgramStart) async {
+        if start.jumps {
+            await perform { try await emulator.jump(to: start.address) }
+        } else {
+            type("SYS \(start.address)\n")
+        }
     }
 
     private func report(_ error: Error, opening name: String) {

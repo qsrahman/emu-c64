@@ -84,6 +84,10 @@ final class EmulatorController {
         try await worker.send(.startProgram(data, run: run))
     }
 
+    func jump(to address: UInt16) async throws {
+        try await worker.send(.jump(address))
+    }
+
     func setSampleRate(_ rate: UInt32) {
         worker.post(.setSampleRate(rate))
     }

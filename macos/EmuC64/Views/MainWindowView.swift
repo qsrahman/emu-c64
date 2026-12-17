@@ -65,10 +65,23 @@ struct MainWindowView: View {
                 "Open",
                 isPresented: Binding(
                     get: { model.programNotice != nil },
-                    set: { if !$0 { model.programNotice = nil } }),
+                    set: {
+                        if !$0 {
+                            model.programNotice = nil
+                            model.programStart = nil
+                        }
+                    }),
                 presenting: model.programNotice
             ) { _ in
-                Button("OK") {}
+                // Read now: the alert has cleared both by the time the button's task runs.
+                if let start = model.programStart {
+                    Button(String(format: "Start at $%04X", start.address)) {
+                        Task { await model.startLoadedProgram(start) }
+                    }
+                    Button("Not Now", role: .cancel) {}
+                } else {
+                    Button("OK") {}
+                }
             } message: {
                 Text($0)
             }

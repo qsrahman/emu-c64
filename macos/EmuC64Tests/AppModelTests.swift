@@ -160,6 +160,35 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         return url
     }
 
+    func testStartingALoadedProgramByJumping() async throws {
+        let model = makeModel()
+        try writeROMs(under: data.appending(path: "roms"))
+        // $C000: LDA #$42, STA $C100, RTS. Typing SYS is not tried: the synthetic firmware has no
+        // keyboard routine to read it.
+        let code = try writeProgram(
+            "code.prg", [0x00, 0xC0, 0xA9, 0x42, 0x8D, 0x00, 0xC1, 0x60])
+        await model.openFile(code)
+        XCTAssertEqual(model.programStart, ProgramStart(address: 0xC000, jumps: false))
+        let before = try await memory(model, at: 0xC100)
+        XCTAssertEqual(before, 0)
+
+        await model.startLoadedProgram(ProgramStart(address: 0xC000, jumps: true))
+        try await waitUntil { try await self.memory(model, at: 0xC100) == 0x42 }
+        model.emulator.shutdown()
+    }
+
+    private func memory(_ model: AppModel, at address: Int) async throws -> UInt8 {
+        try await model.emulator.readMemory(ramView: true)[address]
+    }
+
+    private func waitUntil(_ condition: () async throws -> Bool) async throws {
+        for _ in 0..<100 {
+            if try await condition() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("Timed out")
+    }
+
     func testOpeningProgramsRunsThemAndRemembersThem() async throws {
         let model = makeModel()
         try writeROMs(under: data.appending(path: "roms"))
@@ -174,6 +203,7 @@ final class AppModelTests: TemporaryDirectoryTestCase {
 
         await model.openFile(code)
         XCTAssertTrue(model.programNotice?.contains("$C000 (49152)") == true)
+        XCTAssertEqual(model.programStart, ProgramStart(address: 0xC000, jumps: false))
         XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["code.PRG", "basic.prg"])
 
         await model.openFile(basic)
@@ -294,6 +324,7 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         let url = try writeProgram("autostart.prg", [0x20, 0x01] + [UInt8](repeating: 0, count: 300))
         await model.openFile(url, mode: .run)
         XCTAssertTrue(model.programNotice?.contains("over the stack") == true)
+        XCTAssertEqual(model.programStart, ProgramStart(address: 0x0120, jumps: true))
         model.emulator.shutdown()
     }
 

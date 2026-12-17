@@ -56,6 +56,8 @@ enum MachineCommand: Sendable {
     case type([UInt8])
     /// A PRG image to load once BASIC is up, and with `run`, to run if it is a BASIC program.
     case startProgram(Data, run: Bool)
+    /// Makes the CPU carry on from this address.
+    case jump(UInt16)
     /// The audio device's sample rate; 0 when nothing is playing.
     case setSampleRate(UInt32)
     case setVoiceMute(UInt32)
@@ -331,6 +333,9 @@ final class EmulatorWorker: @unchecked Sendable {
             keys.push(value.keys)
         case .startProgram(let data, let run):
             try start(data, run: run)
+        case .jump(let address):
+            guard let machine else { throw ProgramError.machineOff }
+            try machine.jump(to: address)
         case .type(let bytes):
             if machine != nil {
                 typing.append(contentsOf: bytes)

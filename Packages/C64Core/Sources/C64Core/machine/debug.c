@@ -355,6 +355,22 @@ C64Result c64_machine_step(C64Machine* machine, C64Error* error) {
     return C64_RESULT_OK;
 }
 
+C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error) {
+    M6502State cpu;
+
+    if (machine == NULL) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
+    }
+    if (!machine->powered) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
+    }
+    m6502_get_state(machine->cpu, &cpu);
+    cpu.pc = address;
+    m6502_set_state(machine->cpu, &cpu);
+    machine->stepping_over = false; /* a step over was waiting for a return that will not come */
+    return C64_RESULT_OK;
+}
+
 bool c64_machine_begin_step_over(C64Machine* machine) {
     M6502State cpu;
 

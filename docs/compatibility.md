@@ -61,7 +61,12 @@ sound was checked.
 Some were then tried in the app. Wild Boa Snake ran from its D64, Space Shooter started a game when
 Space (fire) was held, and Tiny Bubbles brought up the warning that it loads over the stack.
 Astroblast, which loads at `$0800`, was not started automatically; the loader now counts such a program
-as BASIC. Sound was not checked in the app either.
+as BASIC. Sound was not checked in the app either. The Start button in the notice for a machine-code
+program typed `SYS 49152` for a small test program and BASIC came back to READY. For Tiny Bubbles it
+jumps to `$0120`, where the game then starts and shows its game screen.
+
+All nine also run as NTSC with a 6581: the same screens come up, Wild Boa Snake and RetroSnake play,
+and sound was captured to WAV files, not listened to.
 
 D64 images from other sources have been opened; the T64 and P00 parsers have only been tried with
 files built for testing.
@@ -91,7 +96,7 @@ on macOS 15 in CI. Version 0.7.0 and earlier crash on launch on macOS 15.
 | Typing gives odd characters while firing | A real C64 does that too: joysticks share lines with the keyboard |
 | Arrows and Space do not type | A port is set to Keyboard joystick; set it to something else |
 | A game stops at "loading" | It loads more files from disk or tape, which is not supported yet |
-| A machine-code program does nothing | Start it with `SYS` and the address the app reported |
+| A machine-code program does nothing | Choose Start in the notice, which types `SYS` and the load address; if the program starts elsewhere, type `SYS` and its entry address |
 | Wrong speed or a broken picture | Check the video standard in **Settings > Machine**: much software is PAL only |
 | Finder opens another app | In Finder, **Get Info > Open with > Emu C64** |
 | No sound | Check **Mute** and the volume; **Settings > Diagnostics** shows audio underruns |

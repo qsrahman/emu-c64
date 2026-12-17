@@ -1,5 +1,10 @@
 # Release notes
 
+## Next version (after 0.7.3)
+
+- A Start button in the notice for a program that is not BASIC: it starts the program at its load address.
+  A program that loads over the stack, like Tiny Bubbles, starts this way too.
+
 ## 0.7.3
 
 - A speed setting of 50%, 100% or 200% (Machine > Speed, or Settings), remembered between launches.

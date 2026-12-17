@@ -622,6 +622,11 @@ C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* st
  * interrupt sequence, with any cycles the VIC-II holds the CPU for. A jammed CPU runs one cycle. */
 C64Result c64_machine_step(C64Machine* machine, C64Error* error);
 
+/* Makes the CPU fetch its next instruction from address, giving up whatever it was in the middle
+ * of. Nothing is pushed: the registers and the stack stay as they were, so a program that returns
+ * with RTS returns to wherever the stack says. */
+C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error);
+
 /* Runs until the VIC-II finishes a video frame, or stops earlier as c64_machine_run_debug does.
  * stop may not be NULL. */
 C64Result c64_machine_run_frame(C64Machine* machine, C64Stop* stop, C64Error* error);

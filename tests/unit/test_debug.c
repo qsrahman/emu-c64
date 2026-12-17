@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "C64Core.h"
+#include "machine/machine.h"
 #include "suites.h"
 #include "unity.h"
 
@@ -58,6 +59,32 @@ static C64Stop run_debug(uint64_t cycles) {
     C64Stop why;
     TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_run_debug(machine, cycles, &why, &error));
     return why;
+}
+
+static void test_jump_sets_where_the_cpu_goes_next(void) {
+    /* $C000: LDA #$42 : STA $C100 : JMP $C005, which is itself. */
+    static const C64Byte code[] = { 0xA9, 0x42, 0x8D, 0x00, 0xC1, 0x4C, 0x05, 0xC0 };
+
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_ARGUMENT, c64_machine_jump(NULL, 0xC000, &error));
+    start();
+    for (unsigned i = 0; i < sizeof code; i++) {
+        c64_machine_poke(machine, (C64Word)(0xC000 + i), code[i]);
+    }
+    run_debug(100); /* part way through an instruction, most likely */
+    const C64Byte sp = state().cpu.sp;
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_jump(machine, 0xC000, &error));
+    run_debug(40);
+    TEST_ASSERT_EQUAL_HEX8(0x42, c64_machine_peek(machine, 0xC100));
+    step(); /* to the end of the instruction under way */
+    TEST_ASSERT_EQUAL_HEX16(0xC005, state().cpu.pc);
+    TEST_ASSERT_EQUAL_HEX8(sp, state().cpu.sp);
+    stop();
+
+    TEST_ASSERT_EQUAL_INT(
+        C64_RESULT_OK,
+        c64_machine_create(&(C64MachineModel){ C64_VIDEO_PAL, C64_SID_6581 }, &machine, &error));
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE, c64_machine_jump(machine, 0xC000, &error));
+    stop();
 }
 
 static void test_step_runs_one_instruction(void) {
@@ -273,6 +300,7 @@ static void test_overlay_tints_published_frames(void) {
 }
 
 void run_debug_tests(void) {
+    RUN_TEST(test_jump_sets_where_the_cpu_goes_next);
     RUN_TEST(test_step_runs_one_instruction);
     RUN_TEST(test_breakpoints_stop_on_arrival_and_resume);
     RUN_TEST(test_step_over_stops_after_the_subroutine);

@@ -189,6 +189,14 @@ final class Machine {
         }
     }
 
+    /// The CPU fetches its next instruction from `address`.
+    func jump(to address: UInt16) throws {
+        var error = C64Error()
+        guard c64_machine_jump(handle, address, &error) == C64_RESULT_OK else {
+            throw CoreError(error)
+        }
+    }
+
     func reset() {
         c64_machine_reset(handle)
     }

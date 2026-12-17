@@ -20,8 +20,11 @@ Loading (`c64_machine_load_prg`):
 
 In the app, opening a PRG (File > Open, Open Recent, or dropping it on the Run side of the window) power
 cycles the machine, runs it unpaced until BASIC is at its prompt (`$9D` is `$80`), loads the
-program and, for BASIC, types `RUN`. For machine code it reports the load address; the user starts
-it with `SYS`. A file that is refused leaves the machine as it was.
+program and, for BASIC, types `RUN`. For machine code it reports the load address and offers
+to start it there: Start types `SYS` and the address, which returns to BASIC if the program ends with
+`RTS`. A program that loads over the stack, as one does that starts itself during a disk load, is
+started by jumping to its load address instead, since BASIC cannot be used after that
+(`c64_machine_jump`). A program that starts at another address is started with `SYS` by hand. A file that is refused leaves the machine as it was.
 
 While a file is dragged over the window, two targets are shown:
 
