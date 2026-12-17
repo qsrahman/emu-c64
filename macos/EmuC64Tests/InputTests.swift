@@ -269,6 +269,26 @@ final class InputPathTests: XCTestCase {
     }
 }
 
+final class JoystickPacerTests: XCTestCase {
+    func testAQuickFireTapIsHeldLongEnoughToBeSeen() {
+        var pacer = JoystickPacer()
+        pacer.push([.fire, []])
+        pacer.push([[], []])  // released before the machine ran at all
+        XCTAssertEqual(pacer.next(at: 1000), [.fire, []])
+        XCTAssertNil(pacer.next(at: 1000 + JoystickPacer.holdCycles - 1))
+        XCTAssertEqual(pacer.next(at: 1000 + JoystickPacer.holdCycles), [[], []])
+        XCTAssertTrue(pacer.isIdle)
+    }
+
+    func testANewMachineGetsWhatIsStillHeld() {
+        var pacer = JoystickPacer()
+        pacer.push([[], .left])
+        _ = pacer.next(at: 500_000)
+        pacer.restart()
+        XCTAssertEqual(pacer.next(at: 0), [[], .left])
+    }
+}
+
 final class KeyPacerTests: XCTestCase {
     func testAQuickTapIsHeldLongEnoughToBeSeen() {
         var pacer = KeyPacer()

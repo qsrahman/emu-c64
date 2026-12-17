@@ -153,6 +153,9 @@ final class EmulatorWorker: @unchecked Sendable {
     private var input = InputState()
     private var autofire = [Autofire(), Autofire()]
     private var keys = KeyPacer()
+    private var joysticks = JoystickPacer()
+    /// What the joystick lines show now: `input`'s, a little later if they changed fast.
+    private var joysticksHeld = [JoystickSwitches(), JoystickSwitches()]
     private var sampleRate: UInt32 = 0
     private var voiceMute: UInt32 = 0
     private var typing: ArraySlice<UInt8> = []
@@ -352,9 +355,9 @@ final class EmulatorWorker: @unchecked Sendable {
             let before = input
             input = value
             applyPaddles(before: before)
-            // Joysticks act at once; keys are paced.
-            applyJoysticks()
+            // Keys and joysticks are paced, so a quick tap is seen.
             keys.push(value.keys)
+            joysticks.push([value.port1, value.port2])
         case .startProgram(let data, let run):
             try start(data, run: run)
         case .jump(let address):
@@ -430,6 +433,7 @@ final class EmulatorWorker: @unchecked Sendable {
     /// Makes a machine that is on the one in use, and starts it running.
     private func install(_ new: Machine) {
         keys.restart()
+        joysticks.restart()
         typing = []
         history = []
         machine = new
@@ -514,6 +518,7 @@ final class EmulatorWorker: @unchecked Sendable {
         history.removeSubrange((index + 1)...)
         typing = []
         keys.restart()
+        joysticks.restart()
         restartSound()
         restartClock()
     }
@@ -550,7 +555,7 @@ final class EmulatorWorker: @unchecked Sendable {
     private func applyJoysticks() {
         guard let machine else { return }
         let snapshot = machine.snapshot
-        let ports = [input.port1, input.port2].enumerated().map { index, held in
+        let ports = joysticksHeld.enumerated().map { index, held in
             autofire[index].apply(
                 to: held, shotsPerSecond: input.autofireRate, cycles: snapshot.cycles,
                 clockHz: snapshot.clock_hz)
@@ -597,6 +602,9 @@ final class EmulatorWorker: @unchecked Sendable {
         }
         if !keys.isIdle, let next = keys.next(at: machine.snapshot.cycles) {
             machine.setKeys(next)
+        }
+        if !joysticks.isIdle, let next = joysticks.next(at: machine.snapshot.cycles) {
+            joysticksHeld = next
         }
         applyJoysticks()
         if !typing.isEmpty {

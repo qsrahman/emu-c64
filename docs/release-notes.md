@@ -4,6 +4,8 @@
 
 - The Media window says whether the listed disk is in the drive, and lists it again after the drive
   has written to it. Drive > Show Disk in Finder reveals the disk's file.
+- A quick joystick tap (press and release within a few milliseconds) is now seen by the program, as a
+  quick key press already was.
 
 ## 0.7.5
 
