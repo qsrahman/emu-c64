@@ -13,6 +13,9 @@ struct DriveStatus: Equatable, Sendable {
     var modified = false
     /// Under the head, from 1; 0 between tracks.
     var track = 0
+    /// The drive's own CPU.
+    var pc: UInt16 = 0
+    var cycles: UInt64 = 0
 
     /// The part a menu needs: it changes when the user does something, not as the disk turns.
     var mode: DriveMode {
@@ -66,7 +69,8 @@ extension Machine {
         return DriveStatus(
             attached: status.attached, led: status.led, motor: status.motor,
             hasDisk: status.disk, writeProtected: status.write_protected,
-            modified: status.modified, track: Int(status.track))
+            modified: status.modified, track: Int(status.track), pc: status.pc,
+            cycles: status.cycles)
     }
 
     /// The core copies the image. A change the drive notices the way a real one does.

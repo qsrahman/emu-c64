@@ -245,9 +245,23 @@ private struct DiagnosticsView: View {
             LabeledContent("Audio underruns", value: model.audioBuffer.stats.underruns.formatted())
             LabeledContent("Audio overruns", value: model.audioBuffer.stats.overruns.formatted())
             LabeledContent("Audio samples waiting", value: model.audioBuffer.available.formatted())
+            if status.drive.attached {
+                LabeledContent(
+                    "Drive program counter", value: String(format: "$%04X", status.drive.pc))
+                LabeledContent("Drive cycles", value: status.drive.cycles.formatted())
+                LabeledContent("Drive head", value: driveHead(status.drive))
+            }
         }
         .formStyle(.grouped)
         .textSelection(.enabled)
+    }
+}
+
+extension DiagnosticsView {
+    fileprivate func driveHead(_ drive: DriveStatus) -> String {
+        let track = drive.track > 0 ? "track \(drive.track)" : "between tracks"
+        let disk = !drive.hasDisk ? "no disk" : drive.writeProtected ? "protected" : "writable"
+        return "\(track), motor \(drive.motor ? "on" : "off"), \(disk)"
     }
 }
 
