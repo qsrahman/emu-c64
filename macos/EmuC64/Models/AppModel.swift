@@ -113,6 +113,7 @@ final class AppModel {
         } catch {
             diagnostics = ["Could not prepare the data directory: \(error.localizedDescription)"]
         }
+        restoreDisks()
         // The window shows these; the log is for reports from users.
         for diagnostic in diagnostics {
             Log.app.warning("\(diagnostic, privacy: .public)")
@@ -543,9 +544,32 @@ final class AppModel {
     }
 
     private func saveRecent(_ paths: [String]) {
-        let media = Configuration.Media(recent: paths)
+        var media = configuration.media ?? Configuration.Media()
+        media.recent = paths
+        saveMedia(media)
+    }
+
+    private func saveMedia(_ media: Configuration.Media) {
         configuration.media = media
         save { try ConfigurationStore.save(media: media, to: $0) }
+    }
+
+    /// The disk list and the disk in the drive are kept, so the drive has them after a restart.
+    private func saveDisks() {
+        var media = configuration.media ?? Configuration.Media()
+        media.disks = diskList.isEmpty ? nil : diskList.map(\.path)
+        media.disk = diskURL?.path
+        saveMedia(media)
+    }
+
+    /// Whatever was in the drive at the last quit goes back at the next power on, if its file is
+    /// still there.
+    private func restoreDisks() {
+        let exists = { (path: String) in FileManager.default.fileExists(atPath: path) }
+        diskList = (configuration.media?.disks ?? []).filter(exists).map { URL(filePath: $0) }
+        if let path = configuration.media?.disk, exists(path) {
+            diskURL = URL(filePath: path)
+        }
     }
 
     // MARK: Machine
@@ -618,6 +642,7 @@ final class AppModel {
             let image = try Self.read(url, upTo: Disk.largestImage + 1)
             try await emulator.insertDisk(image, writeProtected: diskProtected, file: url)
             diskURL = url
+            saveDisks()
             actionError = nil
         } catch {
             report(error, opening: url.lastPathComponent)
@@ -647,12 +672,14 @@ final class AppModel {
     func insertDisks(_ urls: [URL]) async {
         guard let first = urls.first else { return }
         diskList = urls
+        saveDisks()
         await insertDisk(first)
     }
 
     func insertDisk(_ url: URL) async {
         if !diskList.contains(url) {
             diskList.append(url)
+            saveDisks()
         }
         guard await prepareDrive() else { return }
         await putInDrive(url)
@@ -678,11 +705,13 @@ final class AppModel {
     func ejectDisk() async {
         guard emulator.mode.drive.attached else {
             diskURL = nil
+            saveDisks()
             return
         }
         await perform {
             try await emulator.ejectDisk()
             diskURL = nil
+            saveDisks()
         }
     }
 

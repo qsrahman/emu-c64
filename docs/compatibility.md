@@ -31,12 +31,30 @@ REU. The 6567R56A, 8565/8562 and 6526A revisions are not modeled.
 See [media formats](media-formats.md) for what each parser checks. Finder can open PRG, D64, T64 and
 `P00` to `P09` files in the app.
 
-A D64 or T64 opened with File > Open is read by the app, not by the machine. To load from it as a
+A D64 or T64 opened with File > Open (with the drive off) is read by the app, not by the machine. To load from it as a
 real machine would, turn on the 1541 (Settings > Machine) and put the D64 in the drive
 (Drive > Insert Disk). Then `LOAD"$",8` and `LOAD"*",8,1` work with the real DOS (checked against
 a user-supplied 1541 ROM with Wild Snake Boa and Retaliate CE), and `SAVE`, `SCRATCH` and `NEW` write
 to the file. Fast loaders, copy protection, 40-track tricks that rely on the error table, and anything
 that times the disk's bits will not run. T64 cannot go in the drive.
+
+### From the 1541
+
+Tried on 2026-12-17 on the core, PAL with a 6581, the 1541 ROM supplied by the user, typing
+`LOAD"*",8,1` and `RUN` at the prompt with the disk in the drive and following each for a short time. The programs
+that are only PRGs were put on a new D64 with a small script, so these show the drive and DOS, not
+the games.
+
+| Disk | Result |
+|---|---|
+| Wild Boa Snake | loads and reaches its title (about a minute at real speed) |
+| Retaliate CE | loads and reaches its title; **Load Game** loads the game from the disk and shows the score board; DX Edition shows only its advertisement |
+| Tiny Bubbles, as a PRG on a disk | loads, which it could not from the Media window, and reaches the playing field |
+| Astroblast, Crowboy, MineCave, RetroSnake, T-Rex 64, Space Shooter, as PRGs on disks | each loads and reaches its title or menu |
+| a disk with one program (Airwolf) | `LOAD"$",8` lists it with its block count |
+
+Not tried: fast loaders, copy-protected disks, multi-disk programs, 40-track disks with an error
+table, anything that writes (beyond `SAVE`, `SCRATCH` and `NEW`).
 
 ## Test results
 
@@ -49,7 +67,7 @@ which undocumented opcodes are exact, approximate or unstable.
 | Software | Source | Tried as | Result |
 |---|---|---|---|
 | Soulless (PAL) | [GeorgRottensteiner/Soulless](https://github.com/GeorgRottensteiner/Soulless) | PRG; D64 and T64 built around it | reaches the title screen; not played through, sound not checked |
-| Retaliate CE 1.0.0 | [lvcabral/retaliate64](https://github.com/lvcabral/retaliate64) | first program of the D64 | title and menu; **Load Game** and **DX Edition** give LOAD ERROR, as both need a disk drive; play not reached |
+| Retaliate CE 1.0.0 | [lvcabral/retaliate64](https://github.com/lvcabral/retaliate64) | first program of the D64 | title and menu; **Load Game** gives LOAD ERROR without the drive. With the 1541 it loads the game from the disk (see below) |
 | Wild Boa Snake 1.0 | [tstamborski/Wild-Boa-Snake](https://github.com/tstamborski/Wild-Boa-Snake) | first program of the D64 | plays with joystick 2 |
 | Astroblast 0.6.0 | [nealvis/astroblast](https://github.com/nealvis/astroblast) | PRG | plays; menu by keyboard |
 | T-Rex 64 1.0.2 | [maciejmalecki/trex64](https://github.com/maciejmalecki/trex64) | PRG | plays with joystick 2 |
@@ -57,7 +75,7 @@ which undocumented opcodes are exact, approximate or unstable.
 | Space Shooter | [lvcabral/spaceshooter](https://github.com/lvcabral/spaceshooter) | PRG | plays with joystick 2 |
 | Crowboy demo | [de-mux/c64-crowboy-demo](https://github.com/de-mux/c64-crowboy-demo) | PRG | plays with joystick 2 |
 | RetroSnake 1.0 | [gorkinovich/RetroSnake](https://github.com/gorkinovich/RetroSnake) | PRG | plays with the keyboard |
-| Tiny Bubbles 1.0 | [SPixs/TinyBubbles](https://github.com/SPixs/TinyBubbles) | PRG | **does not start**: it starts itself by overwriting the stack while the KERNAL's `LOAD` runs, which needs a disk drive. Started by hand at `$0120` in a test harness, it plays |
+| Tiny Bubbles 1.0 | [SPixs/TinyBubbles](https://github.com/SPixs/TinyBubbles) | PRG | **does not start**: it starts itself by overwriting the stack while the KERNAL's `LOAD` runs, which needs a disk drive. Started by hand at `$0120` in a test harness, it plays. From a disk in the 1541 it loads and starts |
 
 The nine rows after Soulless were run on 2026-12-16 on the core alone, not through the app, as PAL with
 a 6581 and scripted input. Each was followed for a short time only: none was played through, and no

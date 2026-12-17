@@ -210,6 +210,43 @@ final class DriveTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    func testTheDisksAreRememberedAndPutBackAtPowerOn() async throws {
+        let model = try makeModel()
+        let first = try disk(named: "A.d64")
+        let second = try disk(named: "B.d64")
+        await model.insertDisks([first, second])
+        await model.nextDisk(offset: 1)
+        try await waitFor(model) { $0.drive.hasDisk }
+        model.emulator.shutdown()
+
+        let again = try makeModelReading()
+        XCTAssertEqual(again.diskList, [first, second])
+        XCTAssertEqual(again.diskURL, second)
+        await again.powerOn()
+        try await waitFor(again) { $0.powered && $0.drive.hasDisk }
+        // Eject is remembered too, and the list stays.
+        await again.ejectDisk()
+        again.emulator.shutdown()
+        let last = try makeModelReading()
+        XCTAssertNil(last.diskURL)
+        XCTAssertEqual(last.diskList, [first, second])
+        last.emulator.shutdown()
+    }
+
+    func testADiskWhoseFileIsGoneIsForgotten() async throws {
+        let model = try makeModel()
+        let kept = try disk(named: "A.d64")
+        let gone = try disk(named: "B.d64")
+        await model.insertDisks([kept, gone])
+        model.emulator.shutdown()
+        try FileManager.default.removeItem(at: gone)
+
+        let again = try makeModelReading()
+        XCTAssertEqual(again.diskList, [kept])
+        XCTAssertEqual(again.diskURL, kept)
+        again.emulator.shutdown()
+    }
+
     func testABlankDiskIsAnEmptyD64() throws {
         let image = try BlankDisk.make(name: "TEST", id: "AB")
         XCTAssertEqual(image.count, 174848)
@@ -218,9 +255,9 @@ final class DriveTests: TemporaryDirectoryTestCase {
         XCTAssertThrowsError(try BlankDisk.make(name: "X", id: "A"))
     }
 
-    /// With the real ROMs, DOS writes to the disk, and the app puts what it wrote in the D64 file.
-    /// Skipped unless TEST_RUNNER_EMU_C64_TEST_ROMS names a ROM directory laid out as the app's.
-    func testWhatDOSWritesIsSavedToTheFile() async throws {
+    /// The real ROMs, copied from the directory named by EMU_C64_TEST_ROMS, which is laid out as
+    /// the app's own; the tests that need them are skipped without it.
+    private func realModel() throws -> AppModel {
         guard let source = ProcessInfo.processInfo.environment["EMU_C64_TEST_ROMS"] else {
             throw XCTSkip("EMU_C64_TEST_ROMS is not set")
         }
@@ -232,7 +269,12 @@ final class DriveTests: TemporaryDirectoryTestCase {
             try FileManager.default.copyItem(
                 at: URL(filePath: source).appending(path: role.defaultRelativePath), to: url)
         }
-        let model = AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+        return AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
+    }
+
+    /// With the real ROMs, DOS writes to the disk, and the app puts what it wrote in the D64 file.
+    func testWhatDOSWritesIsSavedToTheFile() async throws {
+        let model = try realModel()
         let url = try disk(named: "WRITE.d64")
         await model.insertDisk(url)
         XCTAssertNil(model.actionError)
@@ -246,6 +288,35 @@ final class DriveTests: TemporaryDirectoryTestCase {
         let saved = try Disk(Data(contentsOf: url))
         XCTAssertEqual(saved.files.map(\.name), ["HI"])
         XCTAssertNil(model.emulator.status.diskError)
+        model.emulator.shutdown()
+    }
+
+    /// If the D64's folder cannot be written the user is told, and the disk stays in the drive
+    /// with its changes instead of the app trying again on every status.
+    func testAFileThatCannotBeWrittenIsReported() async throws {
+        let model = try realModel()
+        let folder = temporary.appending(path: "locked")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "LOCKED.d64")
+        try BlankDisk.make(name: "LOCKED").write(to: url)
+        await model.insertDisk(url)
+        XCTAssertNil(model.actionError)
+        // An atomic write makes a new file beside the old one, so the folder is what to lock.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        addTeardownBlock {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        }
+        await model.toggleWarp()
+        try await Task.sleep(for: .seconds(1))
+        model.type("10 PRINT 1\nSAVE\"HI\",8\n")
+
+        try await waitFor(model, timeout: 60) { $0.diskError != nil }
+        XCTAssertTrue(
+            model.emulator.status.diskError?.contains("LOCKED.d64") == true,
+            "\(model.emulator.status.diskError ?? "")")
+        // The disk is still in the drive, with what was written to it.
+        try await waitFor(model, timeout: 60) { $0.drive.hasDisk && $0.drive.modified }
         model.emulator.shutdown()
     }
 }

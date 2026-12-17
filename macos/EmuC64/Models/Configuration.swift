@@ -105,9 +105,12 @@ struct Configuration: Codable, Equatable {
     struct Media: Codable, Equatable {
         /// Paths of programs opened lately, newest first.
         var recent: [String]?
+        /// The disks that Next and Previous Disk go through, and the one in the drive, if any.
+        var disks: [String]?
+        var disk: String?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
-            case recent
+            case recent, disks, disk
         }
     }
 
