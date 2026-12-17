@@ -120,6 +120,7 @@ on macOS 15 in CI. Version 0.7.0 and earlier crash on launch on macOS 15.
 | Arrows and Space do not type | A port is set to Keyboard joystick; set it to something else |
 | A game stops at "loading" | Turn on the 1541 drive in **Settings > Machine** and put the game's D64 in it (**Drive > Insert Disk**); tape and fast loaders are not supported |
 | A machine-code program does nothing | Choose Start in the notice, which types `SYS` and the load address; if the program starts elsewhere, type `SYS` and its entry address |
+| A BASIC program freezes at `INPUT#15` or `GET#15` | The drive is off, so nothing answers on device 8 and the KERNAL keeps waiting for it. Turn the drive on in **Settings > Machine** and power on again |
 | Wrong speed or a broken picture | Check the video standard in **Settings > Machine**: much software is PAL only |
 | Finder opens another app | In Finder, **Get Info > Open with > Emu C64** |
 | No sound | Check **Mute** and the volume; **Settings > Diagnostics** shows audio underruns |

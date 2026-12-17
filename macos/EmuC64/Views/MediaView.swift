@@ -78,11 +78,17 @@ struct MediaView: View {
             HStack {
                 Text(media.summary)
                 Spacer()
-                if let url = model.mediaURL, url.pathExtension.lowercased() == "d64" {
+                if let url = model.mediaURL, url.pathExtension.lowercased() == "d64",
+                    !inDrive
+                {
                     Button("Insert in Drive") { Task { await model.insertDisk(url) } }
                         .help("Put this disk in the 1541, so programs can load from it")
                 }
                 Button("Eject") { model.ejectMedia() }
+            }
+            if let state = driveState {
+                Label(state, systemImage: "opticaldiscdrive")
+                    .font(.caption)
             }
             Text("Double-click a program to run it from here. A program that loads more files "
                 + "needs the disk in the drive.")
@@ -90,6 +96,28 @@ struct MediaView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(10)
+    }
+
+    /// The mounted file is the disk in the drive.
+    private var inDrive: Bool {
+        model.mediaURL != nil && model.mediaURL == model.diskURL
+            && model.emulator.mode.drive.hasDisk
+    }
+
+    /// Which disk the drive holds, and whether it has been changed, or nil with no drive.
+    private var driveState: String? {
+        let drive = model.emulator.status.drive
+        guard drive.attached else { return nil }
+        guard drive.hasDisk else { return "The drive is empty." }
+        var text = inDrive ? "This disk is in the drive" : "The drive holds another disk"
+        if let name = model.diskURL?.lastPathComponent, !inDrive {
+            text += ": \(name)"
+        }
+        if drive.writeProtected { text += ", write protected" }
+        if inDrive && drive.modified {
+            text += ". It has been written to: reopen the file to see the new listing"
+        }
+        return text + "."
     }
 
     private func isProgram(_ ids: Set<Int>, on media: any MediaImage) -> Bool {
