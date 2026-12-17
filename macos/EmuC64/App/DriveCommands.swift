@@ -31,6 +31,10 @@ struct DriveCommands: View {
         Button("Previous Disk") { Task { await model.nextDisk(offset: -1) } }
             .keyboardShortcut("[", modifiers: [.command, .shift])
             .disabled(model.diskList.count < 2)
+        if model.diskList.count > 1 {
+            Divider()
+            Button("Clear Disk List") { model.clearDiskList() }
+        }
         if !model.diskList.isEmpty {
             Divider()
             ForEach(model.diskList, id: \.self) { url in

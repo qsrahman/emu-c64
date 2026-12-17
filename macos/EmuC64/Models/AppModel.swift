@@ -56,6 +56,8 @@ final class AppModel {
     private(set) var diskURL: URL?
     /// The disks that Next and Previous Disk go through, in the order they were chosen.
     private(set) var diskList: [URL] = []
+    /// The oldest disks are dropped past this, so the menu and config.json stay short.
+    static let diskListLimit = 10
     @ObservationIgnored private var diskProtected = false
     /// Something to tell the user about the program just opened.
     var programNotice: String?
@@ -671,6 +673,7 @@ final class AppModel {
     /// Puts the first of these in the drive, and makes them the disks that Next Disk goes through.
     func insertDisks(_ urls: [URL]) async {
         guard let first = urls.first else { return }
+        // Those chosen together stay together, whatever their number.
         diskList = urls
         saveDisks()
         await insertDisk(first)
@@ -679,6 +682,8 @@ final class AppModel {
     func insertDisk(_ url: URL) async {
         if !diskList.contains(url) {
             diskList.append(url)
+            // Never the disk being put in: it is the last, and so the newest.
+            diskList = Array(diskList.suffix(Self.diskListLimit))
             saveDisks()
         }
         guard await prepareDrive() else { return }
@@ -686,6 +691,12 @@ final class AppModel {
         if diskURL == url {
             rememberProgram(url)
         }
+    }
+
+    /// Forgets the list, but not the disk in the drive.
+    func clearDiskList() {
+        diskList = diskURL.map { [$0] } ?? []
+        saveDisks()
     }
 
     /// The next or previous of the disks chosen together, wrapping around.

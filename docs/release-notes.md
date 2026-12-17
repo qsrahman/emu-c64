@@ -6,7 +6,7 @@
   the Drive menu: Insert Disk, New Blank Disk, Eject, Write Protected, and Next or Previous Disk for
   a game with several disks, and Load First Program to type `LOAD"*",8,1` and `RUN` for you. With the
   drive on, opening a D64 (File > Open, Finder or drop) puts it in the drive instead of only
-  listing it. The disk in the drive and the swap list are remembered between launches. `LOAD"$",8` and `LOAD"*",8,1` work, and so do `SAVE`, `SCRATCH` and
+  listing it. The disk in the drive and the swap list are remembered between launches (the last 10 disks; Drive > Clear Disk List empties it). `LOAD"$",8` and `LOAD"*",8,1` work, and so do `SAVE`, `SCRATCH` and
   `NEW`; what the drive writes is saved to the D64 file. A light and the track show in the window.
 - The drive is a second computer in the core (CPU, RAM, ROM, two VIA 6522 chips, GCR disk), so it is
   also in save states, which carry the disk with them. Fast loaders and copy protection are not

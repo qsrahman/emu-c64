@@ -7,9 +7,11 @@ struct DriveIndicator: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            // An outline, so the light can be seen off, against a dark picture too.
             Circle()
-                .fill(drive.led ? Color.red : Color.red.opacity(0.2))
-                .frame(width: 9, height: 9)
+                .fill(drive.led ? Color.red : Color.clear)
+                .overlay(Circle().strokeBorder(drive.led ? Color.red : Color.gray, lineWidth: 1.5))
+                .frame(width: 10, height: 10)
             Text(summary)
                 .font(.caption.monospacedDigit())
         }

@@ -247,6 +247,21 @@ final class DriveTests: TemporaryDirectoryTestCase {
         again.emulator.shutdown()
     }
 
+    func testTheDiskListKeepsTheNewestAndCanBeCleared() async throws {
+        let model = try makeModel()
+        let urls = try (0..<(AppModel.diskListLimit + 3)).map { try disk(named: "D\($0).d64") }
+        for url in urls { await model.insertDisk(url) }
+        XCTAssertEqual(model.diskList, Array(urls.suffix(AppModel.diskListLimit)))
+        XCTAssertEqual(model.diskURL, urls.last)
+
+        model.clearDiskList()
+        XCTAssertEqual(model.diskList, [urls.last])
+        let again = try makeModelReading()
+        XCTAssertEqual(again.diskList, [urls.last])
+        again.emulator.shutdown()
+        model.emulator.shutdown()
+    }
+
     func testABlankDiskIsAnEmptyD64() throws {
         let image = try BlankDisk.make(name: "TEST", id: "AB")
         XCTAssertEqual(image.count, 174848)
