@@ -32,6 +32,11 @@ struct MediaView: View {
             .frame(minWidth: 320, minHeight: 300)
             // A selection means nothing in another listing.
             .onChange(of: model.mediaURL) { selection = nil }
+            // The drive's writes reach the file once the motor stops, and the modified flag clears.
+            .onChange(of: model.emulator.status.drive.modified) { was, now in
+                if was && !now { model.reloadMediaFromDrive() }
+            }
+            .onAppear { model.reloadMediaFromDrive() }
         } else {
             ContentUnavailableView {
                 Label("No Media", systemImage: "opticaldiscdrive")
@@ -114,9 +119,6 @@ struct MediaView: View {
             text += ": \(name)"
         }
         if drive.writeProtected { text += ", write protected" }
-        if inDrive && drive.modified {
-            text += ". It has been written to: reopen the file to see the new listing"
-        }
         return text + "."
     }
 

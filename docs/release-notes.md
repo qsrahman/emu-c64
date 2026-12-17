@@ -1,5 +1,10 @@
 # Release notes
 
+## Next version (after 0.7.5)
+
+- The Media window says whether the listed disk is in the drive, and lists it again after the drive
+  has written to it. Drive > Show Disk in Finder reveals the disk's file.
+
 ## 0.7.5
 
 - A 1541 disk drive. Turn it on in Settings > Machine (it needs your 1541 ROM, exactly 16 KiB), then

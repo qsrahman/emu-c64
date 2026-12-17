@@ -484,6 +484,15 @@ final class AppModel {
         }
     }
 
+    /// Reads the mounted disk again if it is the one in the drive, whose writes have just been
+    /// saved to its file, so the listing shows them.
+    func reloadMediaFromDrive() {
+        guard let url = mediaURL, url == diskURL, url.pathExtension.lowercased() == "d64",
+            let disk = try? Disk(Self.read(url, upTo: Disk.largestImage + 1))
+        else { return }
+        media = disk
+    }
+
     func ejectMedia() {
         media = nil
         mediaURL = nil

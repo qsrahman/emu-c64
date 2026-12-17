@@ -14,6 +14,10 @@ struct DriveCommands: View {
         Button("Eject Disk") { Task { await model.ejectDisk() } }
             .keyboardShortcut("e", modifiers: [.command, .shift])
             .disabled(!hasDisk)
+        Button("Show Disk in Finder") {
+            if let url = model.diskURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
+        .disabled(model.diskURL == nil)
         Toggle(
             "Write Protected",
             isOn: Binding(

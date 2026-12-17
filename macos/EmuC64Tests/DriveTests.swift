@@ -306,6 +306,26 @@ final class DriveTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    /// The Media window lists the file as it was opened; after the drive has written to it the
+    /// listing is read again.
+    func testTheMediaListingShowsWhatTheDriveWrote() async throws {
+        let model = try realModel()
+        model.setDriveEnabled(true)
+        let url = try disk(named: "LIST.d64")
+        await model.openFile(url)
+        XCTAssertEqual(model.mediaURL, url)
+        XCTAssertEqual(model.media?.files.count, 0)
+        await model.toggleWarp()
+        try await Task.sleep(for: .seconds(1))
+        model.type("10 PRINT 1\nSAVE\"HI\",8\n")
+        try await waitFor(model, timeout: 60) { $0.drive.modified }
+        try await waitFor(model, timeout: 60) { !$0.drive.modified && !$0.drive.motor }
+
+        model.reloadMediaFromDrive()
+        XCTAssertEqual(model.media?.files.map(\.name), ["HI"])
+        model.emulator.shutdown()
+    }
+
     /// If the D64's folder cannot be written the user is told, and the disk stays in the drive
     /// with its changes instead of the app trying again on every status.
     func testAFileThatCannotBeWrittenIsReported() async throws {
