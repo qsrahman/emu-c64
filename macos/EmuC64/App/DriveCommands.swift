@@ -21,6 +21,9 @@ struct DriveCommands: View {
                 set: { protected in Task { await model.setDiskWriteProtected(protected) } })
         )
         .disabled(!hasDisk && !drive.attached)
+        Button("Load First Program") { model.loadFirstProgram() }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+            .disabled(!drive.hasDisk || !model.emulator.mode.powered)
         Divider()
         Button("Next Disk") { Task { await model.nextDisk(offset: 1) } }
             .keyboardShortcut("]", modifiers: [.command, .shift])

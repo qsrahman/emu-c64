@@ -416,7 +416,15 @@ final class AppModel {
                 await loadStateFile(url)
             case "d64":
                 let disk = try Disk(Self.read(url, upTo: Disk.largestImage + 1))
-                await mount(disk, from: url, mode: mode)
+                if mode == .open && driveEnabled && driveROMUsable {
+                    // With a drive on, opening a disk is putting it in: the machine loads from it.
+                    // It can still be browsed in the Media window.
+                    media = disk
+                    mediaURL = url
+                    await insertDisk(url)
+                } else {
+                    await mount(disk, from: url, mode: mode)
+                }
             case "t64":
                 let archive = try TapeArchive(Self.read(url, upTo: TapeArchive.largestImage + 1))
                 await mount(archive, from: url, mode: mode)
@@ -658,6 +666,13 @@ final class AppModel {
         guard diskList.count > 1 else { return }
         let index = diskURL.flatMap { diskList.firstIndex(of: $0) } ?? 0
         await insertDisk(diskList[(index + offset + diskList.count) % diskList.count])
+    }
+
+    /// Types `LOAD"*",8,1` and `RUN`, as a person would for the first program on a disk. The
+    /// keys wait in the buffer while the drive loads.
+    func loadFirstProgram() {
+        guard emulator.mode.powered, emulator.mode.drive.hasDisk else { return }
+        type("LOAD\"*\",8,1\nRUN\n")
     }
 
     func ejectDisk() async {

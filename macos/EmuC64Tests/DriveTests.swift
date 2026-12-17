@@ -177,6 +177,39 @@ final class DriveTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    func testOpeningADiskWithTheDriveOnPutsItInTheDrive() async throws {
+        let model = try makeModel()
+        model.setDriveEnabled(true)
+        let url = try disk(named: "A.d64")
+        await model.openFile(url)
+        XCTAssertNil(model.actionError)
+        try await waitFor(model) { $0.powered && $0.drive.hasDisk }
+        XCTAssertEqual(model.diskURL, url)
+        // Still there to browse.
+        XCTAssertEqual(model.mediaURL, url)
+        model.emulator.shutdown()
+    }
+
+    func testOpeningADiskWithTheDriveOffOnlyMountsIt() async throws {
+        let model = try makeModel()
+        let url = try disk(named: "A.d64")
+        await model.openFile(url)
+        XCTAssertEqual(model.mediaURL, url)
+        XCTAssertNil(model.diskURL)
+        XCTAssertFalse(model.emulator.status.powered)
+        model.emulator.shutdown()
+    }
+
+    func testLoadingTheFirstProgramNeedsADiskInTheDrive() async throws {
+        let model = try makeModel()
+        model.setDriveEnabled(true)
+        await model.powerOn()
+        try await waitFor(model) { $0.powered && $0.drive.attached }
+        model.loadFirstProgram()  // no disk: does nothing, and does not fail
+        XCTAssertNil(model.actionError)
+        model.emulator.shutdown()
+    }
+
     func testABlankDiskIsAnEmptyD64() throws {
         let image = try BlankDisk.make(name: "TEST", id: "AB")
         XCTAssertEqual(image.count, 174848)
