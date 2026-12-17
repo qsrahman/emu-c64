@@ -1,6 +1,6 @@
 # Release notes
 
-## Next version (after 0.7.3)
+## 0.7.4
 
 - A Start button in the notice for a program that is not BASIC: it starts the program at its load address.
   A program that loads over the stack, like Tiny Bubbles, starts this way too.
