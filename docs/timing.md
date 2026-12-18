@@ -139,8 +139,8 @@ The programs are not part of this repository. Results on 2026-12-18:
 | Interrupts | 26 / 29 |
 | Lorenz 2.15 | 291 / 294 |
 | VIC-II, exit code | 20 / 33 |
-| VIC-II, screenshot | 154 / 199 |
-| **Total** | **671 / 793** |
+| VIC-II, screenshot | 157 / 199 |
+| **Total** | **674 / 793** |
 
 The largest known causes of failure:
 

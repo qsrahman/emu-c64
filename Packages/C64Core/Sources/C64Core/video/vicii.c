@@ -650,6 +650,12 @@ static void vertical_border(C64VicII* vic) {
     }
 }
 
+static void top_compare(C64VicII* vic) {
+    if (vic->line == ((vic->registers[REG_CONTROL1] & 0x08u) ? 51u : 55u)) {
+        vertical_border(vic);
+    }
+}
+
 static unsigned color_of(const C64Byte* registers, unsigned source) {
     return (source & FIXED) ? source & 0x0Fu : registers[source] & 0x0Fu;
 }
@@ -738,9 +744,7 @@ static void finish_cycle(C64VicII* vic) {
         vic->den_seen = true;
     }
     /* The top compare acts in any cycle of its line. */
-    if (vic->line == ((vic->registers[REG_CONTROL1] & 0x08u) ? 51u : 55u)) {
-        vertical_border(vic);
-    }
+    top_compare(vic);
 }
 
 void c64_vicii_tick(C64VicII* vic) {
@@ -755,6 +759,11 @@ void c64_vicii_tick(C64VicII* vic) {
     cycle = &vic->table[vic->cycle - 1];
     actions = cycle->actions;
     check_raster_interrupt(vic);
+    /* The top line is also compared as it starts, before a write in its first cycle can clear
+     * DEN. */
+    if (vic->cycle == 1) {
+        top_compare(vic);
+    }
     /* A light pen input still low as the frame starts latches again, at a fixed position. */
     if (vic->line == 0 && vic->cycle == 2 && !vic->lp_line && !vic->lp_triggered) {
         latch_light_pen(vic, vic->cycles_per_line == 63 ? 2u * 0xD1u : 2u * 0xD5u, 0);

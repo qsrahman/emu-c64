@@ -221,6 +221,21 @@ static void test_a_sprite_multicolor_write_shows_from_the_seventh_pixel(void) {
     TEST_ASSERT_EQUAL_UINT8(4, row[(72 + 6) * 4]);
 }
 
+static void test_the_border_opens_before_a_write_in_line_51_can_clear_den(void) {
+    start(false);
+    c64_vicii_write(&vic, 0x11, 0x1B);
+    run_to(0, 1);
+    run_to(51, 1);
+    TEST_ASSERT_FALSE(vic.vertical_border);
+    start(false);
+    c64_vicii_write(&vic, 0x11, 0x1B);
+    run_to(0, 1);
+    run_to(50, 63);
+    c64_vicii_write(&vic, 0x11, 0x0B);
+    run_to(51, 2);
+    TEST_ASSERT_TRUE(vic.vertical_border);
+}
+
 static void test_den_counts_in_any_cycle_of_line_48(void) {
     start(false);
     run_to(48, 63);
@@ -311,6 +326,7 @@ void run_vicii_tests(void) {
     RUN_TEST(test_undriven_bus_holds_the_last_fetch);
     RUN_TEST(test_a_color_write_shows_from_the_next_pixel);
     RUN_TEST(test_a_mode_write_shows_from_the_fifth_pixel);
+    RUN_TEST(test_the_border_opens_before_a_write_in_line_51_can_clear_den);
     RUN_TEST(test_a_sprite_multicolor_write_shows_from_the_seventh_pixel);
     RUN_TEST(test_the_light_pen_latches_once_per_frame);
     RUN_TEST(test_a_light_pen_held_low_latches_as_the_frame_starts);
