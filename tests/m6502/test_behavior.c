@@ -294,6 +294,44 @@ static void test_cycle_counter_and_boundaries(void) {
 
 /* ---- RDY and line sources ---- */
 
+/* Holds the CPU for a few cycles before its next read, with the IRQ line going low meanwhile. */
+static void hold_with_irq(void) {
+    m6502_set_rdy_hold(cpu, true);
+    m6502_set_irq(cpu, true);
+    for (int i = 0; i < 3; i++) {
+        m6502_tick(cpu);
+    }
+    m6502_set_rdy_hold(cpu, false);
+}
+
+/* NOP: the IRQ arrives while its second cycle is held and is taken right after it. */
+static void test_irq_arriving_while_held_is_taken_after_the_instruction(void) {
+    interrupt_setup(0x20);
+    m6502_tick(cpu);
+    hold_with_irq();
+    m6502_tick(cpu);
+    TEST_ASSERT_EQUAL_UINT(7, step());
+    TEST_ASSERT_EQUAL_HEX16(0x0400, regs().pc);
+}
+
+/* CLI changes I while held in its second cycle, so a waiting IRQ does not wait for the next
+ * instruction; SEI likewise masks one that arrives then. */
+static void test_cli_and_sei_change_i_while_held(void) {
+    interrupt_setup(0x24);
+    poke(PROGRAM, 0x58); /* CLI */
+    m6502_tick(cpu);
+    hold_with_irq();
+    m6502_tick(cpu);
+    TEST_ASSERT_EQUAL_UINT(7, step());
+
+    interrupt_setup(0x20);
+    poke(PROGRAM, 0x78); /* SEI */
+    m6502_tick(cpu);
+    hold_with_irq();
+    m6502_tick(cpu);
+    TEST_ASSERT_EQUAL_UINT(2, step());
+}
+
 /* Runs one instruction with RDY held before every cycle it can stop. Returns the accesses. */
 static unsigned run_stalling(BusAccess* out, unsigned capacity) {
     unsigned count = 0;
@@ -542,6 +580,8 @@ void run_behavior_tests(void) {
     RUN_TEST(test_dummy_accesses);
     RUN_TEST(test_cycle_counter_and_boundaries);
     RUN_TEST(test_rdy_stops_reads_and_never_writes);
+    RUN_TEST(test_irq_arriving_while_held_is_taken_after_the_instruction);
+    RUN_TEST(test_cli_and_sei_change_i_while_held);
     RUN_TEST(test_asserted_nmi_does_not_retrigger);
     RUN_TEST(test_every_opcode_value_is_defined);
     RUN_TEST(test_high_byte_stores);

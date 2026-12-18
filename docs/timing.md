@@ -35,8 +35,10 @@ Not modelled or approximate:
 ## CPU stalls
 
 While the VIC-II holds BA low the CPU repeats its next read and makes no bus access; real hardware
-keeps reading the same address, which matters for registers with read side effects. An IRQ is not
-polled during a held cycle; an NMI edge is still latched.
+keeps reading the same address, which matters for registers with read side effects. The IRQ input is
+still watched, and an NMI edge latched, so an interrupt that arrives then is polled as soon as the CPU
+goes on. `CLI` and `SEI` change I while held in their second cycle ([cpu-6510.md](cpu-6510.md)). The
+VICE `irqdma` programs check this against dumps from real machines.
 
 ## CIA 1 and 2
 
@@ -125,18 +127,17 @@ The programs are not part of this repository. Results on 2026-12-18:
 |---|---|
 | CIA | 86 / 124 |
 | CPU | 93 / 114 |
-| Interrupts | 14 / 29 |
+| Interrupts | 26 / 29 |
 | Lorenz 2.15 | 291 / 294 |
 | VIC-II, exit code | 18 / 33 |
 | VIC-II, screenshot | 133 / 199 |
-| **Total** | **635 / 793** |
+| **Total** | **647 / 793** |
 
 The largest known causes of failure:
 
 - the CIA serial shift register;
 - the VIC-II items listed above;
-- JAM opcodes (`cpujam`), whose bus behavior is not modeled;
-- interrupt timing around DMA (`irqdma`), not yet diagnosed.
+- JAM opcodes (`cpujam`), whose bus behavior is not modeled.
 
 ## Speed
 

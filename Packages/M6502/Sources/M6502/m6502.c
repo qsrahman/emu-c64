@@ -834,6 +834,22 @@ static void sample_interrupts(M6502* cpu) {
     cpu->irq_ready = cpu->irq_line && !flag(cpu, M6502_FLAG_I);
 }
 
+/* The IRQ input is watched while RDY holds the CPU, so one that arrives then is polled as soon as
+ * the CPU goes on. CLI and SEI have nothing to read in their second cycle and change I while held
+ * there, so the new value already decides. */
+static void sample_irq_while_held(M6502* cpu) {
+    bool masked = flag(cpu, M6502_FLAG_I);
+
+    if (cpu->step == 1 && cpu->sequence == SEQ_INSTRUCTION) {
+        if (cpu->opcode.mnemonic == M6502_OP_CLI) {
+            masked = false;
+        } else if (cpu->opcode.mnemonic == M6502_OP_SEI) {
+            return; /* what was seen with I clear stays seen; nothing new is */
+        }
+    }
+    cpu->irq_ready = cpu->irq_line && !masked;
+}
+
 /* Whether the coming cycle drives the bus: the only kind RDY cannot stop. */
 static bool next_cycle_writes(const M6502* cpu) {
     const unsigned step = cpu->step;
@@ -909,6 +925,7 @@ void m6502_tick(M6502* cpu) {
 
     if (cpu->rdy_held && !next_cycle_writes(cpu)) {
         detect_nmi_edge(cpu); /* the edge detector keeps running while the CPU waits */
+        sample_irq_while_held(cpu);
         cpu->held = true;
         cpu->cycles++;
         return;
