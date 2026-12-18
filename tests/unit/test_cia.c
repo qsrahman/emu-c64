@@ -209,6 +209,31 @@ static void test_serial_byte_written_while_shifting_follows_without_a_gap(void) 
     TEST_ASSERT_EQUAL_HEX8(0x08, read(13) & 0x08);
 }
 
+static void test_latch_written_in_the_cycle_of_a_reload_reaches_the_counter(void) {
+    start();
+    load_a(0);
+    write(14, 0x11);
+    ticks(5); /* a latch of zero reloads in every cycle */
+    write(4, 0x14);
+    TEST_ASSERT_EQUAL_UINT(0x14, timer_a());
+}
+
+static void test_reading_the_flags_loses_a_timer_b_flag_but_not_its_interrupt(void) {
+    start();
+    write(6, 3);
+    write(7, 0);
+    ticks(2);
+    write(13, 0x82);
+    write(15, 0x01);
+    while (cia.b.counter != 1) {
+        c64_cia_tick(&cia);
+    }
+    (void)read(13); /* the underflow is in the next cycle */
+    ticks(2);
+    TEST_ASSERT_EQUAL_HEX8(0x00, c64_cia_peek(&cia, 13, 0, 0) & 0x02);
+    TEST_ASSERT_TRUE(cia.irq);
+}
+
 void run_cia_tests(void) {
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_started_timer_counts_after_two_cycles);
@@ -223,4 +248,6 @@ void run_cia_tests(void) {
     RUN_TEST(test_writing_twelve_flips_am_and_pm);
     RUN_TEST(test_writing_the_time_to_the_alarm_raises_it_once);
     RUN_TEST(test_serial_byte_written_while_shifting_follows_without_a_gap);
+    RUN_TEST(test_latch_written_in_the_cycle_of_a_reload_reaches_the_counter);
+    RUN_TEST(test_reading_the_flags_loses_a_timer_b_flag_but_not_its_interrupt);
 }

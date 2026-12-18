@@ -41,7 +41,8 @@ polled during a held cycle; an NMI edge is still latched.
 ## CIA 1 and 2
 
 Modelled: both timers with their start, reload and underflow delays (after Wolfgang Lorenz's "A
-Software Model of the CIA6526"), one-shot, force load, timer B counting timer A, output on port B,
+Software Model of the CIA6526"), one-shot, force load, a latch written in the cycle of a reload, timer B counting timer A, the 6526
+losing a timer B flag when the interrupt register was read a cycle before, output on port B,
 the interrupt registers with the line falling a cycle after the flag, the time-of-day clock and
 alarm (digits that are not BCD, AM and PM, the mains divider), serial output's timing with a
 second byte waiting, the ports with the keyboard matrix (including ghosting) and joysticks, the VIC bank and the
@@ -122,13 +123,13 @@ The programs are not part of this repository. Results on 2026-12-18:
 
 | Group | Passing |
 |---|---|
-| CIA | 79 / 124 |
+| CIA | 86 / 124 |
 | CPU | 93 / 114 |
 | Interrupts | 14 / 29 |
-| Lorenz 2.15 | 287 / 294 |
+| Lorenz 2.15 | 291 / 294 |
 | VIC-II, exit code | 18 / 33 |
 | VIC-II, screenshot | 133 / 199 |
-| **Total** | **624 / 793** |
+| **Total** | **635 / 793** |
 
 The largest known causes of failure:
 

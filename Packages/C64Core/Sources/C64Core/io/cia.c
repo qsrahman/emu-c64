@@ -206,9 +206,17 @@ void c64_cia_tick(C64Cia* cia) {
         }
         serial_underflow(cia);
     }
+    /* The 6526 loses a timer B flag that would be set in the cycle after the interrupt register
+     * was read. The interrupt it causes still happens. */
+    C64Byte lost = 0;
     if (timer_tick(&cia->b, true)) {
-        cia->flags |= FLAG_TB;
+        if (cia->icr_read) {
+            lost = FLAG_TB;
+        } else {
+            cia->flags |= FLAG_TB;
+        }
     }
+    cia->icr_read = false;
     clock_tick(cia);
 
     if (cia->serial_pipe & SERIAL_FLAG_STAGE) {
@@ -220,7 +228,7 @@ void c64_cia_tick(C64Cia* cia) {
         cia->irq = true;
     }
     cia->irq_pipe = (cia->irq_pipe << 1) & 2u;
-    if ((cia->flags & cia->mask) != 0 && !cia->irq) {
+    if (((cia->flags | lost) & cia->mask) != 0 && !cia->irq) {
         cia->irq_pipe |= 2u; /* takes effect in the next cycle */
     }
 }
@@ -289,6 +297,7 @@ C64Byte c64_cia_read(C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pins_b) 
     if (reg == REG_TENTHS) {
         cia->clock.latched = false;
     } else if (reg == REG_ICR) {
+        cia->icr_read = true;
         cia->flags = 0;
         cia->irq = false;
         cia->irq_pipe = 0;
@@ -313,8 +322,21 @@ static void write_control(C64CiaTimer* timer, bool is_b, C64Byte value) {
     }
 }
 
+/* The CPU writes after the timers have run. A latch byte written in the cycle of a reload still
+ * reaches the counter, as it does on the chip. */
+static void write_latch(C64CiaTimer* timer, uint16_t latch) {
+    timer->latch = latch;
+    if (timer->pulse) {
+        timer->counter = latch;
+    }
+}
+
+static void write_timer_low(C64CiaTimer* timer, C64Byte value) {
+    write_latch(timer, (uint16_t)((timer->latch & 0xFF00u) | value));
+}
+
 static void write_timer_high(C64CiaTimer* timer, C64Byte value) {
-    timer->latch = (uint16_t)((timer->latch & 0x00FFu) | ((unsigned)value << 8));
+    write_latch(timer, (uint16_t)((timer->latch & 0x00FFu) | ((unsigned)value << 8)));
     if ((timer->control & CR_START) == 0) {
         timer->load_pipe |= 1u; /* a stopped timer takes the new value */
     }
@@ -361,13 +383,13 @@ void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value) {
             cia->ddr_b = value;
             break;
         case REG_TA_LOW:
-            cia->a.latch = (uint16_t)((cia->a.latch & 0xFF00u) | value);
+            write_timer_low(&cia->a, value);
             break;
         case REG_TA_HIGH:
             write_timer_high(&cia->a, value);
             break;
         case REG_TB_LOW:
-            cia->b.latch = (uint16_t)((cia->b.latch & 0xFF00u) | value);
+            write_timer_low(&cia->b, value);
             break;
         case REG_TB_HIGH:
             write_timer_high(&cia->b, value);
@@ -451,6 +473,7 @@ void c64_cia_save_state(const C64Cia* cia, C64StateWriter* writer) {
     c64_state_put_bool(writer, cia->irq);
     c64_state_put_bool(writer, cia->serial_pending);
     c64_state_put_u32(writer, cia->serial_pipe);
+    c64_state_put_bool(writer, cia->icr_read);
 }
 
 bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader, uint16_t version) {
@@ -476,5 +499,6 @@ bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader, uint16_t version) {
     /* Version 1 ends here: no byte could be waiting behind the one being shifted. */
     cia->serial_pending = version > 1 && c64_state_get_bool(reader);
     cia->serial_pipe = version > 1 ? c64_state_get_u32_max(reader, SERIAL_STAGES) : 0;
+    cia->icr_read = version > 1 && c64_state_get_bool(reader);
     return !reader->error;
 }

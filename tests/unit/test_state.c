@@ -648,10 +648,9 @@ static void test_mutated_states_are_refused_or_run_safely(void) {
     rig_destroy(&rig);
 }
 
-/* Version 1 of the CIA sections ended five bytes earlier, before the serial register was
- * modelled. A state saved then must still load. */
+/* Version 1 of the CIA sections ended six bytes earlier. A state saved then must still load. */
 static void test_a_version_1_cia_section_still_loads(void) {
-    enum { HEADER = 24, SECTION = 16, ADDED = 5 };
+    enum { HEADER = 24, SECTION = 16, ADDED = 6 };
     Rig rig;
     size_t length;
     size_t old_length = HEADER;

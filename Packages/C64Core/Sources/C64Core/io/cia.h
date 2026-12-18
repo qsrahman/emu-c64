@@ -48,6 +48,7 @@ typedef struct C64Cia {
     C64Byte mask;         /* ICR mask */
     unsigned irq_pipe;
     bool irq;
+    bool icr_read; /* in the last cycle, which on the 6526 loses a timer B flag set in this one */
 } C64Cia;
 
 /* cycles_per_mains_tick drives the time of day: the CPU clock over 50 or 60 Hz. */
