@@ -136,6 +136,27 @@ static void test_a_color_write_shows_from_the_next_pixel(void) {
     TEST_ASSERT_EQUAL_UINT8(5, row[80 * 4]);
 }
 
+/* Idle graphics are background in text mode and black in bitmap mode, so the switch shows. */
+static void test_a_mode_write_shows_from_the_fifth_pixel(void) {
+    static uint8_t pixels[C64_VIC_FRAME_WIDTH * 4 * 286];
+
+    start(false);
+    for (uint32_t i = 0; i < 16; i++) {
+        vic.palette[i] = i;
+    }
+    vic.pixels = pixels;
+    c64_vicii_write(&vic, 0x11, 0x1B);
+    c64_vicii_write(&vic, 0x16, 0x08);
+    c64_vicii_write(&vic, 0x21, 0x05);
+    run_to(0, 1);
+    run_to(100, 20); /* below the last bad line's reach after the first frame's top */
+    c64_vicii_write(&vic, 0x11, 0x3B);
+    run_to(100, 23);
+    const uint8_t* row = pixels + (size_t)92 * C64_VIC_FRAME_WIDTH * 4;
+    TEST_ASSERT_EQUAL_UINT8(5, row[75 * 4]);
+    TEST_ASSERT_EQUAL_UINT8(0, row[76 * 4]);
+}
+
 static void test_den_counts_in_any_cycle_of_line_48(void) {
     start(false);
     run_to(48, 63);
@@ -225,6 +246,7 @@ void run_vicii_tests(void) {
     RUN_TEST(test_registers_read_back);
     RUN_TEST(test_undriven_bus_holds_the_last_fetch);
     RUN_TEST(test_a_color_write_shows_from_the_next_pixel);
+    RUN_TEST(test_a_mode_write_shows_from_the_fifth_pixel);
     RUN_TEST(test_den_counts_in_any_cycle_of_line_48);
     RUN_TEST(test_a_late_bad_line_reads_ff_at_first);
     RUN_TEST(test_sprite_crunch_mixes_the_counters);

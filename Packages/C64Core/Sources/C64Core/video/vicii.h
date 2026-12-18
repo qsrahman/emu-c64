@@ -47,6 +47,8 @@ typedef struct C64VicSprite {
     unsigned pair;
 } C64VicSprite;
 
+#define C64_VIC_LATE_PIXELS 4
+
 typedef struct C64VicII {
     C64VicMemory memory;
     /* Model */
@@ -96,6 +98,13 @@ typedef struct C64VicII {
     unsigned pending_row; /* the framebuffer row pending_out is in, while it is not NULL */
     int pending_column;
     C64Byte pending_old[0x40]; /* the registers as they were, for the first pixel */
+    /* A write to the mode bits shows from partway through the cycle it is made in, so what made
+     * each of the last four graphics pixels is kept until the CPU has had its turn. Not saved:
+     * a state is taken after that turn. */
+    uint16_t late_cell[C64_VIC_LATE_PIXELS];
+    uint8_t late_shift[C64_VIC_LATE_PIXELS];
+    uint8_t late_sample[C64_VIC_LATE_PIXELS]; /* bit 0: odd pixel; bits 1-2: the pair latched */
+    uint8_t late_graphics;                    /* bit n: late pixel n shows graphics */
 
     C64VicSprite sprites[8];
 

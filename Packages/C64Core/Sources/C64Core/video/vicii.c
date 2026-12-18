@@ -189,6 +189,82 @@ C64Byte c64_vicii_read(C64VicII* vic, unsigned reg) {
     return value;
 }
 
+/* A color source: a color register's number, or FIXED plus one of the sixteen colors. */
+#define FIXED 0x40u
+
+typedef struct Dot {
+    unsigned color;  /* a color source */
+    bool foreground; /* for sprite priority and collisions */
+} Dot;
+
+/* The color of a graphics pixel in the display mode the control registers select. */
+static Dot mode_dot(C64Byte control1, C64Byte control2, unsigned cell, unsigned shift,
+                    unsigned pair) {
+    const bool extended = (control1 & 0x40u) != 0;
+    const bool bitmap = (control1 & 0x20u) != 0;
+    const bool multicolor = (control2 & 0x10u) != 0;
+    const unsigned low = cell & 0x0Fu;
+    const unsigned high = (cell >> 4) & 0x0Fu;
+    const unsigned color = (cell >> 8) & 0x0Fu;
+    Dot dot = { FIXED, false }; /* black */
+    /* In multicolor text, cells with a color below 8 stay single color. */
+    const bool pairs = multicolor && (bitmap || (color & 8u) != 0);
+    const unsigned value = pairs ? pair : shift >> 7;
+
+    dot.foreground = pairs ? value >= 2 : value != 0;
+    if (extended && (bitmap || multicolor)) {
+        return dot; /* invalid modes show black */
+    }
+    if (bitmap) {
+        if (!multicolor) {
+            dot.color = FIXED | (value ? high : low);
+        } else {
+            dot.color = value == 0 ? REG_BACKGROUND0
+                                   : FIXED | (value == 1   ? high
+                                              : value == 2 ? low
+                                                           : color);
+        }
+    } else if (pairs) {
+        dot.color = value == 3 ? FIXED | (color & 7u) : REG_BACKGROUND0 + value;
+    } else if (value) {
+        dot.color = FIXED | (multicolor ? color & 7u : color);
+    } else {
+        /* Extended color mode picks the background with the top two bits of the code. */
+        dot.color = REG_BACKGROUND0 + (extended ? (cell >> 6) & 3u : 0);
+    }
+    return dot;
+}
+
+/* The mode bits as pixel p sees them after a write in its cycle: each switches at its own pixel.
+ * The pixels were measured against the VICE videomode programs' reference images. */
+static C64Byte switched(C64Byte old, C64Byte now, C64Byte bit, unsigned set, unsigned clear,
+                        unsigned p) {
+    return (C64Byte)((p >= ((now & bit) ? set : clear) ? now : old) & bit);
+}
+
+/* Called for a CPU write to a control register, with what the registers held before it: redoes the
+ * color of the graphics pixels of this cycle that the new mode reaches. */
+static void apply_late_mode(C64VicII* vic, C64Byte old1, C64Byte old2) {
+    const C64Byte now1 = vic->registers[REG_CONTROL1];
+    const C64Byte now2 = vic->registers[REG_CONTROL2];
+
+    if ((((old1 ^ now1) & 0x60u) | ((old2 ^ now2) & 0x10u)) == 0) {
+        return;
+    }
+    for (unsigned n = 0; n < C64_VIC_LATE_PIXELS; n++) {
+        const unsigned p = 8 - C64_VIC_LATE_PIXELS + n;
+        if ((vic->late_graphics & (1u << n)) == 0) {
+            continue;
+        }
+        const C64Byte control1 =
+            (C64Byte)(switched(old1, now1, 0x40, 4, 6, p) | switched(old1, now1, 0x20, 4, 6, p));
+        const C64Byte control2 = switched(old2, now2, 0x10, 5, 4, p);
+        vic->pending[p] = (uint8_t)mode_dot(control1, control2, vic->late_cell[n],
+                                            vic->late_shift[n], vic->late_sample[n] >> 1u)
+                              .color;
+    }
+}
+
 void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value) {
     reg &= 0x3Fu;
     if (reg >= REG_FIRST_UNUSED || reg == REG_SPRITE_COLLISION || reg == REG_BACKGROUND_COLLISION) {
@@ -198,7 +274,12 @@ void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value) {
         vic->irq_latch &= (C64Byte)~value;
         return;
     }
+    const C64Byte old1 = vic->registers[REG_CONTROL1];
+    const C64Byte old2 = vic->registers[REG_CONTROL2];
     vic->registers[reg] = value;
+    if (reg == REG_CONTROL1 || reg == REG_CONTROL2) {
+        apply_late_mode(vic, old1, old2);
+    }
     if (reg == REG_CONTROL1 || reg == REG_RASTER) {
         const unsigned compare =
             vic->registers[REG_RASTER] | ((vic->registers[REG_CONTROL1] & 0x80u) << 1);
@@ -386,63 +467,22 @@ static void video_matrix_logic(C64VicII* vic, unsigned actions) {
 
 /* ---- drawing ---- */
 
-/* A color source: a color register's number, or FIXED plus one of the sixteen colors. */
-#define FIXED 0x40u
-
-typedef struct Dot {
-    unsigned color;  /* a color source */
-    bool foreground; /* for sprite priority and collisions */
-} Dot;
-
-/* The next graphics pixel, from the shifter and the display mode. */
-static Dot graphics_dot(C64VicII* vic) {
-    const C64Byte control1 = vic->registers[REG_CONTROL1];
-    const bool extended = (control1 & 0x40u) != 0;
-    const bool bitmap = (control1 & 0x20u) != 0;
-    const bool multicolor = (vic->registers[REG_CONTROL2] & 0x10u) != 0;
-    const unsigned cell = vic->shift_matrix;
-    const unsigned low = cell & 0x0Fu;
-    const unsigned high = (cell >> 4) & 0x0Fu;
-    const unsigned color = (cell >> 8) & 0x0Fu;
-    Dot dot = { FIXED, false }; /* black */
-    /* In multicolor text, cells with a color below 8 stay single color. */
-    const bool pairs = multicolor && (bitmap || (color & 8u) != 0);
-    unsigned value;
-
-    if (pairs) {
-        if ((vic->shift_phase & 1u) == 0) {
-            vic->shift_pair = vic->shift >> 6;
-        }
-        value = vic->shift_pair;
-        dot.foreground = value >= 2;
-    } else {
-        value = vic->shift >> 7;
-        dot.foreground = value != 0;
-    }
+/* The next graphics pixel, from the shifter. p is its place in the cycle. */
+static Dot graphics_dot(C64VicII* vic, unsigned p) {
     /* Pairs are consumed one bit per pixel too, but sampled every other pixel. */
+    if ((vic->shift_phase & 1u) == 0) {
+        vic->shift_pair = vic->shift >> 6;
+    }
+    if (p >= 8 - C64_VIC_LATE_PIXELS) {
+        const unsigned n = p - (8 - C64_VIC_LATE_PIXELS);
+        vic->late_cell[n] = vic->shift_matrix;
+        vic->late_shift[n] = vic->shift;
+        vic->late_sample[n] = (uint8_t)((vic->shift_phase & 1u) | (vic->shift_pair << 1));
+    }
+    const Dot dot = mode_dot(vic->registers[REG_CONTROL1], vic->registers[REG_CONTROL2],
+                             vic->shift_matrix, vic->shift, vic->shift_pair);
     vic->shift = (C64Byte)(vic->shift << 1);
     vic->shift_phase++;
-
-    if (extended && (bitmap || multicolor)) {
-        return dot; /* invalid modes show black */
-    }
-    if (bitmap) {
-        if (!multicolor) {
-            dot.color = FIXED | (value ? high : low);
-        } else {
-            dot.color = value == 0 ? REG_BACKGROUND0
-                                   : FIXED | (value == 1   ? high
-                                              : value == 2 ? low
-                                                           : color);
-        }
-    } else if (pairs) {
-        dot.color = value == 3 ? FIXED | (color & 7u) : REG_BACKGROUND0 + value;
-    } else if (value) {
-        dot.color = FIXED | (multicolor ? color & 7u : color);
-    } else {
-        /* Extended color mode picks the background with the top two bits of the code. */
-        dot.color = REG_BACKGROUND0 + (extended ? (cell >> 6) & 3u : 0);
-    }
     return dot;
 }
 
@@ -579,6 +619,7 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
     }
     vic->pending_column = column;
     memcpy(vic->pending_old, vic->registers, sizeof vic->pending_old);
+    vic->late_graphics = 0;
     for (unsigned p = 0; p < 8; p++) {
         const unsigned x = cycle->x + p;
         Dot dot;
@@ -598,14 +639,18 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
                 vic->main_border = false;
             }
         }
-        dot = graphics_dot(vic);
+        dot = graphics_dot(vic, p);
         if (vic->vertical_border) {
             dot.color = REG_BACKGROUND0;
             dot.foreground = false;
         }
         color = add_sprites(vic, x, dot);
+        const bool graphics = !vic->vertical_border && !vic->main_border && color == dot.color;
         if (vic->main_border) {
             color = REG_BORDER_COLOR;
+        }
+        if (graphics && p >= 8 - C64_VIC_LATE_PIXELS) {
+            vic->late_graphics |= (uint8_t)(1u << (p - (8 - C64_VIC_LATE_PIXELS)));
         }
         vic->pending[p] = (uint8_t)color;
     }
@@ -803,6 +848,7 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader) {
     }
     vic->pending_column = (int)c64_state_get_u32_max(reader, COLUMN_LIMIT) - COLUMN_BIAS;
     c64_state_get_bytes(reader, vic->pending_old, sizeof vic->pending_old);
+    vic->late_graphics = 0;
 
     for (unsigned n = 0; n < 8; n++) {
         C64VicSprite* sprite = &vic->sprites[n];

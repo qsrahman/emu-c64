@@ -22,12 +22,15 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
 - BA holding the CPU on reads while writes continue;
 - all graphics modes, scrolling, both border flip-flops, sprite priority and collisions;
 - color register writes showing from the second pixel of the cycle they are made in;
+- `ECM`, `BMM` and `MCM` writes changing the color of graphics pixels from the fifth to the seventh
+  pixel of that cycle, at offsets fitted to the VICE `videomode` reference images;
 - raster and collision interrupts, and the last fetch left on the data bus.
 
 Not modelled or approximate:
 
-- mode, scroll, priority and memory pointer writes take effect from the next cycle, later than on
-  the chip;
+- scroll, priority and memory pointer writes take effect from the next cycle, later than on the
+  chip; a mode write's late pixels change color only, not sprite priority, collisions or the shifter,
+  and `videomode` still differs from the references by a few pixels;
 - FLD by late `$D011` writes, sprite stretching and multiplexing corner cases;
 - refresh addresses (refresh cycles read `$3FFF`), the light pen, the 6567R56A and the 8565/8562;
 - the palette is a fixed table, without PAL color blending.
@@ -130,8 +133,8 @@ The programs are not part of this repository. Results on 2026-12-18:
 | Interrupts | 26 / 29 |
 | Lorenz 2.15 | 291 / 294 |
 | VIC-II, exit code | 18 / 33 |
-| VIC-II, screenshot | 133 / 199 |
-| **Total** | **647 / 793** |
+| VIC-II, screenshot | 134 / 199 |
+| **Total** | **648 / 793** |
 
 The largest known causes of failure:
 
