@@ -157,6 +157,44 @@ static void test_a_mode_write_shows_from_the_fifth_pixel(void) {
     TEST_ASSERT_EQUAL_UINT8(0, row[76 * 4]);
 }
 
+static void pulse_light_pen(void) {
+    c64_vicii_set_light_pen(&vic, false);
+    c64_vicii_set_light_pen(&vic, true);
+}
+
+static void test_the_light_pen_latches_once_per_frame(void) {
+    start(false);
+    run_to(100, 20);
+    pulse_light_pen();
+    /* The position one cycle on: X 8 * (21 - 14), plus the latch's four pixels, halved. */
+    TEST_ASSERT_EQUAL_UINT8(30, c64_vicii_peek(&vic, 0x13));
+    TEST_ASSERT_EQUAL_UINT8(100, c64_vicii_peek(&vic, 0x14));
+    TEST_ASSERT_BITS_HIGH(0x08, c64_vicii_peek(&vic, 0x19));
+    run_to(120, 20);
+    pulse_light_pen();
+    TEST_ASSERT_EQUAL_UINT8(100, c64_vicii_peek(&vic, 0x14));
+    run_to(311, 20);
+    pulse_light_pen(); /* the last line takes none */
+    TEST_ASSERT_EQUAL_UINT8(100, c64_vicii_peek(&vic, 0x14));
+}
+
+static void test_a_light_pen_held_low_latches_as_the_frame_starts(void) {
+    start(false);
+    run_to(100, 20);
+    c64_vicii_set_light_pen(&vic, false);
+    run_to(0, 2);
+    TEST_ASSERT_EQUAL_UINT8(0xD1, c64_vicii_peek(&vic, 0x13));
+    TEST_ASSERT_EQUAL_UINT8(0, c64_vicii_peek(&vic, 0x14));
+}
+
+static void test_the_raster_counter_returns_to_0_a_cycle_late(void) {
+    start(false);
+    run_to(0, 1);
+    TEST_ASSERT_EQUAL_UINT8(311 & 0xFF, c64_vicii_peek(&vic, 0x12));
+    run_to(0, 2);
+    TEST_ASSERT_EQUAL_UINT8(0, c64_vicii_peek(&vic, 0x12));
+}
+
 static void test_den_counts_in_any_cycle_of_line_48(void) {
     start(false);
     run_to(48, 63);
@@ -247,6 +285,9 @@ void run_vicii_tests(void) {
     RUN_TEST(test_undriven_bus_holds_the_last_fetch);
     RUN_TEST(test_a_color_write_shows_from_the_next_pixel);
     RUN_TEST(test_a_mode_write_shows_from_the_fifth_pixel);
+    RUN_TEST(test_the_light_pen_latches_once_per_frame);
+    RUN_TEST(test_a_light_pen_held_low_latches_as_the_frame_starts);
+    RUN_TEST(test_the_raster_counter_returns_to_0_a_cycle_late);
     RUN_TEST(test_den_counts_in_any_cycle_of_line_48);
     RUN_TEST(test_a_late_bad_line_reads_ff_at_first);
     RUN_TEST(test_sprite_crunch_mixes_the_counters);

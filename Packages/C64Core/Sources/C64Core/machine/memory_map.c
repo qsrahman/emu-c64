@@ -44,6 +44,14 @@ void machine_port_pins(const C64Machine* m, unsigned chip, C64Byte* a, C64Byte* 
     }
 }
 
+void machine_update_light_pen(C64Machine* m) {
+    C64Byte a;
+    C64Byte b;
+
+    machine_port_pins(m, 0, &a, &b);
+    c64_vicii_set_light_pen(&m->vic, (b & 0x10u) != 0);
+}
+
 /* ---- I/O area, $D000-$DFFF ---- */
 
 /* The SID sees one control port's POT lines at a time, chosen by CIA 1's port A bits 7 and 6: 01
@@ -96,6 +104,9 @@ static void io_write(C64Machine* m, C64Word address, C64Byte value) {
         m->color[address & (COLOR_RAM_SIZE - 1u)] = value & 0x0Fu;
     } else if (page == 0xC || page == 0xD) {
         c64_cia_write(&m->cia[page - 0xC], address, value);
+        if (page == 0xC) {
+            machine_update_light_pen(m);
+        }
     }
 }
 

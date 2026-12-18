@@ -648,9 +648,10 @@ static void test_mutated_states_are_refused_or_run_safely(void) {
     rig_destroy(&rig);
 }
 
-/* Version 1 of the CIA sections ended six bytes earlier. A state saved then must still load. */
-static void test_a_version_1_cia_section_still_loads(void) {
-    enum { HEADER = 24, SECTION = 16, ADDED = 6 };
+/* Version 1 of the CIA sections ended six bytes earlier, and of the VIC-II section two. A state saved
+ * then must still load. */
+static void test_version_1_chip_sections_still_load(void) {
+    enum { HEADER = 24, SECTION = 16, CIA_ADDED = 6, VIC_ADDED = 2 };
     Rig rig;
     size_t length;
     size_t old_length = HEADER;
@@ -671,8 +672,9 @@ static void test_a_version_1_cia_section_still_loads(void) {
         memcpy(&payload, good + at + 8, 4); /* the test machine is little-endian */
         kept = payload;
         memcpy(old + old_length, good + at, SECTION + payload);
-        if (memcmp(good + at, "CIA", 3) == 0) {
-            kept -= ADDED;
+        const bool cia = memcmp(good + at, "CIA", 3) == 0;
+        if (cia || memcmp(good + at, "VIC ", 4) == 0) {
+            kept -= cia ? CIA_ADDED : VIC_ADDED;
             old[old_length + 4] = 1; /* version */
             memcpy(old + old_length + 8, &kept, 4);
             fix_section_crc(old, old_length + SECTION + kept, old_length);
@@ -688,7 +690,7 @@ static void test_a_version_1_cia_section_still_loads(void) {
         header_crc = c64_crc32(old, 20);
         memcpy(old + 20, &header_crc, 4);
     }
-    TEST_ASSERT_EQUAL_UINT(length - 2 * ADDED, old_length);
+    TEST_ASSERT_EQUAL_UINT(length - 2 * CIA_ADDED - VIC_ADDED, old_length);
     TEST_ASSERT_EQUAL_INT_MESSAGE(
         C64_RESULT_OK, c64_machine_load_state(rig.machine, old, old_length, &error), error.message);
     free(good);
@@ -765,6 +767,6 @@ void run_state_tests(void) {
     RUN_TEST(test_damage_is_found_and_changes_nothing);
     RUN_TEST(test_impossible_contents_are_refused);
     RUN_TEST(test_mutated_states_are_refused_or_run_safely);
-    RUN_TEST(test_a_version_1_cia_section_still_loads);
+    RUN_TEST(test_version_1_chip_sections_still_load);
     RUN_TEST(test_an_unknown_optional_section_is_skipped_and_a_required_one_refused);
 }

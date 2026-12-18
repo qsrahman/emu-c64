@@ -24,6 +24,8 @@ enum {
     REG_EXPAND_Y = 0x17,
     REG_POINTERS = 0x18,
     REG_IRQ_STATUS = 0x19,
+    REG_LIGHT_PEN_X = 0x13,
+    REG_LIGHT_PEN_Y = 0x14,
     REG_IRQ_ENABLE = 0x1A,
     REG_PRIORITY = 0x1B,
     REG_MULTICOLOR = 0x1C,
@@ -44,7 +46,7 @@ enum {
 /* The cycle whose write to $D017 reaches the sprite counters as they are being updated. */
 #define CRUNCH_CYCLE 15u
 
-enum { IRQ_RASTER = 0x01, IRQ_BACKGROUND = 0x02, IRQ_SPRITE = 0x04 };
+enum { IRQ_RASTER = 0x01, IRQ_BACKGROUND = 0x02, IRQ_SPRITE = 0x04, IRQ_LIGHT_PEN = 0x08 };
 
 /* Framebuffer column 0 is this many pixels into a raster line: 24 pixels before cycle 14. */
 #define FIRST_COLUMN_PIXEL 80
@@ -136,6 +138,30 @@ void c64_vicii_reset(C64VicII* vic) {
     vic->ba_age = 0;
     vic->frame_done = false;
     vic->pending_out = NULL;
+    vic->lp_line = true;
+    vic->lp_triggered = false;
+}
+
+/* The offset and the frame start values are those of the 6569 and 6567 dumps in the VICE
+ * "lightpen" program. */
+static void latch_light_pen(C64VicII* vic, unsigned x, unsigned line) {
+    vic->lp_triggered = true;
+    vic->registers[REG_LIGHT_PEN_X] = (C64Byte)(x >> 1);
+    vic->registers[REG_LIGHT_PEN_Y] = (C64Byte)line;
+    vic->irq_latch |= IRQ_LIGHT_PEN;
+}
+
+void c64_vicii_set_light_pen(C64VicII* vic, bool level) {
+    const bool fell = vic->lp_line && !level;
+
+    vic->lp_line = level;
+    /* The position is taken in the cycle after the edge, and the last line takes none. */
+    if (!fell || vic->lp_triggered || vic->cycle == 0 || vic->line == vic->lines - 1u ||
+        (vic->line == 0 && vic->cycle == 1)) { /* the frame start takes this one */
+        return;
+    }
+    const bool wraps = vic->cycle == vic->cycles_per_line;
+    latch_light_pen(vic, vic->table[wraps ? 0 : vic->cycle].x + 4u, vic->line + (wraps ? 1u : 0u));
 }
 
 bool c64_vicii_irq(const C64VicII* vic) {
@@ -143,6 +169,11 @@ bool c64_vicii_irq(const C64VicII* vic) {
 }
 
 /* ---- registers ---- */
+
+/* The raster counter goes back to 0 one cycle into the first line. */
+static unsigned raster_counter(const C64VicII* vic) {
+    return vic->line == 0 && vic->cycle == 1 ? vic->lines - 1u : vic->line;
+}
 
 C64Byte c64_vicii_peek(const C64VicII* vic, unsigned reg) {
     reg &= 0x3Fu;
@@ -153,13 +184,10 @@ C64Byte c64_vicii_peek(const C64VicII* vic, unsigned reg) {
         return (C64Byte)(vic->registers[reg] | 0xF0u);
     }
     switch (reg) {
-        case 0x13:
-        case 0x14:
-            return 0; /* no light pen */
         case REG_CONTROL1:
-            return (C64Byte)((vic->registers[reg] & 0x7Fu) | ((vic->line >> 1) & 0x80u));
+            return (C64Byte)((vic->registers[reg] & 0x7Fu) | ((raster_counter(vic) >> 1) & 0x80u));
         case REG_RASTER:
-            return (C64Byte)(vic->line & 0xFFu);
+            return (C64Byte)(raster_counter(vic) & 0xFFu);
         case REG_CONTROL2:
             return (C64Byte)(vic->registers[reg] | 0xC0u);
         case REG_POINTERS:
@@ -267,7 +295,8 @@ static void apply_late_mode(C64VicII* vic, C64Byte old1, C64Byte old2) {
 
 void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value) {
     reg &= 0x3Fu;
-    if (reg >= REG_FIRST_UNUSED || reg == REG_SPRITE_COLLISION || reg == REG_BACKGROUND_COLLISION) {
+    if (reg >= REG_FIRST_UNUSED || reg == REG_LIGHT_PEN_X || reg == REG_LIGHT_PEN_Y ||
+        reg == REG_SPRITE_COLLISION || reg == REG_BACKGROUND_COLLISION) {
         return;
     }
     if (reg == REG_IRQ_STATUS) {
@@ -380,6 +409,7 @@ static void advance_position(C64VicII* vic) {
         vic->line = 0;
         vic->vc_base = 0;
         vic->den_seen = false;
+        vic->lp_triggered = false;
     }
 }
 
@@ -678,6 +708,10 @@ void c64_vicii_tick(C64VicII* vic) {
     cycle = &vic->table[vic->cycle - 1];
     actions = cycle->actions;
     check_raster_interrupt(vic);
+    /* A light pen input still low as the frame starts latches again, at a fixed position. */
+    if (vic->line == 0 && vic->cycle == 2 && !vic->lp_line && !vic->lp_triggered) {
+        latch_light_pen(vic, vic->cycles_per_line == 63 ? 2u * 0xD1u : 2u * 0xD5u, 0);
+    }
     const bool display = vic->display_state;
     check_bad_line(vic);
     video_matrix_logic(vic, actions);
@@ -801,9 +835,11 @@ void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer) {
     c64_state_put_u8(writer, vic->data_bus);
     c64_state_put_bool(writer, vic->ba);
     c64_state_put_u32(writer, vic->ba_age);
+    c64_state_put_bool(writer, vic->lp_line);
+    c64_state_put_bool(writer, vic->lp_triggered);
 }
 
-bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader) {
+bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t version) {
     uint32_t row;
 
     vic->cycle = c64_state_get_u32_max(reader, vic->cycles_per_line);
@@ -869,6 +905,8 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader) {
     vic->data_bus = c64_state_get_u8(reader);
     vic->ba = c64_state_get_bool(reader);
     vic->ba_age = c64_state_get_u32(reader);
+    vic->lp_line = version < 2 || c64_state_get_bool(reader);
+    vic->lp_triggered = version >= 2 && c64_state_get_bool(reader);
     if (reader->error) {
         return false;
     }

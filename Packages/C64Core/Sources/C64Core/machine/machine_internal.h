@@ -99,5 +99,7 @@ void machine_update_banking(C64Machine* m);
 void machine_sync_iec(C64Machine* m);
 /* The levels on a CIA's port pins; chip is 0 or 1. */
 void machine_port_pins(const C64Machine* m, unsigned chip, C64Byte* a, C64Byte* b);
+/* Passes CIA 1's port B bit 4 on to the VIC-II; call after anything that can move it. */
+void machine_update_light_pen(C64Machine* m);
 
 #endif

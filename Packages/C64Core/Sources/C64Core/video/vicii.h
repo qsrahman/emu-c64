@@ -108,6 +108,9 @@ typedef struct C64VicII {
 
     C64VicSprite sprites[8];
 
+    bool lp_line;      /* the level of the light pen input, which idles high */
+    bool lp_triggered; /* it has latched a position in this frame */
+
     C64Byte data_bus; /* the last first-half fetch: what an undriven read returns */
     bool ba;          /* true while the chip holds BA low */
     unsigned ba_age;  /* cycles BA has been low for, before this one */
@@ -132,12 +135,18 @@ int c64_vicii_column(unsigned cycle);
 C64Byte c64_vicii_peek(const C64VicII* vic, unsigned reg);
 C64Byte c64_vicii_read(C64VicII* vic, unsigned reg);
 void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value);
+/* The light pen input (CIA 1 port B bit 4, shared with control port 1's fire button). A falling
+ * edge latches the beam position into $D013/$D014, once per frame. */
+void c64_vicii_set_light_pen(C64VicII* vic, bool level);
+
+/* The version the VIC-II writes; the load takes this or an older one. */
+#define C64_VICII_STATE_VERSION 2
 
 /* Save states. The model (PAL or NTSC, the cycle table), the memory callbacks, the palette and the
  * framebuffer are not state. The load fills *vic, which must be a copy of the live chip: it
  * re-aims the pending pixels at vic->pixels, so set that first. It returns false if the bytes are
  * not a state the chip can be in. */
 void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer);
-bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader);
+bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t version);
 
 #endif

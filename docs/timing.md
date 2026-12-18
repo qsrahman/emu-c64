@@ -21,6 +21,9 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
 - sprite pointer and data fetches, DMA, Y expansion, sprite crunch and BA;
 - BA holding the CPU on reads while writes continue;
 - all graphics modes, scrolling, both border flip-flops, sprite priority and collisions;
+- the light pen latch (`$D013`, `$D014` and its interrupt), driven by CIA 1's port B bit 4: once per
+  frame, not on the last line, and again as a frame starts if the line is still low;
+- the raster counter going back to 0 one cycle into the first line;
 - color register writes showing from the second pixel of the cycle they are made in;
 - `ECM`, `BMM` and `MCM` writes changing the color of graphics pixels from the fifth to the seventh
   pixel of that cycle, at offsets fitted to the VICE `videomode` reference images;
@@ -32,7 +35,7 @@ Not modelled or approximate:
   chip; a mode write's late pixels change color only, not sprite priority, collisions or the shifter,
   and `videomode` still differs from the references by a few pixels;
 - FLD by late `$D011` writes, sprite stretching and multiplexing corner cases;
-- refresh addresses (refresh cycles read `$3FFF`), the light pen, the 6567R56A and the 8565/8562;
+- refresh addresses (refresh cycles read `$3FFF`), the 6567R56A and the 8565/8562;
 - the palette is a fixed table, without PAL color blending.
 
 ## CPU stalls
@@ -129,12 +132,12 @@ The programs are not part of this repository. Results on 2026-12-18:
 | Group | Passing |
 |---|---|
 | CIA | 86 / 124 |
-| CPU | 93 / 114 |
+| CPU | 94 / 114 |
 | Interrupts | 26 / 29 |
 | Lorenz 2.15 | 291 / 294 |
-| VIC-II, exit code | 18 / 33 |
-| VIC-II, screenshot | 134 / 199 |
-| **Total** | **648 / 793** |
+| VIC-II, exit code | 20 / 33 |
+| VIC-II, screenshot | 141 / 199 |
+| **Total** | **658 / 793** |
 
 The largest known causes of failure:
 

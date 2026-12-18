@@ -15,8 +15,8 @@ not run.
 | Memory | 64 KiB, no expansion |
 
 The 1541 is emulated as a computer of its own (byte-accurate disk, not bit-accurate) and runs the
-real DOS. Not emulated: datasette, cartridges, paddles, mouse, light pen, user port and
-REU. The 6567R56A, 8565/8562 and 6526A revisions are not modeled.
+real DOS. Not emulated: datasette, cartridges, paddles, mouse, pointing with a light pen (the
+VIC-II's latch works), user port and REU. The 6567R56A, 8565/8562 and 6526A revisions are not modeled.
 
 ## Files
 
@@ -64,7 +64,7 @@ table, anything that writes (beyond `SAVE`, `SCRATCH` and `NEW`).
 
 ## Test results
 
-[Timing](timing.md#test-programs) has the VICE test suite results by group: 648 of 793 applicable
+[Timing](timing.md#test-programs) has the VICE test suite results by group: 658 of 793 applicable
 programs passed on 2026-12-18. [CPU](cpu-6510.md#validation) has the processor's test suites, and
 which undocumented opcodes are exact, approximate or unstable.
 

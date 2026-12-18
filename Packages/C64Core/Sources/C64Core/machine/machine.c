@@ -459,11 +459,13 @@ void c64_machine_set_key(C64Machine* machine, C64Key key, bool pressed) {
     } else {
         c64_keyboard_set_key(&machine->keyboard, key, pressed);
     }
+    machine_update_light_pen(machine);
 }
 
 void c64_machine_set_joystick(C64Machine* machine, unsigned port, unsigned switches) {
     if (machine != NULL) {
         c64_keyboard_set_joystick(&machine->keyboard, port, switches);
+        machine_update_light_pen(machine);
     }
 }
 

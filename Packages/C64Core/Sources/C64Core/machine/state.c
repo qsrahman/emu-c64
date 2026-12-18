@@ -47,7 +47,7 @@ static const struct {
     [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), 1, true, true, 0 },
     [SECTION_RAM] = { FOURCC('R', 'A', 'M', ' '), 1, true, true, 0 },
     [SECTION_COLOR] = { FOURCC('C', 'R', 'A', 'M'), 1, true, true, 0 },
-    [SECTION_VIC] = { FOURCC('V', 'I', 'C', ' '), 1, true, true, 0 },
+    [SECTION_VIC] = { FOURCC('V', 'I', 'C', ' '), C64_VICII_STATE_VERSION, true, true, 1 },
     [SECTION_CIA1] = { FOURCC('C', 'I', 'A', '1'), C64_CIA_STATE_VERSION, true, true, 1 },
     [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), C64_CIA_STATE_VERSION, true, true, 1 },
     [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), 1, true, true, 0 },
@@ -577,7 +577,8 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     }
     vic = machine->vic;
     reader = section_reader(&parsed, SECTION_VIC);
-    if (!c64_vicii_load_state(&vic, &reader) || !c64_state_reader_done(&reader)) {
+    if (!c64_vicii_load_state(&vic, &reader, parsed.section[SECTION_VIC].version) ||
+        !c64_state_reader_done(&reader)) {
         return damaged(error, "VIC-II");
     }
     for (unsigned i = 0; i < 2; i++) {
