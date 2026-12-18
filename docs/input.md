@@ -99,6 +99,10 @@ The `input` object of `config.json`:
 `right`; a button left out does nothing. A file from before the map, with `"jump_button": true`, reads as B
 pushing up. Port values are `none`, `keyboard`, `game-controller`, `mouse` and `paddles`.
 
+To play with the keyboard, set `joystick_port_2` (or `_1`) to `keyboard`: the arrows (or WASD) and Space
+then act as the joystick and are not typed. The file is read as written: a key that is spelt differently,
+such as `port2`, is ignored and the port keeps its default.
+
 As on a real C64, a joystick shares lines with the keyboard matrix: pressing fire or a direction
 while keys are held can type something else. Port 1 also types on its own.
 

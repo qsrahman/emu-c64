@@ -34,10 +34,10 @@ been run:
 
 | Check | How | Last result |
 |---|---|---|
-| Core tests, all presets | `scripts/test-core.sh macos-debug`, `macos-release`, `macos-asan`, `macos-tsan` | pass (17 of 17 on all four presets, with ROMs, 2026-12-17) |
+| Core tests, all presets | `scripts/test-core.sh macos-debug`, `macos-release`, `macos-asan`, `macos-tsan` | pass (17 of 17 on all four presets, with ROMs, 2026-12-17; debug again at 0.7.6, 2026-12-18) |
 | Format, analysis | `cmake --build --preset macos-debug --target format-check analyze cppcheck` | pass |
 | CMake and SwiftPM agree | `scripts/validate-build-configs.sh` | pass |
-| App tests | `xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -destination 'platform=macOS' test` | pass |
+| App tests | `xcodebuild -project macos/EmuC64.xcodeproj -scheme EmuC64 -destination 'platform=macOS' test` | pass (150 tests at 0.7.6; 3 need the real ROMs and are skipped unless `TEST_RUNNER_EMU_C64_TEST_ROMS` names a ROM folder, and were run that way during the drive work; also clean under TSan, 2026-12-17) |
 | State loader fuzzing | `C64_FUZZ_ITERATIONS=6000 build/macos-asan/tests/c64_core_tests` | clean (found and fixed a SID bug) |
 | Soak | `c64_soak`, [development.md](development.md#soak-test) | see below |
 
