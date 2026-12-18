@@ -25,6 +25,9 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
   frame, not on the last line, and again as a frame starts if the line is still low;
 - the raster counter going back to 0 one cycle into the first line;
 - color register writes showing from the second pixel of the cycle they are made in;
+- sprite priority and X expansion writes reaching the sprite sequencers from the seventh pixel of
+  that cycle, and multicolor writes from the seventh (on) or eighth (off), at offsets fitted to the
+  VICE `spritesplit` reference images; a new sprite X is compared from the next cycle;
 - `ECM`, `BMM` and `MCM` writes changing the color of graphics pixels from the fifth to the seventh
   pixel of that cycle, at offsets fitted to the VICE `videomode` reference images;
 - raster and collision interrupts, and the last fetch left on the data bus.
@@ -136,8 +139,8 @@ The programs are not part of this repository. Results on 2026-12-18:
 | Interrupts | 26 / 29 |
 | Lorenz 2.15 | 291 / 294 |
 | VIC-II, exit code | 20 / 33 |
-| VIC-II, screenshot | 141 / 199 |
-| **Total** | **658 / 793** |
+| VIC-II, screenshot | 154 / 199 |
+| **Total** | **671 / 793** |
 
 The largest known causes of failure:
 

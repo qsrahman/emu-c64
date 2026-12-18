@@ -138,6 +138,10 @@ void c64_vicii_reset(C64VicII* vic) {
     vic->ba_age = 0;
     vic->frame_done = false;
     vic->pending_out = NULL;
+    vic->tail = false;
+    memset(vic->sprite_x, 0, sizeof vic->sprite_x);
+    vic->sprite_x_msb = vic->sprite_priority = 0;
+    vic->sprite_multicolor = vic->sprite_expand_x = 0;
     vic->lp_line = true;
     vic->lp_triggered = false;
 }
@@ -279,17 +283,17 @@ static void apply_late_mode(C64VicII* vic, C64Byte old1, C64Byte old2) {
     if ((((old1 ^ now1) & 0x60u) | ((old2 ^ now2) & 0x10u)) == 0) {
         return;
     }
-    for (unsigned n = 0; n < C64_VIC_LATE_PIXELS; n++) {
-        const unsigned p = 8 - C64_VIC_LATE_PIXELS + n;
-        if ((vic->late_graphics & (1u << n)) == 0) {
+    for (unsigned n = 0; n < C64_VIC_TAIL; n++) {
+        const unsigned p = 8 - C64_VIC_TAIL + n;
+        if (!vic->tail || (vic->tail_no_graphics & (1u << n)) != 0) {
             continue;
         }
         const C64Byte control1 =
             (C64Byte)(switched(old1, now1, 0x40, 4, 6, p) | switched(old1, now1, 0x20, 4, 6, p));
         const C64Byte control2 = switched(old2, now2, 0x10, 5, 4, p);
-        vic->pending[p] = (uint8_t)mode_dot(control1, control2, vic->late_cell[n],
-                                            vic->late_shift[n], vic->late_sample[n] >> 1u)
-                              .color;
+        vic->tail_color[n] = (uint8_t)mode_dot(control1, control2, vic->late_cell[n],
+                                               vic->late_shift[n], vic->late_sample[n] >> 1u)
+                                 .color;
     }
 }
 
@@ -503,8 +507,8 @@ static Dot graphics_dot(C64VicII* vic, unsigned p) {
     if ((vic->shift_phase & 1u) == 0) {
         vic->shift_pair = vic->shift >> 6;
     }
-    if (p >= 8 - C64_VIC_LATE_PIXELS) {
-        const unsigned n = p - (8 - C64_VIC_LATE_PIXELS);
+    if (p >= 8 - C64_VIC_TAIL) {
+        const unsigned n = p - (8 - C64_VIC_TAIL);
         vic->late_cell[n] = vic->shift_matrix;
         vic->late_shift[n] = vic->shift;
         vic->late_sample[n] = (uint8_t)((vic->shift_phase & 1u) | (vic->shift_pair << 1));
@@ -520,10 +524,9 @@ static Dot graphics_dot(C64VicII* vic, unsigned p) {
 static int sprite_dot(C64VicII* vic, unsigned n, unsigned x) {
     C64VicSprite* sprite = &vic->sprites[n];
     const unsigned bit = 1u << n;
-    const unsigned position =
-        vic->registers[2 * n] | ((vic->registers[REG_SPRITE_X_MSB] & bit) ? 0x100u : 0u);
-    const bool multicolor = (vic->registers[REG_MULTICOLOR] & bit) != 0;
-    const unsigned width = (vic->registers[REG_EXPAND_X] & bit) ? 2u : 1u;
+    const unsigned position = vic->sprite_x[n] | ((vic->sprite_x_msb & bit) ? 0x100u : 0u);
+    const bool multicolor = (vic->sprite_multicolor & bit) != 0;
+    const bool expanded = (vic->sprite_expand_x & bit) != 0;
     int color = -1;
 
     if (sprite->armed && sprite->display && x == position) {
@@ -535,24 +538,26 @@ static int sprite_dot(C64VicII* vic, unsigned n, unsigned x) {
     if (sprite->dots_left == 0) {
         return -1;
     }
-    if (multicolor) {
-        if (sprite->phase % (2 * width) == 0) {
+    /* A dot's value is taken as it starts: an expanded dot's second pixel repeats it. */
+    if ((sprite->phase & 1u) == 0) {
+        if (!multicolor) {
+            sprite->pair = (sprite->shift & 0x800000u) ? 2u : 0u;
+        } else if ((sprite->phase & 2u) == 0) {
             sprite->pair = (sprite->shift >> 22) & 3u;
         }
-        const unsigned value = sprite->pair;
-        if (value == 1) {
-            color = REG_SPRITE_MC0;
-        } else if (value == 2) {
-            color = (int)(REG_SPRITE_COLOR0 + n);
-        } else if (value == 3) {
-            color = REG_SPRITE_MC1;
-        }
-    } else if (sprite->shift & 0x800000u) {
-        color = (int)(REG_SPRITE_COLOR0 + n);
     }
-    if (++sprite->phase % width == 0) {
+    if (sprite->pair == 1) {
+        color = REG_SPRITE_MC0;
+    } else if (sprite->pair == 2) {
+        color = (int)(REG_SPRITE_COLOR0 + n);
+    } else if (sprite->pair == 3) {
+        color = REG_SPRITE_MC1;
+    }
+    sprite->phase = expanded ? sprite->phase ^ 1u : sprite->phase & ~1u;
+    if ((sprite->phase & 1u) == 0) {
         sprite->shift = (sprite->shift << 1) & 0xFFFFFFu;
         sprite->dots_left--;
+        sprite->phase = multicolor ? sprite->phase ^ 2u : 0u;
     }
     return color;
 }
@@ -578,7 +583,7 @@ static unsigned add_sprites(C64VicII* vic, unsigned x, Dot graphics) {
         /* The lowest-numbered sprite wins, even when it then hides behind the foreground. */
         if (!decided) {
             decided = true;
-            if (!graphics.foreground || (vic->registers[REG_PRIORITY] & (1u << n)) == 0) {
+            if (!graphics.foreground || (vic->sprite_priority & (1u << n)) == 0) {
                 color = (unsigned)dot;
             }
         }
@@ -598,6 +603,40 @@ static unsigned add_sprites(C64VicII* vic, unsigned x, Dot graphics) {
         }
     }
     return color;
+}
+
+/* A held register takes the bits being set from one pixel and those being cleared from another. */
+static void take_bits(C64Byte* held, C64Byte written, unsigned p, unsigned set, unsigned clear) {
+    if (p == set) {
+        *held |= written;
+    }
+    if (p == clear) {
+        *held &= written;
+    }
+}
+
+/* Finishes pixel p of the current cycle. Pixels 4 to 7 are finished after the CPU's turn, so a
+ * write in the cycle reaches the sequencers from the pixel given here, as measured against the
+ * VICE "spritesplit" reference images. */
+static void sprite_pixel(C64VicII* vic, unsigned p, Dot graphics, bool border) {
+    const unsigned x = vic->table[vic->cycle - 1].x + p;
+
+    take_bits(&vic->sprite_priority, vic->registers[REG_PRIORITY], p, 6, 6);
+    take_bits(&vic->sprite_multicolor, vic->registers[REG_MULTICOLOR], p, 6, 7);
+    take_bits(&vic->sprite_expand_x, vic->registers[REG_EXPAND_X], p, 6, 6);
+    const unsigned color = add_sprites(vic, x, graphics);
+    vic->pending[p] = (uint8_t)(border ? (unsigned)REG_BORDER_COLOR : color);
+}
+
+static void finish_tail(C64VicII* vic) {
+    if (!vic->tail) {
+        return;
+    }
+    vic->tail = false;
+    for (unsigned n = 0; n < C64_VIC_TAIL; n++) {
+        const Dot graphics = { vic->tail_color[n], ((vic->tail_foreground >> n) & 1u) != 0 };
+        sprite_pixel(vic, 8 - C64_VIC_TAIL + n, graphics, ((vic->tail_border >> n) & 1u) != 0);
+    }
 }
 
 /* The vertical border flip-flop switches at the top and bottom compare lines. */
@@ -649,11 +688,11 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
     }
     vic->pending_column = column;
     memcpy(vic->pending_old, vic->registers, sizeof vic->pending_old);
-    vic->late_graphics = 0;
+    vic->tail = true;
+    vic->tail_foreground = vic->tail_border = vic->tail_no_graphics = 0;
     for (unsigned p = 0; p < 8; p++) {
         const unsigned x = cycle->x + p;
         Dot dot;
-        unsigned color;
 
         if (p == scroll) {
             vic->shift = vic->g_data;
@@ -669,20 +708,27 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
                 vic->main_border = false;
             }
         }
+        /* A new X position is compared from the cycle after the write. */
+        if (p == 0) {
+            for (unsigned n = 0; n < 8; n++) {
+                vic->sprite_x[n] = vic->registers[2 * n];
+            }
+            vic->sprite_x_msb = vic->registers[REG_SPRITE_X_MSB];
+        }
         dot = graphics_dot(vic, p);
         if (vic->vertical_border) {
             dot.color = REG_BACKGROUND0;
             dot.foreground = false;
         }
-        color = add_sprites(vic, x, dot);
-        const bool graphics = !vic->vertical_border && !vic->main_border && color == dot.color;
-        if (vic->main_border) {
-            color = REG_BORDER_COLOR;
+        if (p < 8 - C64_VIC_TAIL) {
+            sprite_pixel(vic, p, dot, vic->main_border);
+        } else {
+            const unsigned n = p - (8 - C64_VIC_TAIL);
+            vic->tail_color[n] = (uint8_t)dot.color;
+            vic->tail_foreground |= (uint8_t)((unsigned)dot.foreground << n);
+            vic->tail_border |= (uint8_t)((unsigned)vic->main_border << n);
+            vic->tail_no_graphics |= (uint8_t)((unsigned)vic->vertical_border << n);
         }
-        if (graphics && p >= 8 - C64_VIC_LATE_PIXELS) {
-            vic->late_graphics |= (uint8_t)(1u << (p - (8 - C64_VIC_LATE_PIXELS)));
-        }
-        vic->pending[p] = (uint8_t)color;
     }
 }
 
@@ -702,6 +748,7 @@ void c64_vicii_tick(C64VicII* vic) {
     unsigned actions;
     unsigned sprite_dma = 0;
 
+    finish_tail(vic);
     output_pending(vic);
     finish_cycle(vic);
     advance_position(vic);
@@ -765,6 +812,7 @@ void c64_vicii_tick(C64VicII* vic) {
 
     if (vic->cycle == vic->cycles_per_line &&
         vic->line == (vic->first_line + vic->height - 1) % vic->lines) {
+        finish_tail(vic);
         output_pending(vic);
         vic->pending_out = NULL;
         vic->frame_done = true;
@@ -837,6 +885,32 @@ void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer) {
     c64_state_put_u32(writer, vic->ba_age);
     c64_state_put_bool(writer, vic->lp_line);
     c64_state_put_bool(writer, vic->lp_triggered);
+    c64_state_put_bytes(writer, vic->sprite_x, sizeof vic->sprite_x);
+    c64_state_put_u8(writer, vic->sprite_x_msb);
+    c64_state_put_u8(writer, vic->sprite_priority);
+    c64_state_put_u8(writer, vic->sprite_multicolor);
+    c64_state_put_u8(writer, vic->sprite_expand_x);
+    c64_state_put_bool(writer, vic->tail);
+    c64_state_put_bytes(writer, vic->tail_color, sizeof vic->tail_color);
+    c64_state_put_u8(writer, vic->tail_foreground);
+    c64_state_put_u8(writer, vic->tail_border);
+    c64_state_put_u8(writer, vic->tail_no_graphics);
+}
+
+/* Version 1 counted a sprite's pixels and read the sprite registers as they were written. */
+static void upgrade_version_1_sprites(C64VicII* vic) {
+    for (unsigned n = 0; n < 8; n++) {
+        const bool expanded = (vic->registers[REG_EXPAND_X] & (1u << n)) != 0;
+        C64VicSprite* sprite = &vic->sprites[n];
+
+        sprite->phase = expanded ? sprite->phase & 3u : (sprite->phase & 1u) << 1;
+        vic->sprite_x[n] = vic->registers[2 * n];
+    }
+    vic->sprite_x_msb = vic->registers[REG_SPRITE_X_MSB];
+    vic->sprite_priority = vic->registers[REG_PRIORITY];
+    vic->sprite_multicolor = vic->registers[REG_MULTICOLOR];
+    vic->sprite_expand_x = vic->registers[REG_EXPAND_X];
+    vic->tail = false;
 }
 
 bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t version) {
@@ -884,7 +958,6 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
     }
     vic->pending_column = (int)c64_state_get_u32_max(reader, COLUMN_LIMIT) - COLUMN_BIAS;
     c64_state_get_bytes(reader, vic->pending_old, sizeof vic->pending_old);
-    vic->late_graphics = 0;
 
     for (unsigned n = 0; n < 8; n++) {
         C64VicSprite* sprite = &vic->sprites[n];
@@ -907,6 +980,25 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
     vic->ba_age = c64_state_get_u32(reader);
     vic->lp_line = version < 2 || c64_state_get_bool(reader);
     vic->lp_triggered = version >= 2 && c64_state_get_bool(reader);
+    if (version < 2) {
+        upgrade_version_1_sprites(vic);
+    } else {
+        c64_state_get_bytes(reader, vic->sprite_x, sizeof vic->sprite_x);
+        vic->sprite_x_msb = c64_state_get_u8(reader);
+        vic->sprite_priority = c64_state_get_u8(reader);
+        vic->sprite_multicolor = c64_state_get_u8(reader);
+        vic->sprite_expand_x = c64_state_get_u8(reader);
+        vic->tail = c64_state_get_bool(reader);
+        c64_state_get_bytes(reader, vic->tail_color, sizeof vic->tail_color);
+        for (unsigned n = 0; n < C64_VIC_TAIL; n++) {
+            if (vic->tail_color[n] >= COLOR_SOURCE_LIMIT) {
+                reader->error = true;
+            }
+        }
+        vic->tail_foreground = c64_state_get_u8(reader);
+        vic->tail_border = c64_state_get_u8(reader);
+        vic->tail_no_graphics = c64_state_get_u8(reader);
+    }
     if (reader->error) {
         return false;
     }

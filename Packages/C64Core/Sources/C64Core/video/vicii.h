@@ -43,11 +43,11 @@ typedef struct C64VicSprite {
     bool armed;    /* data is waiting for the beam to reach X */
     uint32_t shift;
     unsigned dots_left; /* bits still to be shifted out */
-    unsigned phase;     /* counts pixels for X expansion and multicolor */
-    unsigned pair;
+    unsigned phase;     /* bit 0: an expanded dot's second pixel; bit 1: a pair's second bit */
+    unsigned pair;      /* the dot's value: 0 to 3, hires dots using 0 and 2 */
 } C64VicSprite;
 
-#define C64_VIC_LATE_PIXELS 4
+#define C64_VIC_TAIL 4
 
 typedef struct C64VicII {
     C64VicMemory memory;
@@ -98,15 +98,26 @@ typedef struct C64VicII {
     unsigned pending_row; /* the framebuffer row pending_out is in, while it is not NULL */
     int pending_column;
     C64Byte pending_old[0x40]; /* the registers as they were, for the first pixel */
-    /* A write to the mode bits shows from partway through the cycle it is made in, so what made
-     * each of the last four graphics pixels is kept until the CPU has had its turn. Not saved:
-     * a state is taken after that turn. */
-    uint16_t late_cell[C64_VIC_LATE_PIXELS];
-    uint8_t late_shift[C64_VIC_LATE_PIXELS];
-    uint8_t late_sample[C64_VIC_LATE_PIXELS]; /* bit 0: odd pixel; bits 1-2: the pair latched */
-    uint8_t late_graphics;                    /* bit n: late pixel n shows graphics */
+    /* The last four pixels of a cycle get their sprites only after the CPU has had its turn, since a
+     * write in the cycle to priority, expansion or multicolor reaches them. */
+    bool tail;                        /* they are waiting */
+    uint8_t tail_color[C64_VIC_TAIL]; /* the graphics pixels' color sources */
+    uint8_t tail_foreground;          /* bit n: pixel n is foreground */
+    uint8_t tail_border;              /* bit n: pixel n is under the border */
+    uint8_t tail_no_graphics;         /* bit n: the vertical border blanked the graphics */
+    /* A write to the mode bits reaches them too, so what made each graphics pixel is kept until
+     * then. Not saved: a state is taken after the CPU's turn. */
+    uint16_t late_cell[C64_VIC_TAIL];
+    uint8_t late_shift[C64_VIC_TAIL];
+    uint8_t late_sample[C64_VIC_TAIL]; /* bit 0: odd pixel; bits 1-2: the pair latched */
 
     C64VicSprite sprites[8];
+    /* The sprite registers as the sprite sequencers see them, which is later than written. */
+    C64Byte sprite_x[8];
+    C64Byte sprite_x_msb;
+    C64Byte sprite_priority;
+    C64Byte sprite_multicolor;
+    C64Byte sprite_expand_x;
 
     bool lp_line;      /* the level of the light pen input, which idles high */
     bool lp_triggered; /* it has latched a position in this frame */

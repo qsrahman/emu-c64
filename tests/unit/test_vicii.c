@@ -195,6 +195,32 @@ static void test_the_raster_counter_returns_to_0_a_cycle_late(void) {
     TEST_ASSERT_EQUAL_UINT8(0, c64_vicii_peek(&vic, 0x12));
 }
 
+/* A solid sprite is its own color while single color, and multicolor 1 once switched. */
+static void test_a_sprite_multicolor_write_shows_from_the_seventh_pixel(void) {
+    static uint8_t pixels[C64_VIC_FRAME_WIDTH * 4 * 286];
+
+    start(false);
+    for (uint32_t i = 0; i < 16; i++) {
+        vic.palette[i] = i;
+    }
+    vic.pixels = pixels;
+    memory_bytes[0x3F8] = 1;
+    memset(memory_bytes + 0x40, 0xFF, 64);
+    c64_vicii_write(&vic, 0x00, 40);
+    c64_vicii_write(&vic, 0x01, 100);
+    c64_vicii_write(&vic, 0x11, 0x1B);
+    c64_vicii_write(&vic, 0x15, 0x01);
+    c64_vicii_write(&vic, 0x26, 0x04);
+    c64_vicii_write(&vic, 0x27, 0x03);
+    run_to(0, 1);
+    run_to(102, 20);
+    c64_vicii_write(&vic, 0x1C, 0x01);
+    run_to(102, 23);
+    const uint8_t* row = pixels + (size_t)94 * C64_VIC_FRAME_WIDTH * 4;
+    TEST_ASSERT_EQUAL_UINT8(3, row[(72 + 5) * 4]);
+    TEST_ASSERT_EQUAL_UINT8(4, row[(72 + 6) * 4]);
+}
+
 static void test_den_counts_in_any_cycle_of_line_48(void) {
     start(false);
     run_to(48, 63);
@@ -285,6 +311,7 @@ void run_vicii_tests(void) {
     RUN_TEST(test_undriven_bus_holds_the_last_fetch);
     RUN_TEST(test_a_color_write_shows_from_the_next_pixel);
     RUN_TEST(test_a_mode_write_shows_from_the_fifth_pixel);
+    RUN_TEST(test_a_sprite_multicolor_write_shows_from_the_seventh_pixel);
     RUN_TEST(test_the_light_pen_latches_once_per_frame);
     RUN_TEST(test_a_light_pen_held_low_latches_as_the_frame_starts);
     RUN_TEST(test_the_raster_counter_returns_to_0_a_cycle_late);

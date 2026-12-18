@@ -648,10 +648,10 @@ static void test_mutated_states_are_refused_or_run_safely(void) {
     rig_destroy(&rig);
 }
 
-/* Version 1 of the CIA sections ended six bytes earlier, and of the VIC-II section two. A state saved
+/* Version 1 of the CIA sections ended six bytes earlier, and of the VIC-II section 22. A state saved
  * then must still load. */
 static void test_version_1_chip_sections_still_load(void) {
-    enum { HEADER = 24, SECTION = 16, CIA_ADDED = 6, VIC_ADDED = 2 };
+    enum { HEADER = 24, SECTION = 16, CIA_ADDED = 6, VIC_ADDED = 22 };
     Rig rig;
     size_t length;
     size_t old_length = HEADER;

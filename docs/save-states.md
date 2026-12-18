@@ -38,7 +38,8 @@ Sections: `PROF` (model, cycles, fingerprints), `CPU `, `PORT`, `RAM `, `CRAM`, 
 look inside it), and `DRVE` (version 1), present when a drive was attached. Loading a state with
 `DRVE` needs the drive ROM it was saved with (same fingerprint); one without `DRVE` detaches the drive. An unknown optional section is skipped; an unknown required one, or a section
 version this build does not read, is refused. `CIA1` and `CIA2` are version 2, which added the
-serial register's state, and `VIC ` is version 2, which added the light pen's; version 1 of each is
+serial register's state, and `VIC ` is version 2, which added the light pen's and the sprite
+sequencers'; version 1 of each is
 still read.
 
 ## Loading
