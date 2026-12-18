@@ -53,10 +53,11 @@ the games.
 | Astroblast, Crowboy, MineCave, RetroSnake, T-Rex 64, Space Shooter, as PRGs on disks | each loads and reaches its title or menu |
 | a disk with one program (Airwolf) | `LOAD"$",8` lists it with its block count |
 
-Tiny Bubbles and Retaliate CE were also run in the app, on 2026-12-18: each loaded from the drive with
-Drive > Load First Program (with warp on) and reached the playing field or the title and menu, and
-the drive's light and track showed. A key tap from an automation tool was too short for Retaliate's
-menu to see; the menu was not entered in the app, only on the core.
+Tiny Bubbles and Retaliate CE were also run in the app, on 2026-12-18, with warp on. Each loaded from the
+drive with Drive > Load First Program and reached the playing field or the title and menu, and the
+drive's light and track showed. In Retaliate, **Load Game** (with a keyboard joystick on port 2, Space
+as fire) loaded the game from the disk and started it; the joystick tap reached the program as fire
+held for 20,000 cycles. Sound was not checked.
 
 Not tried: fast loaders, copy-protected disks, multi-disk programs, 40-track disks with an error
 table, anything that writes (beyond `SAVE`, `SCRATCH` and `NEW`).

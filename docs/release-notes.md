@@ -1,9 +1,10 @@
 # Release notes
 
-## Next version (after 0.7.5)
+## 0.7.6
 
 - The Media window says whether the listed disk is in the drive, and lists it again after the drive
   has written to it. Drive > Show Disk in Finder reveals the disk's file.
+- Settings > Diagnostics shows the drive's CPU and head while a drive is attached.
 - A quick joystick tap (press and release within a few milliseconds) is now seen by the program, as a
   quick key press already was.
 
