@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.7.8
+
+More accurate timing. The VICE test programs that pass went from 601 to 674 of 793.
+
+- CIA: the time of day clock and alarm, queued serial output and two timer corner cases behave as on
+  the 6526.
+- CPU: an interrupt request is seen while the VIC-II holds the CPU.
+- VIC-II: mid-line changes of graphics mode and of sprite priority, expansion and multicolor show
+  within the cycle they are made in; the light pen latch works; clearing `DEN` at the start of line
+  51 no longer keeps the screen closed.
+- States saved by 0.7.7 still load. States saved by 0.7.8 do not load in older versions.
+
 ## 0.7.7
 
 - No change to the app. The keyboard joystick setting is described in the input notes.
