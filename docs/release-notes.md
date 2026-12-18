@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.7.7
+
+- No change to the app. The keyboard joystick setting is described in the input notes.
+
 ## 0.7.6
 
 - The Media window says whether the listed disk is in the drive, and lists it again after the drive
