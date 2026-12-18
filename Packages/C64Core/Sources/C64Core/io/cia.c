@@ -42,6 +42,10 @@ enum {
  * decrement now. */
 #define COUNT_STAGES 0x0Fu
 
+/* serial_pipe stages, and the one at which the serial flag is set. */
+#define SERIAL_STAGES 0x1Fu
+#define SERIAL_FLAG_STAGE 0x10u
+
 void c64_cia_init(C64Cia* cia, unsigned cycles_per_mains_tick) {
     memset(cia, 0, sizeof *cia);
     cia->clock.cycles_per_tick = cycles_per_mains_tick;
@@ -96,29 +100,55 @@ static bool timer_tick(C64CiaTimer* timer, bool is_b) {
     return underflow;
 }
 
-/* Adds one to a BCD byte, wrapping after last. Returns true on the wrap. */
-static bool bcd_increment(C64Byte* value, C64Byte last, C64Byte first) {
-    if (*value == last) {
-        *value = first;
+/* Each digit of the clock is a binary counter that carries by comparing for one value, so a digit
+ * written with something that is not BCD counts on and wraps at its width without carrying. */
+static bool count_digit(unsigned* digit, unsigned last, unsigned width_mask) {
+    if (*digit == last) {
+        *digit = 0;
         return true;
     }
-    *value = (C64Byte)((*value & 0x0Fu) == 9 ? (*value & 0xF0u) + 0x10u : *value + 1u);
+    *digit = (*digit + 1u) & width_mask;
     return false;
 }
 
+/* Seconds and minutes. Returns true on the carry out. */
+static bool advance_sixty(C64Byte* value) {
+    unsigned low = *value & 0x0Fu;
+    unsigned high = (*value >> 4) & 0x07u;
+    const bool carry = count_digit(&low, 9, 0x0F) && count_digit(&high, 5, 0x07);
+
+    *value = (C64Byte)((high << 4) | low);
+    return carry;
+}
+
+/* The hours run 1 to 12, and AM and PM change on the way into 12. */
 static void advance_hours(C64Byte* hours) {
     C64Byte pm = *hours & 0x80u;
     C64Byte hour = *hours & 0x1Fu;
 
-    if (hour == 0x11) {
-        pm ^= 0x80u; /* 11 -> 12 changes AM and PM */
-    }
     if (hour == 0x12) {
         hour = 0x01;
+    } else if (hour == 0x09) {
+        hour = 0x10;
     } else {
-        (void)bcd_increment(&hour, 0x99, 0);
+        hour = (C64Byte)((hour & 0x10u) | ((hour + 1u) & 0x0Fu));
+        if (hour == 0x12) {
+            pm ^= 0x80u;
+        }
     }
     *hours = (C64Byte)(pm | hour);
+}
+
+static bool clock_matches(const C64CiaClock* clock) {
+    return memcmp(clock->time, clock->alarm, sizeof clock->time) == 0;
+}
+
+/* The alarm flag is set when the time and the alarm become equal, whether the clock counted there
+ * or one of them was written. */
+static void check_alarm(C64Cia* cia, bool matched_before) {
+    if (!matched_before && clock_matches(&cia->clock)) {
+        cia->flags |= FLAG_ALARM;
+    }
 }
 
 static void clock_tick(C64Cia* cia) {
@@ -128,17 +158,41 @@ static void clock_tick(C64Cia* cia) {
         return;
     }
     clock->cycles = clock->cycles_per_tick;
-    /* Software says whether mains is 50 or 60 Hz; a tenth is five or six ticks. */
-    if (clock->stopped || ++clock->mains_ticks < ((cia->a.control & CRA_50HZ) ? 5u : 6u)) {
+    if (clock->stopped) {
+        return;
+    }
+    /* A six-state counter divides the mains by five or six, as software says. It compares for
+     * equality only, so a change to 50 Hz after it has passed four costs a whole round. */
+    if (clock->mains_ticks != ((cia->a.control & CRA_50HZ) ? 4u : 5u)) {
+        clock->mains_ticks = (clock->mains_ticks + 1u) % 6u;
         return;
     }
     clock->mains_ticks = 0;
-    if (bcd_increment(&clock->time[0], 9, 0) && bcd_increment(&clock->time[1], 0x59, 0) &&
-        bcd_increment(&clock->time[2], 0x59, 0)) {
+
+    const bool matched = clock_matches(clock);
+    unsigned tenths = clock->time[0];
+    if (count_digit(&tenths, 9, 0x0F) && advance_sixty(&clock->time[1]) &&
+        advance_sixty(&clock->time[2])) {
         advance_hours(&clock->time[3]);
     }
-    if (memcmp(clock->time, clock->alarm, sizeof clock->time) == 0) {
-        cia->flags |= FLAG_ALARM;
+    clock->time[0] = (C64Byte)tenths;
+    check_alarm(cia, matched);
+}
+
+/* Serial output. Timer A clocks CNT, and a bit leaves on every second underflow. A written byte
+ * waits for the next underflow to enter the shift register, and one more can wait behind it, so
+ * bytes follow each other without a gap. The SP pin is not connected to anything here, so only the
+ * timing is kept, which ends with the flag as the eighth bit goes out, a few cycles late. */
+static void serial_underflow(C64Cia* cia) {
+    if ((cia->a.control & CRA_SERIAL_OUT) == 0) {
+        return;
+    }
+    if (cia->serial_left == 0 && cia->serial_pending) {
+        cia->serial_left = 16;
+        cia->serial_pending = false;
+    }
+    if (cia->serial_left != 0 && --cia->serial_left == 1) {
+        cia->serial_pipe |= 1u;
     }
 }
 
@@ -150,15 +204,17 @@ void c64_cia_tick(C64Cia* cia) {
         if ((cia->b.control & (CRB_FROM_TA | CR_START)) == (CRB_FROM_TA | CR_START)) {
             cia->b.count_pipe |= 2u;
         }
-        /* Each bit takes two underflows. */
-        if (cia->serial_left != 0 && --cia->serial_left == 0) {
-            cia->flags |= FLAG_SERIAL;
-        }
+        serial_underflow(cia);
     }
     if (timer_tick(&cia->b, true)) {
         cia->flags |= FLAG_TB;
     }
     clock_tick(cia);
+
+    if (cia->serial_pipe & SERIAL_FLAG_STAGE) {
+        cia->flags |= FLAG_SERIAL;
+    }
+    cia->serial_pipe = (cia->serial_pipe << 1) & SERIAL_STAGES;
 
     if (cia->irq_pipe & 2u) {
         cia->irq = true;
@@ -267,18 +323,26 @@ static void write_timer_high(C64CiaTimer* timer, C64Byte value) {
 static void write_clock(C64Cia* cia, unsigned part, C64Byte value) {
     static const C64Byte masks[4] = { 0x0F, 0x7F, 0x7F, 0x9F };
     C64CiaClock* clock = &cia->clock;
+    const bool matched = clock_matches(clock);
 
+    value &= masks[part];
     if (cia->b.control & CRB_ALARM) {
-        clock->alarm[part] = value & masks[part];
-        return;
+        clock->alarm[part] = value;
+    } else {
+        if (part == 3) {
+            /* Writing 12 to the hours flips AM and PM. */
+            if ((value & 0x1Fu) == 0x12) {
+                value ^= 0x80u;
+            }
+            clock->stopped = true;
+        } else if (part == 0 && clock->stopped) {
+            /* Only a stopped clock restarts its mains divider. */
+            clock->stopped = false;
+            clock->mains_ticks = 0;
+        }
+        clock->time[part] = value;
     }
-    clock->time[part] = value & masks[part];
-    if (part == 3) {
-        clock->stopped = true;
-    } else if (part == 0) {
-        clock->stopped = false;
-        clock->mains_ticks = 0;
-    }
+    check_alarm(cia, matched);
 }
 
 void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value) {
@@ -317,7 +381,7 @@ void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value) {
         case REG_SERIAL:
             cia->serial = value;
             if (cia->a.control & CRA_SERIAL_OUT) {
-                cia->serial_left = 16;
+                cia->serial_pending = true;
             }
             break;
         case REG_ICR:
@@ -328,6 +392,11 @@ void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value) {
             }
             break;
         case REG_CRA:
+            /* Turning the port around drops what was being shifted. */
+            if ((value ^ cia->a.control) & CRA_SERIAL_OUT) {
+                cia->serial_left = 0;
+                cia->serial_pending = false;
+            }
             write_control(&cia->a, false, value);
             break;
         default:
@@ -380,9 +449,11 @@ void c64_cia_save_state(const C64Cia* cia, C64StateWriter* writer) {
     c64_state_put_u8(writer, cia->mask);
     c64_state_put_u32(writer, cia->irq_pipe);
     c64_state_put_bool(writer, cia->irq);
+    c64_state_put_bool(writer, cia->serial_pending);
+    c64_state_put_u32(writer, cia->serial_pipe);
 }
 
-bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader) {
+bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader, uint16_t version) {
     cia->port_a = c64_state_get_u8(reader);
     cia->port_b = c64_state_get_u8(reader);
     cia->ddr_a = c64_state_get_u8(reader);
@@ -402,5 +473,8 @@ bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader) {
     cia->mask = c64_state_get_u8(reader);
     cia->irq_pipe = c64_state_get_u32_max(reader, 3);
     cia->irq = c64_state_get_bool(reader);
+    /* Version 1 ends here: no byte could be waiting behind the one being shifted. */
+    cia->serial_pending = version > 1 && c64_state_get_bool(reader);
+    cia->serial_pipe = version > 1 ? c64_state_get_u32_max(reader, SERIAL_STAGES) : 0;
     return !reader->error;
 }

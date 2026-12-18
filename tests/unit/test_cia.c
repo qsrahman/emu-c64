@@ -159,6 +159,56 @@ static void test_serial_output_finishes_after_sixteen_underflows(void) {
     TEST_ASSERT_EQUAL_HEX8(0x08, read(13) & 0x08);
 }
 
+static void test_time_of_day_digits_that_are_not_bcd(void) {
+    start();
+    write(14, 0x80);
+    write(11, 0x09);
+    write(10, 0x59);
+    write(9, 0x59);
+    write(8, 0x09);
+    ticks(500);
+    TEST_ASSERT_EQUAL_HEX8(0x10, read(11));
+    (void)read(8);
+    write(9, 0x0F); /* a low digit of 15 wraps without a carry */
+    write(8, 0x09);
+    ticks(500);
+    TEST_ASSERT_EQUAL_HEX8(0x00, read(9));
+}
+
+static void test_writing_twelve_flips_am_and_pm(void) {
+    start();
+    write(11, 0x12);
+    TEST_ASSERT_EQUAL_HEX8(0x92, read(11));
+    (void)read(8); /* reading the hours froze them */
+    write(11, 0x92);
+    TEST_ASSERT_EQUAL_HEX8(0x12, read(11));
+}
+
+static void test_writing_the_time_to_the_alarm_raises_it_once(void) {
+    start(); /* 1:00:00.0, alarm at 0:00:00.0 */
+    write(11, 0x00);
+    ticks(1);
+    TEST_ASSERT_EQUAL_HEX8(0x04, read(13) & 0x04);
+    write(11, 0x00); /* still equal */
+    ticks(1);
+    TEST_ASSERT_EQUAL_HEX8(0x00, read(13) & 0x04);
+}
+
+static void test_serial_byte_written_while_shifting_follows_without_a_gap(void) {
+    start();
+    load_a(3);
+    write(14, 0x41);
+    write(12, 0xAA);
+    ticks(4 * 2);
+    write(12, 0x55);
+    ticks(4 * 15);
+    TEST_ASSERT_EQUAL_HEX8(0x08, read(13) & 0x08);
+    ticks(4 * 14);
+    TEST_ASSERT_EQUAL_HEX8(0x00, read(13) & 0x08);
+    ticks(4 * 3);
+    TEST_ASSERT_EQUAL_HEX8(0x08, read(13) & 0x08);
+}
+
 void run_cia_tests(void) {
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_started_timer_counts_after_two_cycles);
@@ -169,4 +219,8 @@ void run_cia_tests(void) {
     RUN_TEST(test_ports);
     RUN_TEST(test_time_of_day_and_alarm);
     RUN_TEST(test_serial_output_finishes_after_sixteen_underflows);
+    RUN_TEST(test_time_of_day_digits_that_are_not_bcd);
+    RUN_TEST(test_writing_twelve_flips_am_and_pm);
+    RUN_TEST(test_writing_the_time_to_the_alarm_raises_it_once);
+    RUN_TEST(test_serial_byte_written_while_shifting_follows_without_a_gap);
 }

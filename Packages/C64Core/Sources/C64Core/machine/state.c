@@ -37,21 +37,22 @@ typedef enum Section {
  * that does not know it must refuse the state, as the loaded drive's state would be lost. */
 static const struct {
     uint32_t id;
-    uint16_t version;
+    uint16_t version; /* written; older ones of a section with `oldest` are read too */
     bool required;
     bool always;
+    uint16_t oldest; /* 0 means only `version` */
 } known[SECTION_COUNT] = {
-    [SECTION_PROFILE] = { FOURCC('P', 'R', 'O', 'F'), 1, true, true },
-    [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 1, true, true },
-    [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), 1, true, true },
-    [SECTION_RAM] = { FOURCC('R', 'A', 'M', ' '), 1, true, true },
-    [SECTION_COLOR] = { FOURCC('C', 'R', 'A', 'M'), 1, true, true },
-    [SECTION_VIC] = { FOURCC('V', 'I', 'C', ' '), 1, true, true },
-    [SECTION_CIA1] = { FOURCC('C', 'I', 'A', '1'), 1, true, true },
-    [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), 1, true, true },
-    [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), 1, true, true },
-    [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false, false },
-    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 1, true, false },
+    [SECTION_PROFILE] = { FOURCC('P', 'R', 'O', 'F'), 1, true, true, 0 },
+    [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 1, true, true, 0 },
+    [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), 1, true, true, 0 },
+    [SECTION_RAM] = { FOURCC('R', 'A', 'M', ' '), 1, true, true, 0 },
+    [SECTION_COLOR] = { FOURCC('C', 'R', 'A', 'M'), 1, true, true, 0 },
+    [SECTION_VIC] = { FOURCC('V', 'I', 'C', ' '), 1, true, true, 0 },
+    [SECTION_CIA1] = { FOURCC('C', 'I', 'A', '1'), C64_CIA_STATE_VERSION, true, true, 1 },
+    [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), C64_CIA_STATE_VERSION, true, true, 1 },
+    [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), 1, true, true, 0 },
+    [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false, false, 0 },
+    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 1, true, false, 0 },
 };
 
 _Static_assert(C64_STATE_FORMAT_VERSION == 1, "the container below is format version 1");
@@ -260,6 +261,7 @@ typedef struct Parsed {
     uint16_t format_version;
     struct {
         const uint8_t* data;
+        uint16_t version;
         uint32_t length;
         bool present;
     } section[SECTION_COUNT];
@@ -348,7 +350,9 @@ static C64Result parse_container(const void* bytes, size_t length, Parsed* parse
             if (flags != (known[which].required ? FLAG_REQUIRED : 0u)) {
                 return c64_error_set(error, C64_RESULT_CORRUPT_DATA, "a section header is damaged");
             }
-            if (version != known[which].version) {
+            const uint16_t oldest =
+                known[which].oldest != 0 ? known[which].oldest : known[which].version;
+            if (version < oldest || version > known[which].version) {
                 return c64_error_set(error, C64_RESULT_UNSUPPORTED_FORMAT,
                                      "a section is version %u, and this app reads version %u",
                                      (unsigned)version, (unsigned)known[which].version);
@@ -356,6 +360,7 @@ static C64Result parse_container(const void* bytes, size_t length, Parsed* parse
             parsed->section[which].data = data + position;
             parsed->section[which].length = section_length;
             parsed->section[which].present = true;
+            parsed->section[which].version = version;
         }
         position += section_length;
     }
@@ -578,7 +583,8 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     for (unsigned i = 0; i < 2; i++) {
         cia[i] = machine->cia[i];
         reader = section_reader(&parsed, i == 0 ? SECTION_CIA1 : SECTION_CIA2);
-        if (!c64_cia_load_state(&cia[i], &reader) || !c64_state_reader_done(&reader)) {
+        const uint16_t version = parsed.section[i == 0 ? SECTION_CIA1 : SECTION_CIA2].version;
+        if (!c64_cia_load_state(&cia[i], &reader, version) || !c64_state_reader_done(&reader)) {
             return damaged(error, i == 0 ? "CIA 1" : "CIA 2");
         }
     }

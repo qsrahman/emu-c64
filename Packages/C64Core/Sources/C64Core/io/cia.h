@@ -42,6 +42,8 @@ typedef struct C64Cia {
     C64CiaClock clock;
     C64Byte serial;
     unsigned serial_left; /* timer A underflows until the byte has been shifted out */
+    bool serial_pending;  /* a byte written and not yet taken into the shift register */
+    unsigned serial_pipe; /* the last bit is out and the flag is on its way */
     C64Byte flags;        /* ICR data */
     C64Byte mask;         /* ICR mask */
     unsigned irq_pipe;
@@ -64,10 +66,13 @@ C64Byte c64_cia_peek(const C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pi
 C64Byte c64_cia_read(C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pins_b);
 void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value);
 
+#define C64_CIA_STATE_VERSION 2
+
 /* Save states. Only the chip's state is written: the mains tick length belongs to the machine
  * model. The load fills *cia, which must be a copy of the live chip, and returns false if the
- * bytes are not a state this chip can be in; *cia is then not to be used. */
+ * bytes are not a state this chip can be in; *cia is then not to be used. version is the section's,
+ * C64_CIA_STATE_VERSION or an older one. */
 void c64_cia_save_state(const C64Cia* cia, C64StateWriter* writer);
-bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader);
+bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader, uint16_t version);
 
 #endif

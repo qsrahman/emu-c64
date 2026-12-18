@@ -43,13 +43,16 @@ polled during a held cycle; an NMI edge is still latched.
 Modelled: both timers with their start, reload and underflow delays (after Wolfgang Lorenz's "A
 Software Model of the CIA6526"), one-shot, force load, timer B counting timer A, output on port B,
 the interrupt registers with the line falling a cycle after the flag, the time-of-day clock and
-alarm, the ports with the keyboard matrix (including ghosting) and joysticks, the VIC bank and the
+alarm (digits that are not BCD, AM and PM, the mains divider), serial output's timing with a
+second byte waiting, the ports with the keyboard matrix (including ghosting) and joysticks, the VIC bank and the
 serial bus lines.
 
 The serial lines are now shared with the 1541 when one is attached (see below).
 
-Approximate or missing: the CNT and FLAG pins (nothing drives them), the serial shift register
-(output only raises its flag after 16 underflows), some time-of-day behavior, and the 6526A.
+Approximate or missing: the CNT and FLAG pins (nothing drives them), serial input, what the serial
+register does when a transfer is interrupted, and the 6526A. The serial flag is set four cycles
+after the fifteenth timer A underflow, which `cia-sdr-init` and `cia-sdr-delay` expect; the
+`cia-sdr-icr` programs expect it at the sixteenth with other latch values, and fail.
 
 ## VIA 6522 and the 1541's clock
 
@@ -115,21 +118,21 @@ a fixed pattern keeps runs repeatable.
 `tests/external/testbench.py` runs the programs of the
 [VICE test suite](https://github.com/libsidplayfp/VICE-testprogs) (checkout `e7aa2aa`) that apply
 to a 6569 or 6567R8 and a 6526. Screenshot tests compare every pixel with VICE's reference image.
-The programs are not part of this repository. Results on 2026-12-14:
+The programs are not part of this repository. Results on 2026-12-18:
 
 | Group | Passing |
 |---|---|
-| CIA | 57 / 124 |
-| CPU | 94 / 114 |
+| CIA | 79 / 124 |
+| CPU | 93 / 114 |
 | Interrupts | 14 / 29 |
 | Lorenz 2.15 | 287 / 294 |
 | VIC-II, exit code | 18 / 33 |
 | VIC-II, screenshot | 133 / 199 |
-| **Total** | **603 / 793** |
+| **Total** | **624 / 793** |
 
 The largest known causes of failure:
 
-- the CIA serial shift register and time of day;
+- the CIA serial shift register;
 - the VIC-II items listed above;
 - JAM opcodes (`cpujam`), whose bus behavior is not modeled;
 - interrupt timing around DMA (`irqdma`), not yet diagnosed.

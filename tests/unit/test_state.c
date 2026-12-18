@@ -648,6 +648,55 @@ static void test_mutated_states_are_refused_or_run_safely(void) {
     rig_destroy(&rig);
 }
 
+/* Version 1 of the CIA sections ended five bytes earlier, before the serial register was
+ * modelled. A state saved then must still load. */
+static void test_a_version_1_cia_section_still_loads(void) {
+    enum { HEADER = 24, SECTION = 16, ADDED = 5 };
+    Rig rig;
+    size_t length;
+    size_t old_length = HEADER;
+    uint8_t* good;
+    uint8_t* old;
+
+    rig_create(&rig, C64_VIDEO_PAL, C64_SID_6581, 0);
+    power_on(&rig);
+    run(&rig, 30000);
+    good = save(&rig, &length, NULL, 0);
+    old = malloc(length);
+    TEST_ASSERT_NOT_NULL(old);
+    memcpy(old, good, HEADER);
+    for (size_t at = HEADER; at < length;) {
+        uint32_t payload;
+        uint32_t kept;
+
+        memcpy(&payload, good + at + 8, 4); /* the test machine is little-endian */
+        kept = payload;
+        memcpy(old + old_length, good + at, SECTION + payload);
+        if (memcmp(good + at, "CIA", 3) == 0) {
+            kept -= ADDED;
+            old[old_length + 4] = 1; /* version */
+            memcpy(old + old_length + 8, &kept, 4);
+            fix_section_crc(old, old_length + SECTION + kept, old_length);
+        }
+        old_length += SECTION + kept;
+        at += SECTION + payload;
+    }
+    {
+        const uint32_t total = (uint32_t)old_length;
+        uint32_t header_crc;
+
+        memcpy(old + 16, &total, 4);
+        header_crc = c64_crc32(old, 20);
+        memcpy(old + 20, &header_crc, 4);
+    }
+    TEST_ASSERT_EQUAL_UINT(length - 2 * ADDED, old_length);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK, c64_machine_load_state(rig.machine, old, old_length, &error), error.message);
+    free(good);
+    free(old);
+    rig_destroy(&rig);
+}
+
 static void test_an_unknown_optional_section_is_skipped_and_a_required_one_refused(void) {
     Rig rig;
     size_t length;
@@ -717,5 +766,6 @@ void run_state_tests(void) {
     RUN_TEST(test_damage_is_found_and_changes_nothing);
     RUN_TEST(test_impossible_contents_are_refused);
     RUN_TEST(test_mutated_states_are_refused_or_run_safely);
+    RUN_TEST(test_a_version_1_cia_section_still_loads);
     RUN_TEST(test_an_unknown_optional_section_is_skipped_and_a_required_one_refused);
 }
