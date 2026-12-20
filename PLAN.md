@@ -50,7 +50,7 @@ Phase 7  PRG + D64 + TAP + CRT media support
 Phase 8  Save states + native debugger  ✅
    |
    v
-Phase 9  Full 1541 drive computer + IEC bus
+Phase 9  Full 1541 drive computer + IEC bus  ✅
    |
    v
 Phase 10 Accuracy + macOS polish + release hardening
@@ -581,7 +581,9 @@ Implement portable state serialization and a useful native debugger without expo
 - State load partially mutates machine before failure.
 - Swift debugger reads mutable C memory directly.
 
-## 13. Phase 9 — Full 1541 drive emulation
+## 13. Phase 9 — Full 1541 drive emulation ✅ Done
+
+**Status (2026-12-20): ✅ done.** 34 of 40 applicable VICE drive test programs pass, the VIA ones among them ([docs/timing.md](docs/timing.md#test-programs)). The disk is byte-accurate, not bit-accurate. Open: unmapped addresses read 0 rather than the open bus, 42-track images are not loaded, and `rpm3` and `drive-emu-check` fail.
 
 ### Objective
 
@@ -591,7 +593,7 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 
 **9.1 Drive hardware**
 
-- ✅ Add drive machine object, CPU, RAM, ROM mapping, and clock profile. (`peripherals/drive1541`; 1 MHz against either master clock; the app does not attach it yet)
+- ✅ Add drive machine object, CPU, RAM, ROM mapping, and clock profile. (`peripherals/drive1541`; 1 MHz against either master clock; Settings > Machine attaches it)
 - ✅ Implement VIA 6522 devices, ports, timers, and interrupts. (`io/via`; no shift register, which the 1541 does not use)
 - ✅ Add Swift firmware discovery/validation for the user-supplied drive ROM. (16 KiB, optional; the Settings toggle needs it)
 
@@ -618,7 +620,7 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 
 ### Acceptance gate
 
-- Drive firmware executes.
+- ✅ Drive firmware executes.
 - ✅ Standard DOS operations work through IEC for a documented test set. (`docs/development.md`, The 1541 drive)
 - ✅ Limitations for custom loaders and copy protection are explicit. (`docs/media-formats.md`)
 
@@ -718,7 +720,7 @@ Do not distribute proprietary ROMs or games without rights. Treat all ROM/media/
 
 ## 16. Project-level release checklist
 
-Checked on 2026-12-16 against version 0.6.9 on Apple silicon, the only claimed architecture; details are in [docs/release.md](docs/release.md). Still open: the audio path has not been checked by ear or across a device change and no physical gamepad has been tried; TAP and CRT are not supported; and there is no 1541 to describe.
+Checked on 2026-12-16 against version 0.6.9 on Apple silicon, the only claimed architecture; details are in [docs/release.md](docs/release.md). Still open: the audio path has not been checked by ear or across a device change and no physical gamepad has been tried; TAP and CRT are not supported; and there was no 1541 to describe then.
 
 - [x] C core builds as strict C17 with CMake.
 - [x] SwiftPM C target exposes the same C API/source set and is aligned with CMake.
