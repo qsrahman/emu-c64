@@ -130,24 +130,27 @@ a fixed pattern keeps runs repeatable.
 
 `tests/external/testbench.py` runs the programs of the
 [VICE test suite](https://github.com/libsidplayfp/VICE-testprogs) (checkout `e7aa2aa`) that apply
-to a 6569 or 6567R8 and a 6526. Screenshot tests compare every pixel with VICE's reference image.
-The programs are not part of this repository. Results on 2026-12-18:
+to a 6569 or 6567R8, a 6526 and a 6581 or 8580. Screenshot tests compare every pixel with VICE's reference image.
+The programs are not part of this repository. Results on 2026-12-20:
 
 | Group | Passing |
 |---|---|
-| CIA | 86 / 124 |
+| CIA | 88 / 124 |
 | CPU | 94 / 114 |
-| Interrupts | 26 / 29 |
-| Lorenz 2.15 | 291 / 294 |
+| Interrupts | 27 / 29 |
+| Lorenz 2.15 | 292 / 294 |
+| SID | 18 / 165 |
 | VIC-II, exit code | 20 / 33 |
 | VIC-II, screenshot | 157 / 199 |
-| **Total** | **674 / 793** |
+| **Total** | **696 / 958** |
 
 The largest known causes of failure:
 
+- the SID: 113 of its failures are programs that test how combined waveforms write back into the
+  noise register, which is not modeled;
 - the CIA serial shift register;
 - the VIC-II items listed above;
-- JAM opcodes (`cpujam`), whose bus behavior is not modeled.
+- the `cpujam` programs, which time out.
 
 ## Speed
 

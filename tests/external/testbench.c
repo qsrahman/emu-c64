@@ -1,7 +1,7 @@
 /* Runs one program from the VICE test suite: boots the user's firmware, loads the PRG, types RUN
  * and waits for the program to report through $D7FF. testbench.py drives it over the suite.
  *
- * usage: c64_testbench ROM_DIRECTORY PRG CYCLES [--ntsc] [--bmp FILE]
+ * usage: c64_testbench ROM_DIRECTORY PRG CYCLES [--ntsc] [--8580] [--bmp FILE]
  *
  * Exit status: 0 the program reported success, 1 failure, 2 nothing was reported in CYCLES,
  * 3 the run could not be set up. */
@@ -34,6 +34,8 @@ int main(int argc, char** argv) {
     for (int i = 4; i < argc; i++) {
         if (strcmp(argv[i], "--ntsc") == 0) {
             model.video_standard = C64_VIDEO_NTSC;
+        } else if (strcmp(argv[i], "--8580") == 0) {
+            model.sid_model = C64_SID_8580;
         } else if (strcmp(argv[i], "--bmp") == 0 && i + 1 < argc) {
             bmp = argv[++i];
         }

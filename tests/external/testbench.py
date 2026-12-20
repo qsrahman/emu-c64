@@ -10,10 +10,12 @@ reference image.
 """
 import argparse, concurrent.futures, os, re, struct, subprocess, tempfile, zlib
 
-SUITES = ("CPU", "CIA", "VICII", "interrupts", "general/Lorenz-2.15")
+SUITES = ("CPU", "CIA", "VICII", "SID", "interrupts", "general/Lorenz-2.15")
 # Options naming hardware or media this emulator does not have.
 UNSUPPORTED = ("cia-new", "vicii-new", "vicii-ntscold", "mountd64", "mountd81", "mountg64",
-               "mountcrt", "reu", "geo", "sid-new", "sid-8580", "new-sid")
+               "mountcrt", "reu", "geo")
+# Options asking for the newer sound chip, the 8580; the others run on the 6581.
+NEW_SID = ("sid-new", "sid-8580", "new-sid")
 BOOT = 3000000
 # The core's default palette, which is also the one VICE's reference images were made with.
 PALETTE = [bytes.fromhex(c) for c in (
@@ -43,7 +45,8 @@ def tests(root, only):
             continue
         seen.add((name, kind))
         expect_failure = "expect:error" in fields[4:]
-        yield suite, name, kind, int(cycles), "vicii-ntsc" in options, expect_failure
+        new_sid = any(o.startswith(NEW_SID) for o in options)
+        yield suite, name, kind, int(cycles), "vicii-ntsc" in options, new_sid, expect_failure
 
 
 def read_bmp(path):
@@ -102,13 +105,15 @@ def read_png(path):
 
 
 def run(args, test):
-    suite, name, kind, cycles, ntsc, expect_failure = test
+    suite, name, kind, cycles, ntsc, new_sid, expect_failure = test
     path = os.path.join(args.testprogs, name)
     if not os.path.isfile(path):
         return test, "missing", None
     command = [args.runner, args.roms, path, str(cycles + BOOT)]
     if ntsc:
         command.append("--ntsc")
+    if new_sid:
+        command.append("--8580")
     image = None
     if kind == "screenshot":
         base, leaf = os.path.split(path)
