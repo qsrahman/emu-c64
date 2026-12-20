@@ -51,8 +51,8 @@ In `config.json`:
 
 ## Firmware Manager
 
-**Settings (⌘,) > Firmware** shows each role's path, expected and actual size, SHA-256 and status,
-and lets you choose a ROM folder or individual files. Choices are written to `paths` in
+**Settings (⌘,) > Firmware** shows each role's status, and behind its triangle the path, size and
+SHA-256. It lets you choose a ROM folder or individual files. Choices are written to `paths` in
 `config.json`; other keys are kept, and a file that cannot be read is never overwritten.
 
 | Status | Meaning |

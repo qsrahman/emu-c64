@@ -25,3 +25,26 @@ final class WindowShapeTests: XCTestCase {
         window.close()
     }
 }
+
+@MainActor
+final class WindowPlacerTests: XCTestCase {
+    private let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+
+    func testAWindowIsCenteredOverTheMainOne() {
+        let main = CGRect(x: 100, y: 100, width: 800, height: 600)
+        XCTAssertEqual(
+            WindowPlacer.origin(of: CGSize(width: 400, height: 300), over: main, within: screen),
+            CGPoint(x: 300, y: 250))
+    }
+
+    func testAWindowStaysOnTheScreen() {
+        let main = CGRect(x: 0, y: 0, width: 400, height: 300)
+        XCTAssertEqual(
+            WindowPlacer.origin(of: CGSize(width: 1000, height: 640), over: main, within: screen),
+            CGPoint(x: 0, y: 0))
+        // Too tall: the title bar stays in reach.
+        XCTAssertEqual(
+            WindowPlacer.origin(of: CGSize(width: 400, height: 900), over: main, within: screen).y,
+            -25)
+    }
+}

@@ -98,6 +98,7 @@ final class PointerInputTests: XCTestCase {
     }
 }
 
+@MainActor
 final class WindowFitTests: XCTestCase {
     func testTheWindowFitsThePictureWithTheStatusBarUnderIt() {
         let picture = CGSize(width: 384, height: 272)

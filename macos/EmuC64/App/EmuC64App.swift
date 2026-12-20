@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct EmuC64App: App {
     @State private var model = AppModel()
+    @State private var placer = WindowPlacer()
 
     var body: some Scene {
         Window("Emu C64", id: "main") {
@@ -12,6 +13,23 @@ struct EmuC64App: App {
                         for: NSApplication.willTerminateNotification)
                 ) { _ in
                     model.shutdown()
+                }
+                // Closing the emulator's window quits, whatever other windows are open.
+                .onReceive(
+                    NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+                ) { notification in
+                    guard let window = notification.object as? NSWindow else { return }
+                    placer.windowWillClose(window)
+                    if window.identifier?.rawValue == "main" {
+                        NSApplication.shared.terminate(nil)
+                    }
+                }
+                .onReceive(
+                    NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+                ) { notification in
+                    if let window = notification.object as? NSWindow {
+                        placer.windowBecameKey(window)
+                    }
                 }
                 .onReceive(
                     NotificationCenter.default.publisher(

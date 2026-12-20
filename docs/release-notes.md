@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Other windows (Media, Save States, Debugger, Keyboard, Settings) open over the main window.
+- Closing the emulator's window quits the app.
+- Settings > Firmware shows one line for each ROM; its path, size and SHA-256 are behind a triangle.
 - Powering on without the ROMs opens Set Up Firmware with a short message, in place of a list of
   file paths.
 
