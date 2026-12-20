@@ -6,10 +6,10 @@ and [PLAN.md](PLAN.md).
 ![The BASIC start screen](docs/images/basic.png)
 
 With your own ROMs it boots to BASIC, takes keyboard, joystick and mouse input and plays SID sound.
-It opens PRG and P00 programs and runs programs from D64 and T64 images, and has save states, rewind
-and a debugger. Video and CPU timing are checked against
-[VICE's test programs](docs/timing.md#test-programs) but are not cycle-accurate, and there is **no
-disk drive, tape or cartridge support** yet ([media formats](docs/media-formats.md)).
+It opens PRG and P00 programs and runs programs from D64 and T64 images, emulates the 1541 disk
+drive with your own drive ROM, and has save states, rewind and a debugger. Video and CPU timing are
+checked against [VICE's test programs](docs/timing.md#test-programs) but are not cycle-accurate, and
+there is **no tape or cartridge support** yet ([media formats](docs/media-formats.md)).
 
 ## Install
 
@@ -82,8 +82,9 @@ No firmware is included or downloaded. The app creates `~/Library/Application Su
 
 ## Known limitations
 
-- No disk drive, tape or cartridge support. Programs load from PRG or P00 files or are picked out of
-  a D64 or T64, so one that loads more files will not work.
+- No tape or cartridge support.
+- A program that loads more files needs the 1541 turned on and its D64 in the drive. The drive is
+  byte-accurate, not bit-accurate: many fast loaders and copy protection schemes will not work.
 - The SID is a digital approximation, the 6581 filter especially; see [docs/timing.md](docs/timing.md).
 - The VIC-II and CIAs are not proven cycle-exact; see [docs/timing.md](docs/timing.md).
 - Keyboard and joystick details are in [docs/input.md](docs/input.md).

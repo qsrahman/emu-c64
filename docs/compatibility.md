@@ -15,8 +15,8 @@ not run.
 | Memory | 64 KiB, no expansion |
 
 The 1541 is emulated as a computer of its own (byte-accurate disk, not bit-accurate) and runs the
-real DOS. Not emulated: datasette, cartridges, paddles, mouse, pointing with a light pen (the
-VIC-II's latch works), user port and REU. The 6567R56A, 8565/8562 and 6526A revisions are not modeled.
+real DOS. A 1351 mouse and paddles work on either port. Not emulated: datasette, cartridges,
+pointing with a light pen (the VIC-II's latch works), user port and REU. The 6567R56A, 8565/8562 and 6526A revisions are not modeled.
 
 ## Files
 
@@ -24,7 +24,7 @@ VIC-II's latch works), user port and REU. The 6567R56A, 8565/8562 and 6526A revi
 |---|---|
 | PRG | loaded and, for BASIC, run |
 | P00 to P99 | the same, as programs; `S00`, `U00` and `R00` are not opened |
-| D64 | 35 or 40 tracks, with or without error codes: listed, and one program at a time run from it |
+| D64 | 35 or 40 tracks, with or without error codes: listed, and one program at a time run from it, or put in the 1541 |
 | T64 | listed, and one program at a time run from it |
 | TAP, CRT | not yet |
 
@@ -65,7 +65,7 @@ table, anything that writes (beyond `SAVE`, `SCRATCH` and `NEW`).
 ## Test results
 
 [Timing](timing.md#test-programs) has the VICE test suite results by group: 770 of 1000 applicable
-programs passed on 2026-12-20. [CPU](cpu-6510.md#validation) has the processor's test suites, and
+programs passed on 2026-12-21. [CPU](cpu-6510.md#validation) has the processor's test suites, and
 which undocumented opcodes are exact, approximate or unstable.
 
 ## Software tried

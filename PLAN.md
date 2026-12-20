@@ -422,7 +422,7 @@ Generate SID PCM in C based on emulated time and play it through a safe native m
 
 ## 10. Phase 6 — CPU/VIC-II timing and compatibility ✅ Done
 
-**Status (2026-12-14): ✅ done.** 603 of 793 applicable VICE test programs pass; the emulator is not cycle-accurate ([docs/timing.md](docs/timing.md)). Mode and pointer write delays, FLD, interrupt timing around DMA and the CIA serial port and time of day remain open. Phase 8 made mid-instruction state restorable.
+**Status (2026-12-14): ✅ done.** 603 of 793 applicable VICE test programs passed then (770 of 1000 on 2026-12-21); the emulator is not cycle-accurate ([docs/timing.md](docs/timing.md)). Mode and pointer write delays, FLD, interrupt timing around DMA and the CIA serial port and time of day remain open. Phase 8 made mid-instruction state restorable.
 
 ### Objective
 
@@ -632,6 +632,8 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 
 ## 14. Phase 10 — Accuracy, polish, and release hardening
 
+**Status (2026-12-21): partly done.** Releases are published up to 0.7.9, ad hoc signed. Open: Developer ID signing and notarization, measurements on named hardware, and the items in [docs/release.md](docs/release.md#not-done).
+
 ### Objective
 
 Improve accuracy where evidence justifies it, finish the macOS experience, and make a releasable application.
@@ -662,8 +664,8 @@ Do these only if the hardening below is not at risk. The first two were chosen t
 - Play `.sid` (PSID) tune files. The C core runs the tune; the app reads the file.
 - A second and third SID at configurable addresses, off by default: they are added hardware, not a stock C64.
 - Record the input of a session and play it back.
-- Further CRT shader effects beyond scanlines.
-- 1351 mouse and paddles on the control ports.
+- ✅ Further CRT shader effects beyond scanlines. (CRT and curved CRT)
+- ✅ 1351 mouse and paddles on the control ports.
 - REU memory expansion.
 - Run-ahead to cut input lag; it depends on Phase 8 state serialization.
 

@@ -42,7 +42,7 @@ Not modelled or approximate:
 - scroll, priority and memory pointer writes take effect from the next cycle, later than on the
   chip; a mode write's late pixels change color only, not sprite priority, collisions or the shifter,
   and `videomode` still differs from the references by a few pixels;
-- FLD by late `$D011` writes, sprite stretching and multiplexing corner cases;
+- FLD by late `$D011` writes, and sprite fetch and multiplexing corner cases;
 - refresh addresses (refresh cycles read `$3FFF`), the 6567R56A and the 8565/8562;
 - the palette is a fixed table, without PAL color blending.
 
