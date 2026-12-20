@@ -197,8 +197,8 @@ static void step_head(C64Drive1541* drive, unsigned phase) {
 }
 
 /* The head has a new byte. Reading it, or writing the one the CPU put on port A; either way the
- * drive hardware tells the CPU it is ready for the next. */
-static void next_byte(C64Drive1541* drive, unsigned zone, bool writing) {
+ * drive hardware tells the CPU it is ready for the next. Returns whether that pulls SO low. */
+static bool next_byte(C64Drive1541* drive, unsigned zone, bool writing) {
     C64Via* const via = &drive->via[1];
     C64DriveDisk* const disk = drive->disk;
     const unsigned track = c64_drive_track(drive);
@@ -241,17 +241,18 @@ static void next_byte(C64Drive1541* drive, unsigned zone, bool writing) {
     via->in_a = value;
     if (ready) {
         c64_via_set_ca1(via, false); /* byte ready: a falling edge for one cycle */
-        if (c64_via_ca2_pin(via)) {
-            m6502_set_overflow(drive->cpu);
-        }
+        return c64_via_ca2_pin(via);
     }
+    return false;
 }
 
-static void run_mechanics(C64Drive1541* drive) {
+/* Returns whether SO falls in this cycle. */
+static bool run_mechanics(C64Drive1541* drive) {
     C64Via* const via = &drive->via[1];
     /* Only what the VIA drives counts: a pin left as an input does nothing here. */
     const C64Byte driven = (C64Byte)(via->orb & via->ddrb);
     const unsigned zone = (driven >> VIA2_DENSITY_SHIFT) & 3u;
+    bool so_falls = false;
 
     c64_via_set_ca1(via, true); /* ends the byte-ready pulse */
     if (drive->sensor_hold_cycles != 0) {
@@ -262,10 +263,11 @@ static void run_mechanics(C64Drive1541* drive) {
     }
     if ((driven & VIA2_MOTOR) != 0 && --drive->countdown == 0) {
         drive->countdown = c64_gcr_cycles_per_byte(zone);
-        next_byte(drive, zone, !c64_via_cb2_pin(via));
+        so_falls = next_byte(drive, zone, !c64_via_cb2_pin(via));
     }
     via->in_b = (C64Byte)(0xFF & (drive->sync ? ~VIA2_SYNC : 0xFF) &
                           (sensor_reads_writable(drive) ? 0xFF : ~VIA2_WRITE_ENABLED));
+    return so_falls;
 }
 
 void c64_drive_tick(C64Drive1541* drive, uint8_t bus_lines) {
@@ -277,12 +279,15 @@ void c64_drive_tick(C64Drive1541* drive, uint8_t bus_lines) {
         (C64Byte)(VIA1_OUTPUTS_FLOAT | ((bus_lines & C64_IEC_DATA) ? VIA1_DATA_IN : 0) |
                   ((bus_lines & C64_IEC_CLK) ? VIA1_CLK_IN : 0) | (atn ? VIA1_ATN_IN : 0));
     c64_via_set_ca1(bus_via, atn);
-    run_mechanics(drive);
+    const bool so_falls = run_mechanics(drive);
 
     c64_via_tick(bus_via);
     c64_via_tick(disk_via);
     m6502_set_irq(drive->cpu, c64_via_irq(bus_via) || c64_via_irq(disk_via));
     m6502_tick(drive->cpu);
+    if (so_falls) {
+        m6502_set_overflow(drive->cpu);
+    }
 }
 
 uint8_t c64_drive_pulled_lines(const C64Drive1541* drive, uint8_t bus_lines) {

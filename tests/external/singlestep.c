@@ -76,6 +76,10 @@ static bool run_case(Machine* m, M6502* cpu, const cJSON* test) {
     m6502_set_state(cpu, &state);
     m->count = 0;
     (void)m6502_step(cpu);
+    /* A step ends where the CPU jams; the case goes on with the locked reads. */
+    while (m6502_is_jammed(cpu) && m->count < (unsigned)cJSON_GetArraySize(cycles)) {
+        m6502_tick(cpu);
+    }
     m6502_get_state(cpu, &state);
 
     ok = state.pc == number(final, "pc") && state.sp == number(final, "s") &&
@@ -119,7 +123,6 @@ int main(int argc, char** argv) {
     unsigned long cases = 0;
     unsigned long failures = 0;
     unsigned opcodes = 0;
-    unsigned skipped = 0;
     unsigned missing = 0;
 
     if (argc != 2) {
@@ -139,11 +142,6 @@ int main(int argc, char** argv) {
         unsigned long in_file = 0;
         unsigned long bad = 0;
 
-        /* Not modeled: the exact bus pattern of a jammed chip. */
-        if (m6502_opcode((uint8_t)value).mnemonic == M6502_OP_JAM) {
-            skipped++;
-            continue;
-        }
         (void)snprintf(path, sizeof path, "%s/%02x.json", argv[1], value);
         text = read_file(path);
         cursor = text != NULL ? strchr(text, '{') : NULL;
@@ -174,8 +172,8 @@ int main(int argc, char** argv) {
         failures += bad;
     }
 
-    (void)printf("%u opcodes, %lu cases, %lu failed, %u opcodes not modeled, %u without data\n",
-                 opcodes, cases, failures, skipped, missing);
+    (void)printf("%u opcodes, %lu cases, %lu failed, %u without data\n", opcodes, cases, failures,
+                 missing);
     m6502_destroy(cpu);
     return failures == 0 && missing == 0 && cases > 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

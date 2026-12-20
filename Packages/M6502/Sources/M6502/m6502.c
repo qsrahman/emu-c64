@@ -34,6 +34,7 @@ struct M6502 {
     uint8_t data;
     bool jammed;
     bool held; /* RDY stopped the CPU just before the cycle now running */
+    bool so_lost; /* an SO edge in the cycle just run does not set V */
 
     /* Interrupts are polled one cycle late, as on the chip: the prev_ copies hold the state at
      * the end of the second to last cycle of an instruction. */
@@ -790,8 +791,17 @@ static bool instruction_cycle(M6502* cpu) {
             }
             return false;
         case M6502_OP_JAM:
-            /* The chip stops sequencing and keeps reading $FFFF. */
-            (void)read_byte(cpu, step == 1 ? cpu->r.pc : 0xFFFFu);
+            /* The chip stops sequencing: after the byte at PC it reads $FFFF, twice $FFFE and then
+             * $FFFF for good. data counts those reads up to 3. */
+            if (step == 1) {
+                (void)read_byte(cpu, cpu->r.pc);
+                cpu->data = 0;
+            } else {
+                (void)read_byte(cpu, cpu->data == 1 || cpu->data == 2 ? 0xFFFEu : 0xFFFFu);
+                if (cpu->data < 3) {
+                    cpu->data++;
+                }
+            }
             cpu->jammed = true;
             return false;
         default:
@@ -814,6 +824,12 @@ static bool instruction_cycle(M6502* cpu) {
     }
 }
 
+/* Interrupts and reset run BRK's sequence on the chip, and no earlier opcode's rules apply to them. */
+static void clear_opcode(M6502* cpu) {
+    cpu->opcode_value = 0;
+    cpu->opcode = m6502_opcode(0);
+}
+
 /* The first cycle: fetch an opcode, or discard it and enter an interrupt sequence. */
 static void first_cycle(M6502* cpu) {
     cpu->accessing = false;
@@ -823,6 +839,7 @@ static void first_cycle(M6502* cpu) {
         (void)read_byte(cpu, cpu->r.pc);
     } else if (cpu->prev_irq_ready || cpu->prev_nmi_pending) {
         cpu->sequence = SEQ_INTERRUPT;
+        clear_opcode(cpu);
         (void)read_byte(cpu, cpu->r.pc);
     } else {
         cpu->sequence = SEQ_INSTRUCTION;
@@ -913,6 +930,46 @@ static bool next_cycle_writes(const M6502* cpu) {
     return false;
 }
 
+/* ---- the SO pin ---- */
+
+/* The instructions whose own V wins over an SO edge in their last cycle and in the fetch after. */
+static bool is_arithmetic(M6502Mnemonic mnemonic) {
+    switch (mnemonic) {
+        case M6502_OP_ADC:
+        case M6502_OP_SBC:
+        case M6502_OP_CLV:
+        case M6502_OP_RRA:
+        case M6502_OP_ISC:
+        case M6502_OP_ARR:
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* Whether an SO edge in the coming cycle is lost to the instruction just finished. After CLV that
+ * lasts while RDY holds the next fetch; after the others it covers its first cycle only. */
+static bool fetch_loses_so(const M6502* cpu) {
+    return cpu->step == 0 && cpu->sequence == SEQ_INSTRUCTION &&
+           is_arithmetic(cpu->opcode.mnemonic) &&
+           (!cpu->held || cpu->opcode.mnemonic == M6502_OP_CLV);
+}
+
+/* Whether the instruction cycle just run writes V itself, or is one in which RRA or ISC drop an
+ * edge. writing says whether it was a write. */
+static bool cycle_loses_so(const M6502* cpu, bool writing) {
+    const M6502Mnemonic mnemonic = cpu->opcode.mnemonic;
+
+    if (cpu->step == 0) {
+        return is_arithmetic(mnemonic) || mnemonic == M6502_OP_BIT || mnemonic == M6502_OP_PLP;
+    }
+    if (mnemonic == M6502_OP_RTI) {
+        return cpu->step == 4; /* P is pulled */
+    }
+    return writing && next_cycle_writes(cpu) &&
+           (mnemonic == M6502_OP_RRA || mnemonic == M6502_OP_ISC);
+}
+
 /* ---- public interface ---- */
 
 static void restart_sequencer(M6502* cpu, Sequence sequence) {
@@ -920,6 +977,8 @@ static void restart_sequencer(M6502* cpu, Sequence sequence) {
     cpu->step = 0;
     cpu->jammed = false;
     cpu->held = false;
+    cpu->so_lost = false;
+    clear_opcode(cpu);
     drop_nmi(cpu);
     cpu->prev_nmi_pending = false;
     cpu->irq_ready = false;
@@ -952,6 +1011,7 @@ void m6502_reset(M6502* cpu) {
 
 void m6502_tick(M6502* cpu) {
     bool finished_reset = false;
+    bool so_lost = fetch_loses_so(cpu);
 
     /* Before the cycle, so that dropping a late NMI covers an edge in this very cycle. */
     detect_nmi_edge(cpu);
@@ -962,6 +1022,7 @@ void m6502_tick(M6502* cpu) {
     }
     if (cpu->rdy_held && !next_cycle_writes(cpu)) {
         cpu->held = true;
+        cpu->so_lost = so_lost;
         sample_interrupts_while_held(cpu);
         cpu->cycles++;
         return;
@@ -969,6 +1030,8 @@ void m6502_tick(M6502* cpu) {
     if (cpu->step == 0) {
         first_cycle(cpu);
     } else {
+        const bool instruction = cpu->sequence == SEQ_INSTRUCTION;
+        const bool writing = next_cycle_writes(cpu);
         bool done = false;
 
         switch (cpu->sequence) {
@@ -984,12 +1047,14 @@ void m6502_tick(M6502* cpu) {
         }
         /* Held at 2 while jammed so the counter cannot wrap back to a boundary. */
         cpu->step = done ? 0 : (cpu->jammed ? 2 : cpu->step + 1);
+        so_lost = so_lost || (instruction && cycle_loses_so(cpu, writing));
         if (done) {
             finished_reset = cpu->sequence == SEQ_RESET;
             cpu->sequence = SEQ_INSTRUCTION;
         }
     }
     cpu->held = false;
+    cpu->so_lost = so_lost;
     sample_interrupts(cpu);
     /* Reset does not poll: the first instruction runs before an NMI latched during it. */
     if (finished_reset) {
@@ -1033,7 +1098,9 @@ void m6502_set_rdy_hold(M6502* cpu, bool held) {
 }
 
 void m6502_set_overflow(M6502* cpu) {
-    cpu->r.p |= M6502_FLAG_V;
+    if (!cpu->so_lost) {
+        cpu->r.p |= M6502_FLAG_V;
+    }
 }
 
 void m6502_get_state(const M6502* cpu, M6502State* state) {

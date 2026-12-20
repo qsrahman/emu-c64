@@ -107,8 +107,9 @@ void m6502_set_nmi(M6502* cpu, bool asserted);
 void m6502_set_rdy_hold(M6502* cpu, bool held);
 
 /* The SO pin: a falling edge on it sets the overflow flag, and nothing else about the pin matters.
- * The system detects the edge and calls this between two ticks; the flag is set at once, so the next
- * instruction sees it. Software clears it with CLV, or an instruction that changes it. */
+ * The system detects the edge and calls this right after the tick in whose cycle the pin fell; the
+ * next cycle sees the flag. As on the chip, the edge is lost if that cycle belongs to an instruction
+ * writing V itself. Software clears the flag with CLV, or an instruction that changes it. */
 void m6502_set_overflow(M6502* cpu);
 
 void m6502_get_state(const M6502* cpu, M6502State* state);

@@ -620,12 +620,87 @@ static void test_jam_stays_jammed_until_reset(void) {
     m6502_set_nmi(cpu, true);
     for (int i = 0; i < 20; i++) {
         TEST_ASSERT_EQUAL_UINT(1, step());
-        TEST_ASSERT_EQUAL_HEX16(0xFFFF, bus_log[0].address);
+        TEST_ASSERT_EQUAL_HEX16(i == 1 || i == 2 ? 0xFFFE : 0xFFFF, bus_log[0].address);
     }
     m6502_reset(cpu);
     TEST_ASSERT_FALSE(m6502_is_jammed(cpu));
     TEST_ASSERT_EQUAL_UINT(7, step());
     TEST_ASSERT_EQUAL_HEX16(0x0400, regs().pc);
+}
+
+/* ---- the SO pin ---- */
+
+/* Runs the program for the given ticks, lets SO fall in the last one and returns whether V is set. */
+static bool so_in_tick(const uint8_t* program, unsigned length, unsigned ticks) {
+    const M6502State state = { .pc = PROGRAM, .sp = 0xFD, .p = M6502_FLAG_U };
+
+    harness_start();
+    load_program(PROGRAM, program, length);
+    set_regs(&state);
+    for (unsigned i = 0; i < ticks; i++) {
+        m6502_tick(cpu);
+    }
+    m6502_set_overflow(cpu);
+    return (regs().p & M6502_FLAG_V) != 0;
+}
+
+static void test_so_loses_to_an_instruction_that_writes_v(void) {
+    static const uint8_t nop[] = { 0xEA, 0xEA };
+    static const uint8_t adc[] = { 0x69, 0x00, 0xEA };
+    static const uint8_t clv[] = { 0xB8, 0xEA };
+    static const uint8_t plp[] = { 0x28, 0xEA };
+    static const uint8_t rra[] = { 0x67, 0x10, 0xEA }; /* five cycles, the last two write */
+
+    TEST_ASSERT_TRUE(so_in_tick(nop, sizeof nop, 1));
+    TEST_ASSERT_TRUE(so_in_tick(nop, sizeof nop, 2));
+    /* ADC and CLV also win over an edge in the fetch that follows, and no longer. */
+    TEST_ASSERT_TRUE(so_in_tick(adc, sizeof adc, 1));
+    TEST_ASSERT_FALSE(so_in_tick(adc, sizeof adc, 2));
+    TEST_ASSERT_FALSE(so_in_tick(adc, sizeof adc, 3));
+    TEST_ASSERT_TRUE(so_in_tick(adc, sizeof adc, 4));
+    TEST_ASSERT_FALSE(so_in_tick(clv, sizeof clv, 2));
+    TEST_ASSERT_FALSE(so_in_tick(clv, sizeof clv, 3));
+    /* PLP wins only in the cycle of its write. */
+    TEST_ASSERT_FALSE(so_in_tick(plp, sizeof plp, 4));
+    TEST_ASSERT_TRUE(so_in_tick(plp, sizeof plp, 5));
+    /* RRA also loses an edge in its first write cycle. */
+    TEST_ASSERT_TRUE(so_in_tick(rra, sizeof rra, 3));
+    TEST_ASSERT_FALSE(so_in_tick(rra, sizeof rra, 4));
+    TEST_ASSERT_FALSE(so_in_tick(rra, sizeof rra, 5));
+}
+
+/* RDY holding the fetch after ADC lets an edge in from the second held cycle; CLV keeps winning. */
+static void test_so_while_rdy_holds_the_next_fetch(void) {
+    static const uint8_t opcodes[] = { 0x69, 0xB8 };
+
+    for (size_t i = 0; i < sizeof opcodes; i++) {
+        const uint8_t program[] = { opcodes[i], 0x00 };
+
+        harness_start();
+        load_program(PROGRAM, program, sizeof program);
+        m6502_tick(cpu);
+        m6502_tick(cpu);
+        m6502_set_rdy_hold(cpu, true);
+        m6502_tick(cpu);
+        m6502_set_overflow(cpu);
+        TEST_ASSERT_FALSE((regs().p & M6502_FLAG_V) != 0);
+        m6502_tick(cpu);
+        m6502_set_overflow(cpu);
+        TEST_ASSERT_EQUAL(opcodes[i] == 0x69, (regs().p & M6502_FLAG_V) != 0);
+    }
+}
+
+/* The interrupted ADC is long done: its rule must not reach the handler's first fetch. */
+static void test_so_after_an_interrupt_entry(void) {
+    interrupt_setup(0x20);
+    poke(PROGRAM, 0x69);
+    poke(PROGRAM + 1, 0x00);
+    m6502_set_irq(cpu, true);
+    TEST_ASSERT_EQUAL_UINT(2, step());
+    TEST_ASSERT_EQUAL_UINT(7, step());
+    m6502_tick(cpu);
+    m6502_set_overflow(cpu);
+    TEST_ASSERT_TRUE((regs().p & M6502_FLAG_V) != 0);
 }
 
 static void run_at(unsigned pc, const uint8_t* program, unsigned length, int instructions) {
@@ -725,6 +800,9 @@ void run_behavior_tests(void) {
     RUN_TEST(test_high_byte_stores);
     RUN_TEST(test_ane_and_lxa);
     RUN_TEST(test_jam_stays_jammed_until_reset);
+    RUN_TEST(test_so_loses_to_an_instruction_that_writes_v);
+    RUN_TEST(test_so_while_rdy_holds_the_next_fetch);
+    RUN_TEST(test_so_after_an_interrupt_entry);
     RUN_TEST(test_addresses_0_and_1_are_ram);
     RUN_TEST(test_disassembly);
     RUN_TEST(test_trace_of_a_loop);
