@@ -1,6 +1,9 @@
 # Release notes
 
-## Unreleased
+## 0.7.10
+
+A status bar, faster disk loading, and more accurate video and drive timing. The VICE test programs,
+now with the drive's among them, pass 770 of 1000 (0.7.9 passed 710 of 958).
 
 - A status bar under the picture shows the machine's state, speed, warp, sound and the drive's
   light, disk and track, in place of the window's subtitle and the drive light over the picture.
@@ -15,7 +18,7 @@
 - 1541: the VIA timers, PB7 and the serial bus timing now match the VICE VIA tests, and the
   write-protect sensor reads "not protected" with no disk in. The drive tests now run, and
   34 of 40 pass.
-- States saved by 0.7.9 still load. States saved by this version do not load in older ones.
+- States saved by 0.7.9 still load. States saved by 0.7.10 do not load in older versions.
 
 ## 0.7.9
 
