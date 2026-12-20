@@ -5,6 +5,8 @@
 - VIC-II: the vertical border behaves as on the chip where the side border is open, a bottom line
   match closes it even if the row count changes back, and a sprite disabled before its display
   starts is not shown.
+- VIC-II sprites: collisions are reported a cycle later, a `$D017` write in cycle 55 counts, and a
+  multicolor change in the middle of a sprite draws as on the chip.
 - 1541: the VIA timers, PB7 and the serial bus timing now match the VICE VIA tests, and the
   write-protect sensor reads "not protected" with no disk in. The drive tests now run, and
   34 of 40 pass.

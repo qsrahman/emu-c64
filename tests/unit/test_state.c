@@ -656,7 +656,7 @@ static void test_version_1_chip_sections_still_load(void) {
         SECTION = 16,
         CPU_ADDED = 1,
         CIA_ADDED = 6,
-        VIC_ADDED = 22,
+        VIC_ADDED = 24,
         SID_ADDED = 27
     };
     Rig rig;

@@ -43,6 +43,10 @@ enum {
 /* The CPU may still write for this many cycles after BA falls, and keeps the bus until then. */
 #define BA_LEAD_CYCLES 3u
 
+/* A sprite's 24 data bits and one empty dot: after a multicolor change the last pair can still be
+ * latched when the data has run out. */
+#define SPRITE_DOTS 25u
+
 /* The cycle whose write to $D017 reaches the sprite counters as they are being updated. */
 #define CRUNCH_CYCLE 15u
 
@@ -81,8 +85,9 @@ static void build_table(C64VicII* vic, bool ntsc) {
     }
     vic->table[14 - 1].actions |= C64_VIC_LOAD_VC;
     vic->table[16 - 1].actions |= C64_VIC_MC_BASE;
-    vic->table[55 + extra - 1].actions |= C64_VIC_DMA_CHECK | C64_VIC_EXPAND;
-    vic->table[56 + extra - 1].actions |= C64_VIC_DMA_CHECK;
+    vic->table[55 + extra - 1].actions |= C64_VIC_DMA_CHECK;
+    /* The toggle follows the DMA checks, so that a $D017 write in cycle 55 still counts. */
+    vic->table[56 + extra - 1].actions |= C64_VIC_DMA_CHECK | C64_VIC_EXPAND;
     vic->table[58 - 1].actions |= C64_VIC_UPDATE_RC;
     vic->table[first_sprite - 1].actions |= C64_VIC_SPRITE_ON;
 
@@ -124,6 +129,7 @@ void c64_vicii_reset(C64VicII* vic) {
     vic->irq_latch = 0;
     vic->sprite_collisions = 0;
     vic->background_collisions = 0;
+    vic->sprite_collisions_drawn = vic->background_collisions_drawn = 0;
     vic->den_seen = false;
     vic->bad_line = false;
     vic->display_state = false;
@@ -472,15 +478,13 @@ static void sprite_logic(C64VicII* vic, unsigned actions) {
                 sprite->dma = false; /* the last row is still to be drawn */
             }
         }
-        if ((actions & C64_VIC_EXPAND) && (expand_y & bit)) {
-            sprite->expand_ff = !sprite->expand_ff;
-        }
         if ((actions & C64_VIC_DMA_CHECK) && (enable & bit) && on_line && !sprite->dma) {
             sprite->dma = true;
             sprite->mc_base = 0;
-            if (expand_y & bit) {
-                sprite->expand_ff = false;
-            }
+            sprite->expand_ff = true;
+        }
+        if ((actions & C64_VIC_EXPAND) && (expand_y & bit)) {
+            sprite->expand_ff = !sprite->expand_ff;
         }
         if (actions & C64_VIC_SPRITE_ON) {
             sprite->mc = sprite->mc_base;
@@ -547,7 +551,7 @@ static int sprite_dot(C64VicII* vic, unsigned n, unsigned x) {
     if (sprite->armed && sprite->display && x == position) {
         sprite->armed = false;
         sprite->shift = sprite->data;
-        sprite->dots_left = 24;
+        sprite->dots_left = SPRITE_DOTS;
         sprite->phase = 0;
     }
     if (sprite->dots_left == 0) {
@@ -575,6 +579,24 @@ static int sprite_dot(C64VicII* vic, unsigned n, unsigned x) {
         sprite->phase = multicolor ? sprite->phase ^ 2u : 0u;
     }
     return color;
+}
+
+/* Moves the collisions drawn up to the last cycle into the registers. */
+static void commit_collisions(C64VicII* vic) {
+    if (vic->sprite_collisions_drawn != 0) {
+        if (vic->sprite_collisions == 0) {
+            vic->irq_latch |= IRQ_SPRITE;
+        }
+        vic->sprite_collisions |= vic->sprite_collisions_drawn;
+        vic->sprite_collisions_drawn = 0;
+    }
+    if (vic->background_collisions_drawn != 0) {
+        if (vic->background_collisions == 0) {
+            vic->irq_latch |= IRQ_BACKGROUND;
+        }
+        vic->background_collisions |= vic->background_collisions_drawn;
+        vic->background_collisions_drawn = 0;
+    }
 }
 
 /* Puts the sprites over the graphics pixel and records collisions. */
@@ -605,16 +627,10 @@ static unsigned add_sprites(C64VicII* vic, unsigned x, Dot graphics) {
     }
     if (present != 0) {
         if (present & (present - 1u)) {
-            if (vic->sprite_collisions == 0) {
-                vic->irq_latch |= IRQ_SPRITE;
-            }
-            vic->sprite_collisions |= (C64Byte)present;
+            vic->sprite_collisions_drawn |= (C64Byte)present;
         }
         if (graphics.foreground) {
-            if (vic->background_collisions == 0) {
-                vic->irq_latch |= IRQ_BACKGROUND;
-            }
-            vic->background_collisions |= (C64Byte)present;
+            vic->background_collisions_drawn |= (C64Byte)present;
         }
     }
     return color;
@@ -630,6 +646,19 @@ static void take_bits(C64Byte* held, C64Byte written, unsigned p, unsigned set, 
     }
 }
 
+/* A multicolor change also flips the flop that pairs the data bits, unless X expansion is holding
+ * the dot. */
+static void take_multicolor(C64VicII* vic) {
+    const C64Byte changed = vic->sprite_multicolor ^ vic->registers[REG_MULTICOLOR];
+
+    vic->sprite_multicolor = vic->registers[REG_MULTICOLOR];
+    for (unsigned n = 0; n < 8; n++) {
+        if ((changed & (1u << n)) != 0 && (vic->sprites[n].phase & 1u) == 0) {
+            vic->sprites[n].phase ^= 2u;
+        }
+    }
+}
+
 /* Finishes pixel p of the current cycle. Pixels 4 to 7 are finished after the CPU's turn, so a
  * write in the cycle reaches the sequencers from the pixel given here, as measured against the
  * VICE "spritesplit" reference images. */
@@ -637,7 +666,9 @@ static void sprite_pixel(C64VicII* vic, unsigned p, Dot graphics, bool border) {
     const unsigned x = vic->table[vic->cycle - 1].x + p;
 
     take_bits(&vic->sprite_priority, vic->registers[REG_PRIORITY], p, 6, 6);
-    take_bits(&vic->sprite_multicolor, vic->registers[REG_MULTICOLOR], p, 6, 7);
+    if (p == 7) {
+        take_multicolor(vic);
+    }
     take_bits(&vic->sprite_expand_x, vic->registers[REG_EXPAND_X], p, 6, 6);
     const unsigned color = add_sprites(vic, x, graphics);
     vic->pending[p] = (uint8_t)(border ? (unsigned)REG_BORDER_COLOR : color);
@@ -778,6 +809,7 @@ void c64_vicii_tick(C64VicII* vic) {
     unsigned sprite_dma = 0;
 
     finish_tail(vic);
+    commit_collisions(vic);
     output_pending(vic);
     finish_cycle(vic);
     advance_position(vic);
@@ -928,6 +960,8 @@ void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer) {
     c64_state_put_u8(writer, vic->tail_foreground);
     c64_state_put_u8(writer, vic->tail_border);
     c64_state_put_bool(writer, vic->vertical_set); /* version 2 had a tail flag here */
+    c64_state_put_u8(writer, vic->sprite_collisions_drawn);
+    c64_state_put_u8(writer, vic->background_collisions_drawn);
 }
 
 /* Version 1 counted a sprite's pixels and read the sprite registers as they were written. */
@@ -1004,7 +1038,7 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
         sprite->data = c64_state_get_u32_max(reader, 0xFFFFFFu);
         sprite->armed = c64_state_get_bool(reader);
         sprite->shift = c64_state_get_u32(reader);
-        sprite->dots_left = c64_state_get_u32_max(reader, 24);
+        sprite->dots_left = c64_state_get_u32_max(reader, SPRITE_DOTS);
         sprite->phase = c64_state_get_u32(reader);
         sprite->pair = c64_state_get_u32_max(reader, 3);
     }
@@ -1033,6 +1067,8 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
         const C64Byte flag = c64_state_get_u8(reader);
         vic->vertical_set = version >= 3 ? flag != 0 : vic->vertical_border;
     }
+    vic->sprite_collisions_drawn = version >= 4 ? c64_state_get_u8(reader) : 0;
+    vic->background_collisions_drawn = version >= 4 ? c64_state_get_u8(reader) : 0;
     if (version < 2) {
         vic->vertical_set = vic->vertical_border;
     }

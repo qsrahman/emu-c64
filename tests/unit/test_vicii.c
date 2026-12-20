@@ -196,7 +196,7 @@ static void test_the_raster_counter_returns_to_0_a_cycle_late(void) {
 }
 
 /* A solid sprite is its own color while single color, and multicolor 1 once switched. */
-static void test_a_sprite_multicolor_write_shows_from_the_seventh_pixel(void) {
+static void test_a_sprite_multicolor_write_shows_after_its_cycle(void) {
     static uint8_t pixels[C64_VIC_FRAME_WIDTH * 4 * 286];
 
     start(false);
@@ -217,8 +217,9 @@ static void test_a_sprite_multicolor_write_shows_from_the_seventh_pixel(void) {
     c64_vicii_write(&vic, 0x1C, 0x01);
     run_to(102, 23);
     const uint8_t* row = pixels + (size_t)94 * C64_VIC_FRAME_WIDTH * 4;
-    TEST_ASSERT_EQUAL_UINT8(3, row[(72 + 5) * 4]);
-    TEST_ASSERT_EQUAL_UINT8(4, row[(72 + 6) * 4]);
+    /* The write reaches the sequencer at the eighth pixel, which still holds the dot it had. */
+    TEST_ASSERT_EQUAL_UINT8(3, row[(72 + 7) * 4]);
+    TEST_ASSERT_EQUAL_UINT8(4, row[(72 + 8) * 4]);
 }
 
 static void test_the_border_opens_before_a_write_in_line_51_can_clear_den(void) {
@@ -355,7 +356,7 @@ void run_vicii_tests(void) {
     RUN_TEST(test_the_border_opens_before_a_write_in_line_51_can_clear_den);
     RUN_TEST(test_a_bottom_line_match_closes_the_border_later);
     RUN_TEST(test_a_sprite_is_shown_only_if_still_enabled);
-    RUN_TEST(test_a_sprite_multicolor_write_shows_from_the_seventh_pixel);
+    RUN_TEST(test_a_sprite_multicolor_write_shows_after_its_cycle);
     RUN_TEST(test_the_light_pen_latches_once_per_frame);
     RUN_TEST(test_a_light_pen_held_low_latches_as_the_frame_starts);
     RUN_TEST(test_the_raster_counter_returns_to_0_a_cycle_late);

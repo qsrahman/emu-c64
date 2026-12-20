@@ -29,10 +29,12 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
 - the raster counter going back to 0 one cycle into the first line;
 - color register writes showing from the second pixel of the cycle they are made in;
 - sprite priority and X expansion writes reaching the sprite sequencers from the seventh pixel of
-  that cycle, and multicolor writes from the seventh (on) or eighth (off), at offsets fitted to the
-  VICE `spritesplit` reference images; a new sprite X is compared from the next cycle;
+  that cycle, and multicolor writes from the eighth, flipping the flop that pairs the data bits
+  unless X expansion holds the dot; offsets fitted to the VICE `spritesplit` reference images; a new sprite X is compared from the next cycle;
 - `ECM`, `BMM` and `MCM` writes changing the color of graphics pixels from the fifth to the seventh
   pixel of that cycle, at offsets fitted to the VICE `videomode` reference images;
+- collisions reaching `$D01E`, `$D01F` and their interrupts a cycle after their pixels;
+- the Y expansion flip-flops toggling after a `$D017` write in cycle 55 is made;
 - raster and collision interrupts, and the last fetch left on the data bus.
 
 Not modelled or approximate:
@@ -142,19 +144,19 @@ a fixed pattern keeps runs repeatable.
 [VICE test suite](https://github.com/libsidplayfp/VICE-testprogs) (checkout `e7aa2aa`) that apply
 to a 6569 or 6567R8, a 6526, a 6581 or 8580 and a 1541 with a D64 disk. Screenshot tests compare
 every pixel with VICE's reference image.
-The programs are not part of this repository. Results on 2026-12-20:
+The programs are not part of this repository. Results on 2026-12-21:
 
 | Group | Passing |
 |---|---|
 | CIA | 88 / 124 |
 | CPU | 94 / 114 |
 | Drive | 34 / 40 |
-| Interrupts | 27 / 29 |
+| Interrupts | 28 / 29 |
 | Lorenz 2.15 | 292 / 294 |
 | SID | 34 / 167 |
-| VIC-II, exit code | 20 / 33 |
-| VIC-II, screenshot | 171 / 199 |
-| **Total** | **760 / 1000** |
+| VIC-II, exit code | 22 / 33 |
+| VIC-II, screenshot | 178 / 199 |
+| **Total** | **770 / 1000** |
 
 The largest known causes of failure:
 

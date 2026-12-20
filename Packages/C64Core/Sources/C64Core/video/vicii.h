@@ -68,6 +68,10 @@ typedef struct C64VicII {
     C64Byte irq_latch;
     C64Byte sprite_collisions;
     C64Byte background_collisions;
+    /* Collisions in the pixels drawn so far, which the registers and their interrupts take over
+     * only at the next cycle: the CPU sees neither in the cycle they are drawn. */
+    C64Byte sprite_collisions_drawn;
+    C64Byte background_collisions_drawn;
 
     /* Video matrix logic */
     bool den_seen; /* DEN was set during line $30, so bad lines can happen */
@@ -151,7 +155,7 @@ void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value);
 void c64_vicii_set_light_pen(C64VicII* vic, bool level);
 
 /* The version the VIC-II writes; the load takes this or an older one. */
-#define C64_VICII_STATE_VERSION 3
+#define C64_VICII_STATE_VERSION 4
 
 /* Save states. The model (PAL or NTSC, the cycle table), the memory callbacks, the palette and the
  * framebuffer are not state. The load fills *vic, which must be a copy of the live chip: it

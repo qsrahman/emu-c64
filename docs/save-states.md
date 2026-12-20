@@ -38,8 +38,8 @@ Sections: `PROF` (model, cycles, fingerprints), `CPU `, `PORT`, `RAM `, `CRAM`, 
 look inside it), and `DRVE` (version 3), present when a drive was attached. Loading a state with
 `DRVE` needs the drive ROM it was saved with (same fingerprint); one without `DRVE` detaches the drive. An unknown optional section is skipped; an unknown required one, or a section
 version this build does not read, is refused. `CIA1` and `CIA2` are version 2, which added the
-serial register's state, `VIC ` is version 3 (2 added the light pen's and the sprite sequencers'
-state, 3 the pending bottom border), `CPU ` is version 2, which added the CPU's polled NMI, `DRVE`
+serial register's state, `VIC ` is version 4 (2 added the light pen's and the sprite sequencers'
+state, 3 the pending bottom border, 4 the collisions not yet in the registers), `CPU ` is version 2, which added the CPU's polled NMI, `DRVE`
 is version 3 (2 added that for the drive's CPU, 3 the VIA timers' delays and the computer's last
 serial lines), and `SID ` is version 2, which added the envelope's lag and the held waveform output; older
 versions of each are still read.
