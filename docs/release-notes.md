@@ -1,13 +1,16 @@
 # Release notes
 
-## Unreleased
+## 0.7.9
+
+More accurate CPU and sound timing. The VICE test programs that pass went from 674 to 678 of 793,
+and the SID programs, now run as well, pass 32 of 165.
 
 - CPU: interrupts arriving during branches, during BRK and interrupt entry, and while the VIC-II
   holds the CPU are timed as on the 6502, and a held indexed read uses the corrected address.
 - SID: envelope timing matches the chip to the cycle in most tests, ring modulation had its
   modulating bit inverted, the oscillators start at their power-on value, and a voice with no
   waveform holds its last output until it drains.
-- States saved by 0.7.8 still load. States saved by this version do not load in older ones.
+- States saved by 0.7.8 still load. States saved by 0.7.9 do not load in older versions.
 
 ## 0.7.8
 
