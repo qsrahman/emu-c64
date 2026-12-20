@@ -21,6 +21,9 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
 - sprite pointer and data fetches, DMA, Y expansion, sprite crunch and BA;
 - BA holding the CPU on reads while writes continue;
 - all graphics modes, scrolling, both border flip-flops, sprite priority and collisions;
+- a match of the bottom border line in any cycle closing the border later, and the vertical border
+  blanking the graphics bits while their colors still follow the mode and the last matrix data;
+- a sprite shown only if it is still enabled when its display is turned on;
 - the light pen latch (`$D013`, `$D014` and its interrupt), driven by CIA 1's port B bit 4: once per
   frame, not on the last line, and again as a frame starts if the line is still low;
 - the raster counter going back to 0 one cycle into the first line;
@@ -145,8 +148,8 @@ The programs are not part of this repository. Results on 2026-12-20:
 | Lorenz 2.15 | 292 / 294 |
 | SID | 32 / 165 |
 | VIC-II, exit code | 20 / 33 |
-| VIC-II, screenshot | 157 / 199 |
-| **Total** | **710 / 958** |
+| VIC-II, screenshot | 171 / 199 |
+| **Total** | **724 / 958** |
 
 The largest known causes of failure:
 

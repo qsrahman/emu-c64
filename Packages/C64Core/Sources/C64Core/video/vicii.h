@@ -90,6 +90,7 @@ typedef struct C64VicII {
 
     bool main_border;
     bool vertical_border;
+    bool vertical_set; /* the bottom line has been matched: the border closes at the next compare */
 
     /* A pixel's color is decided by a register one cycle before the register is looked up, so a
      * color written by the CPU shows from the second pixel of the cycle it is written in. */
@@ -104,7 +105,6 @@ typedef struct C64VicII {
     uint8_t tail_color[C64_VIC_TAIL]; /* the graphics pixels' color sources */
     uint8_t tail_foreground;          /* bit n: pixel n is foreground */
     uint8_t tail_border;              /* bit n: pixel n is under the border */
-    uint8_t tail_no_graphics;         /* bit n: the vertical border blanked the graphics */
     /* A write to the mode bits reaches them too, so what made each graphics pixel is kept until
      * then. Not saved: a state is taken after the CPU's turn. */
     uint16_t late_cell[C64_VIC_TAIL];
@@ -151,7 +151,7 @@ void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value);
 void c64_vicii_set_light_pen(C64VicII* vic, bool level);
 
 /* The version the VIC-II writes; the load takes this or an older one. */
-#define C64_VICII_STATE_VERSION 2
+#define C64_VICII_STATE_VERSION 3
 
 /* Save states. The model (PAL or NTSC, the cycle table), the memory callbacks, the palette and the
  * framebuffer are not state. The load fills *vic, which must be a copy of the live chip: it

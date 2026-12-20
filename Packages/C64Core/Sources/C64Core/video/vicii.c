@@ -285,7 +285,7 @@ static void apply_late_mode(C64VicII* vic, C64Byte old1, C64Byte old2) {
     }
     for (unsigned n = 0; n < C64_VIC_TAIL; n++) {
         const unsigned p = 8 - C64_VIC_TAIL + n;
-        if (!vic->tail || (vic->tail_no_graphics & (1u << n)) != 0) {
+        if (!vic->tail) {
             continue;
         }
         const C64Byte control1 =
@@ -294,6 +294,16 @@ static void apply_late_mode(C64VicII* vic, C64Byte old1, C64Byte old2) {
         vic->tail_color[n] = (uint8_t)mode_dot(control1, control2, vic->late_cell[n],
                                                vic->late_shift[n], vic->late_sample[n] >> 1u)
                                  .color;
+    }
+}
+
+/* The 38 column right edge is the last pixel of its cycle, late enough for the compare to see a
+ * write made in that cycle. */
+static void apply_late_right_edge(C64VicII* vic, C64Byte old2) {
+    if (vic->tail && vic->cycle != 0 && (old2 & 0x08u) != 0 &&
+        (vic->registers[REG_CONTROL2] & 0x08u) == 0 && vic->table[vic->cycle - 1].x + 7u == 335u) {
+        vic->main_border = true;
+        vic->tail_border |= (uint8_t)(1u << (C64_VIC_TAIL - 1u));
     }
 }
 
@@ -312,6 +322,7 @@ void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value) {
     vic->registers[reg] = value;
     if (reg == REG_CONTROL1 || reg == REG_CONTROL2) {
         apply_late_mode(vic, old1, old2);
+        apply_late_right_edge(vic, old2);
     }
     if (reg == REG_CONTROL1 || reg == REG_RASTER) {
         const unsigned compare =
@@ -395,8 +406,12 @@ static void matrix_access(C64VicII* vic) {
     vic->matrix[vic->vmli] = (uint16_t)(code | (color << 8));
 }
 
-static void load_sprite_byte(C64VicII* vic, C64VicSprite* sprite) {
-    const C64Byte byte = fetch(vic, ((unsigned)sprite->pointer << 6) | sprite->mc);
+/* second_half: the access is in the CPU's half of the cycle, which the chip only has once BA has
+ * been low long enough. Until then it reads $FF. */
+static void load_sprite_byte(C64VicII* vic, C64VicSprite* sprite, bool second_half) {
+    const C64Byte byte = second_half && vic->ba_age < BA_LEAD_CYCLES
+                             ? 0xFF
+                             : fetch(vic, ((unsigned)sprite->pointer << 6) | sprite->mc);
 
     sprite->data = ((sprite->data << 8) | byte) & 0xFFFFFFu;
     sprite->mc = (C64Byte)((sprite->mc + 1u) & 0x3Fu);
@@ -471,7 +486,7 @@ static void sprite_logic(C64VicII* vic, unsigned actions) {
             sprite->mc = sprite->mc_base;
             if (!sprite->dma) {
                 sprite->display = false;
-            } else if (on_line) {
+            } else if (on_line && (enable & bit)) {
                 sprite->display = true;
             }
         }
@@ -639,20 +654,22 @@ static void finish_tail(C64VicII* vic) {
     }
 }
 
-/* The vertical border flip-flop switches at the top and bottom compare lines. */
-static void vertical_border(C64VicII* vic) {
+/* The vertical border's two comparisons. A match of the bottom line in any cycle is remembered and
+ * closes the border at the next left edge or end of line; the top line opens it at once. */
+static void vertical_compare(C64VicII* vic) {
     const bool rows25 = (vic->registers[REG_CONTROL1] & 0x08u) != 0;
 
     if (vic->line == (rows25 ? 251u : 247u)) {
-        vic->vertical_border = true;
+        vic->vertical_set = true;
     } else if (vic->line == (rows25 ? 51u : 55u) && (vic->registers[REG_CONTROL1] & 0x10u)) {
-        vic->vertical_border = false;
+        vic->vertical_border = vic->vertical_set = false;
     }
 }
 
-static void top_compare(C64VicII* vic) {
-    if (vic->line == ((vic->registers[REG_CONTROL1] & 0x08u) ? 51u : 55u)) {
-        vertical_border(vic);
+static void vertical_border(C64VicII* vic) {
+    vertical_compare(vic);
+    if (vic->vertical_set) {
+        vic->vertical_border = true;
     }
 }
 
@@ -695,14 +712,16 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
     vic->pending_column = column;
     memcpy(vic->pending_old, vic->registers, sizeof vic->pending_old);
     vic->tail = true;
-    vic->tail_foreground = vic->tail_border = vic->tail_no_graphics = 0;
+    vic->tail_foreground = vic->tail_border = 0;
     for (unsigned p = 0; p < 8; p++) {
         const unsigned x = cycle->x + p;
         Dot dot;
 
         if (p == scroll) {
             vic->shift = vic->g_data;
-            vic->shift_matrix = vic->g_matrix;
+            if (!vic->vertical_border) {
+                vic->shift_matrix = vic->g_matrix;
+            }
             vic->shift_phase = 0;
         }
         if (x == right) {
@@ -721,11 +740,13 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
             }
             vic->sprite_x_msb = vic->registers[REG_SPRITE_X_MSB];
         }
-        dot = graphics_dot(vic, p);
+        /* The vertical border blanks the graphics bits. Their color still follows the mode, which
+         * shows where the side border is open. */
         if (vic->vertical_border) {
-            dot.color = REG_BACKGROUND0;
-            dot.foreground = false;
+            vic->shift = 0;
+            vic->shift_pair = 0;
         }
+        dot = graphics_dot(vic, p);
         if (p < 8 - C64_VIC_TAIL) {
             sprite_pixel(vic, p, dot, vic->main_border);
         } else {
@@ -733,7 +754,6 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
             vic->tail_color[n] = (uint8_t)dot.color;
             vic->tail_foreground |= (uint8_t)((unsigned)dot.foreground << n);
             vic->tail_border |= (uint8_t)((unsigned)vic->main_border << n);
-            vic->tail_no_graphics |= (uint8_t)((unsigned)vic->vertical_border << n);
         }
     }
 }
@@ -743,8 +763,13 @@ static void finish_cycle(C64VicII* vic) {
     if (vic->line == FIRST_BAD_LINE && (vic->registers[REG_CONTROL1] & 0x10u) != 0) {
         vic->den_seen = true;
     }
-    /* The top compare acts in any cycle of its line. */
-    top_compare(vic);
+    /* A write in the line's last cycle reaches the comparison with the next line's number, except
+     * at the top, where it is compared with this one. */
+    if (vic->cycle != vic->cycles_per_line) {
+        vertical_compare(vic);
+    } else if (vic->line == 51u || vic->line == 55u) {
+        vertical_compare(vic);
+    }
 }
 
 void c64_vicii_tick(C64VicII* vic) {
@@ -762,7 +787,7 @@ void c64_vicii_tick(C64VicII* vic) {
     /* The top line is also compared as it starts, before a write in its first cycle can clear
      * DEN. */
     if (vic->cycle == 1) {
-        top_compare(vic);
+        vertical_border(vic);
     }
     /* A light pen input still low as the frame starts latches again, at a fixed position. */
     if (vic->line == 0 && vic->cycle == 2 && !vic->lp_line && !vic->lp_triggered) {
@@ -782,7 +807,7 @@ void c64_vicii_tick(C64VicII* vic) {
         sprite->pointer = vic->data_bus;
     } else if (cycle->sprite_tail >= 0 && vic->sprites[cycle->sprite_tail].dma) {
         C64VicSprite* sprite = &vic->sprites[cycle->sprite_tail];
-        load_sprite_byte(vic, sprite);
+        load_sprite_byte(vic, sprite, false);
         vic->data_bus = (C64Byte)sprite->data;
     } else if (actions & C64_VIC_G_ACCESS) {
         graphics_access(vic, display);
@@ -796,11 +821,11 @@ void c64_vicii_tick(C64VicII* vic) {
         matrix_access(vic);
     }
     if (cycle->sprite_ptr >= 0 && vic->sprites[cycle->sprite_ptr].dma) {
-        load_sprite_byte(vic, &vic->sprites[cycle->sprite_ptr]);
+        load_sprite_byte(vic, &vic->sprites[cycle->sprite_ptr], true);
     }
     if (cycle->sprite_tail >= 0 && vic->sprites[cycle->sprite_tail].dma) {
         C64VicSprite* sprite = &vic->sprites[cycle->sprite_tail];
-        load_sprite_byte(vic, sprite);
+        load_sprite_byte(vic, sprite, true);
         sprite->armed = true;
     }
 
@@ -812,7 +837,6 @@ void c64_vicii_tick(C64VicII* vic) {
     vic->g_data = vic->g_next_data;
     vic->g_matrix = vic->g_next_matrix;
     vic->g_next_data = 0;
-    vic->g_next_matrix = 0;
 
     for (unsigned n = 0; n < 8; n++) {
         sprite_dma |= vic->sprites[n].dma ? 1u << n : 0u;
@@ -903,7 +927,7 @@ void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer) {
     c64_state_put_bytes(writer, vic->tail_color, sizeof vic->tail_color);
     c64_state_put_u8(writer, vic->tail_foreground);
     c64_state_put_u8(writer, vic->tail_border);
-    c64_state_put_u8(writer, vic->tail_no_graphics);
+    c64_state_put_bool(writer, vic->vertical_set); /* version 2 had a tail flag here */
 }
 
 /* Version 1 counted a sprite's pixels and read the sprite registers as they were written. */
@@ -1006,7 +1030,11 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
         }
         vic->tail_foreground = c64_state_get_u8(reader);
         vic->tail_border = c64_state_get_u8(reader);
-        vic->tail_no_graphics = c64_state_get_u8(reader);
+        const C64Byte flag = c64_state_get_u8(reader);
+        vic->vertical_set = version >= 3 ? flag != 0 : vic->vertical_border;
+    }
+    if (version < 2) {
+        vic->vertical_set = vic->vertical_border;
     }
     if (reader->error) {
         return false;

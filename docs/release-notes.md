@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- VIC-II: the vertical border behaves as on the chip where the side border is open, a bottom line
+  match closes it even if the row count changes back, and a sprite disabled before its display
+  starts is not shown.
+- States saved by 0.7.9 still load. States saved by this version do not load in older ones.
+
 ## 0.7.9
 
 More accurate CPU and sound timing. The VICE test programs that pass went from 674 to 678 of 793,

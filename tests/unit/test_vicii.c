@@ -236,6 +236,32 @@ static void test_the_border_opens_before_a_write_in_line_51_can_clear_den(void) 
     TEST_ASSERT_TRUE(vic.vertical_border);
 }
 
+static void test_a_bottom_line_match_closes_the_border_later(void) {
+    start(false);
+    c64_vicii_write(&vic, 0x11, 0x1B);
+    run_to(0, 1);
+    run_to(247, 30);
+    TEST_ASSERT_FALSE(vic.vertical_border);
+    c64_vicii_write(&vic, 0x11, 0x13); /* 24 rows for a few cycles of line 247 */
+    run_to(247, 34);
+    c64_vicii_write(&vic, 0x11, 0x1B);
+    run_to(248, 1);
+    TEST_ASSERT_TRUE(vic.vertical_border);
+}
+
+static void test_a_sprite_is_shown_only_if_still_enabled(void) {
+    for (unsigned enabled = 0; enabled < 2; enabled++) {
+        start(false);
+        c64_vicii_write(&vic, 0x01, 100);
+        c64_vicii_write(&vic, 0x15, 0x01);
+        run_to(100, 57); /* after both checks that start its memory accesses */
+        c64_vicii_write(&vic, 0x15, (C64Byte)enabled);
+        run_to(100, 59);
+        TEST_ASSERT_TRUE(vic.sprites[0].dma);
+        TEST_ASSERT_EQUAL(enabled != 0, vic.sprites[0].display);
+    }
+}
+
 static void test_den_counts_in_any_cycle_of_line_48(void) {
     start(false);
     run_to(48, 63);
@@ -327,6 +353,8 @@ void run_vicii_tests(void) {
     RUN_TEST(test_a_color_write_shows_from_the_next_pixel);
     RUN_TEST(test_a_mode_write_shows_from_the_fifth_pixel);
     RUN_TEST(test_the_border_opens_before_a_write_in_line_51_can_clear_den);
+    RUN_TEST(test_a_bottom_line_match_closes_the_border_later);
+    RUN_TEST(test_a_sprite_is_shown_only_if_still_enabled);
     RUN_TEST(test_a_sprite_multicolor_write_shows_from_the_seventh_pixel);
     RUN_TEST(test_the_light_pen_latches_once_per_frame);
     RUN_TEST(test_a_light_pen_held_low_latches_as_the_frame_starts);
