@@ -75,6 +75,7 @@ are, as overrides in `config.json`.
 
 ## Troubleshooting
 
-- *"Cannot power on … missing"*: the message gives the exact path expected.
+- *"To power on, add your ROM files"*: Set Up Firmware opens; drop the files on it or put them in the
+  ROM folder it names. Settings > Firmware shows the exact path of each and what is wrong with it.
 - *"must be 8192 bytes"*: some dumps carry a two-byte load address, or pack BASIC and KERNAL into one
   16 KiB file. Supply each image on its own.

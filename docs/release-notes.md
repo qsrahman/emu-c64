@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Powering on without the ROMs opens Set Up Firmware with a short message, in place of a list of
+  file paths.
+
 ## 0.7.10
 
 A status bar, faster disk loading, and more accurate video and drive timing. The VICE test programs,

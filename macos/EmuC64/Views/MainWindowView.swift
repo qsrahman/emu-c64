@@ -148,6 +148,9 @@ private struct ProblemList: View {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .textSelection(.enabled)
                 }
+                if !model.missingFirmware.isEmpty {
+                    Button("Set Up Firmware…") { model.showingSetup = true }
+                }
             }
             .font(.callout)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -173,7 +176,7 @@ private struct ProblemList: View {
             problems.append(error)
         } else if !model.missingFirmware.isEmpty {
             let names = model.missingFirmware.map(\.role.title).joined(separator: ", ")
-            problems.append("Firmware needed: \(names). Choose Machine > Set Up Firmware.")
+            problems.append("To start, add your ROM files: \(names).")
         }
         return problems
     }

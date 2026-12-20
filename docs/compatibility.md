@@ -119,7 +119,7 @@ on macOS 15 in CI. Version 0.7.0 and earlier crash on launch on macOS 15.
 
 | Problem | Try |
 |---|---|
-| "Cannot power on" | A firmware image is missing or the wrong size: see [ROMs](roms.md) |
+| "To power on, add your ROM files" | A firmware image is missing or the wrong size: see [ROMs](roms.md) |
 | A game ignores the joystick | Most read port 2. **Settings > Input**: set port 2 to Keyboard or Game controller |
 | The emulator stops when you switch apps | **Settings > Machine**: turn off Pause while in the background |
 | Typing gives odd characters while firing | A real C64 does that too: joysticks share lines with the keyboard |

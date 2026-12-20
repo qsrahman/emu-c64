@@ -596,20 +596,19 @@ final class AppModel {
 
     // MARK: Machine
 
-    /// Loads the firmware afresh and returns it, or says which images are missing and returns nil.
+    /// Loads the firmware afresh and returns it. If images are missing, says which, opens the
+    /// setup sheet, which shows where they go, and returns nil.
     private func usableFirmware(for action: String) -> [FirmwareImage]? {
         let images = refreshFirmware()
         let problems = firmware.filter { $0.role.isRequired && !$0.isUsable }
         guard dataDirectory != nil, problems.isEmpty else {
-            let list = problems.map { report in
-                let reason =
-                    if case .invalid(let why) = report.status { why } else { "missing" }
-                return "\(report.role.title) ROM \(reason): \(report.url.path)"
+            if dataDirectory == nil {
+                actionError = "There is no data directory to load firmware from"
+            } else {
+                let names = problems.map(\.role.title).formatted(.list(type: .and))
+                actionError = "To \(action), add your ROM files: \(names)."
+                showingSetup = true
             }
-            actionError =
-                list.isEmpty
-                ? "There is no data directory to load firmware from"
-                : "Cannot \(action). " + list.joined(separator: "; ")
             return nil
         }
         return images

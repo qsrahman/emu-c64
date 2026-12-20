@@ -34,12 +34,16 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(model.diagnostics, [])
         XCTAssertEqual(model.firmware.map(\.status), Array(repeating: .missing, count: 4))
 
+        model.showingSetup = false
         await model.powerOn()
         let error = model.actionError ?? ""
-        for name in ["BASIC", "KERNAL", "Character generator", "c64/kernal.rom"] {
+        for name in ["BASIC", "KERNAL", "Character generator"] {
             XCTAssertTrue(error.contains(name), error)
         }
         XCTAssertFalse(error.contains("1541"), error)
+        // No paths: the setup sheet, which opens, shows where the files go.
+        XCTAssertFalse(error.contains("/"), error)
+        XCTAssertTrue(model.showingSetup)
         model.emulator.shutdown()
     }
 
