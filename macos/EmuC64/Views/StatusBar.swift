@@ -9,28 +9,34 @@ struct StatusBar: View {
 
     var body: some View {
         let status = model.emulator.status
-        HStack(spacing: 14) {
-            Text(state(of: status))
+        HStack(spacing: 12) {
+            icon(state(of: status))
             if status.powered {
                 Text(model.renderer?.isNTSC == true ? "NTSC" : "PAL")
-                Text("\(status.speed)%")
+                Label("\(status.speed)%", systemImage: "speedometer")
                     .monospacedDigit()
                     .help("Measured speed; set to \(model.speedPercent)%")
             }
-            Text(warp(of: status))
-                .foregroundStyle(status.warp || status.motorWarp ? .primary : .secondary)
-            Text(model.audioSettings.muted ? "Sound off" : "Sound on")
+            icon(warp(of: status))
+            icon(
+                model.audioSettings.muted
+                    ? Item("Sound off", "speaker.slash.fill", dimmed: true)
+                    : Item("Sound on", "speaker.wave.2.fill"))
             if status.catchUps > 0 {
-                Text("Fell behind \(status.catchUps) times")
+                Label("\(status.catchUps)", systemImage: "exclamationmark.triangle.fill")
+                    .help("Fell behind \(status.catchUps) times")
+                    .accessibilityLabel("Fell behind \(status.catchUps) times")
             }
             Spacer(minLength: 0)
             if status.drive.attached {
+                Image(systemName: "externaldrive.fill")
+                    .accessibilityHidden(true)
                 DriveIndicator(drive: status.drive, diskName: model.diskURL?.lastPathComponent)
             } else {
-                Text("Drive off")
-                    .foregroundStyle(.secondary)
+                icon(Item("Drive off", "externaldrive.badge.xmark", dimmed: true))
             }
         }
+        .labelStyle(.titleAndIcon)
         .font(.caption)
         .lineLimit(1)
         .padding(.horizontal, 10)
@@ -39,19 +45,45 @@ struct StatusBar: View {
         .background(.bar)
     }
 
-    private func warp(of status: MachineStatus) -> String {
-        status.warp ? "Warp on" : status.motorWarp ? "Warp on (drive)" : "Warp off"
+    /// An on/off or a state, shown as its symbol; the words are its tooltip and VoiceOver's.
+    private struct Item {
+        let title: String
+        let symbol: String
+        let dimmed: Bool
+
+        init(_ title: String, _ symbol: String, dimmed: Bool = false) {
+            self.title = title
+            self.symbol = symbol
+            self.dimmed = dimmed
+        }
     }
 
-    private func state(of status: MachineStatus) -> String {
-        if !status.powered {
-            "Off"
-        } else if status.jammed {
-            "Halted"
-        } else if status.paused {
-            "Paused"
+    private func icon(_ item: Item) -> some View {
+        Label(item.title, systemImage: item.symbol)
+            .labelStyle(.iconOnly)
+            .foregroundStyle(item.dimmed ? .secondary : .primary)
+            .help(item.title)
+    }
+
+    private func warp(of status: MachineStatus) -> Item {
+        if status.warp {
+            Item("Warp on", "forward.fill")
+        } else if status.motorWarp {
+            Item("Warp on (drive)", "forward.fill")
         } else {
-            "Running"
+            Item("Warp off", "forward", dimmed: true)
+        }
+    }
+
+    private func state(of status: MachineStatus) -> Item {
+        if !status.powered {
+            Item("Off", "power", dimmed: true)
+        } else if status.jammed {
+            Item("Halted", "xmark.octagon.fill")
+        } else if status.paused {
+            Item("Paused", "pause.fill")
+        } else {
+            Item("Running", "play.fill")
         }
     }
 }
