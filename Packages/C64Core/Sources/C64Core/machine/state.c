@@ -50,7 +50,7 @@ static const struct {
     [SECTION_VIC] = { FOURCC('V', 'I', 'C', ' '), C64_VICII_STATE_VERSION, true, true, 1 },
     [SECTION_CIA1] = { FOURCC('C', 'I', 'A', '1'), C64_CIA_STATE_VERSION, true, true, 1 },
     [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), C64_CIA_STATE_VERSION, true, true, 1 },
-    [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), 1, true, true, 0 },
+    [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), C64_SID_STATE_VERSION, true, true, 1 },
     [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false, false, 0 },
     [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 2, true, false, 1 },
 };
@@ -595,7 +595,8 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     }
     sid = machine->sid;
     reader = section_reader(&parsed, SECTION_SID);
-    if (!c64_sid_load_state(&sid, &reader) || !c64_state_reader_done(&reader)) {
+    if (!c64_sid_load_state(&sid, &reader, parsed.section[SECTION_SID].version) ||
+        !c64_state_reader_done(&reader)) {
         return damaged(error, "SID");
     }
     if (parsed.section[SECTION_DRIVE].present) {

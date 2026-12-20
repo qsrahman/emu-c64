@@ -13,6 +13,9 @@ static int16_t samples[48000];
 
 static void start(void) {
     c64_sid_init(&sid, false, CLOCK);
+    for (unsigned i = 0; i < 3; i++) {
+        sid.voices[i].phase = 0; /* so that the expected values are easy to work out */
+    }
     c64_sid_set_sample_rate(&sid, 48000);
 }
 
@@ -116,8 +119,29 @@ static void test_sync_and_ring_use_the_previous_voice(void) {
     start();
     write(8, 0x80);
     voice3(0x14, 0x1000);
-    run(256); /* voice 2's top bit is now set, which flips the triangle */
-    TEST_ASSERT_EQUAL_HEX8(0xDF, osc3());
+    run(256); /* the triangle is flipped while voice 2's top bit is clear, not while it is set */
+    TEST_ASSERT_EQUAL_HEX8(0x20, osc3());
+}
+
+static void test_reset_leaves_the_oscillators_where_they_were(void) {
+    c64_sid_init(&sid, false, CLOCK);
+    voice3(0x20, 0);
+    TEST_ASSERT_EQUAL_HEX8(0x55, osc3()); /* the power-on value */
+    write(15, 0x10);
+    run(256);
+    c64_sid_reset(&sid);
+    voice3(0x20, 0);
+    TEST_ASSERT_EQUAL_HEX8(0x65, osc3());
+}
+
+static void test_no_waveform_holds_the_output_until_it_drains(void) {
+    start();
+    voice3(0x40, 0); /* a pulse of width 0 is always high */
+    write(18, 0x00);
+    run(50000);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, osc3());
+    run(50000);
+    TEST_ASSERT_EQUAL_HEX8(0, osc3());
 }
 
 static void test_envelope_attack_decay_sustain_release(void) {
@@ -125,7 +149,7 @@ static void test_envelope_attack_decay_sustain_release(void) {
     write(19, 0x00); /* fastest attack and decay */
     write(20, 0x80); /* sustain at 0x88, fastest release */
     write(18, 0x01);
-    run(9 * 254);
+    run(3 + 9 * 254); /* the gate and each step take a cycle or two to show */
     TEST_ASSERT_EQUAL_HEX8(254, env3());
     run(9);
     TEST_ASSERT_EQUAL_HEX8(255, env3());
@@ -302,6 +326,8 @@ void run_sid_tests(void) {
     RUN_TEST(test_pulse_width);
     RUN_TEST(test_noise_changes_and_repeats_from_reset);
     RUN_TEST(test_sync_and_ring_use_the_previous_voice);
+    RUN_TEST(test_reset_leaves_the_oscillators_where_they_were);
+    RUN_TEST(test_no_waveform_holds_the_output_until_it_drains);
     RUN_TEST(test_envelope_attack_decay_sustain_release);
     RUN_TEST(test_release_slows_as_it_falls);
     RUN_TEST(test_envelope_delay_bug);

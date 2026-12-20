@@ -339,6 +339,7 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     c64_port_set_inputs(machine->port, PORT_INPUT_LEVELS);
     machine->powered = true;
     c64_machine_reset(machine);
+    c64_sid_power_on(&machine->sid);
     return C64_RESULT_OK;
 }
 

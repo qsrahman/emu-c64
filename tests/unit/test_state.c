@@ -651,7 +651,14 @@ static void test_mutated_states_are_refused_or_run_safely(void) {
 /* Version 1 of the CPU section ended one byte earlier, of the CIA sections six, and of the VIC-II
  * section 22. A state saved then must still load. */
 static void test_version_1_chip_sections_still_load(void) {
-    enum { HEADER = 24, SECTION = 16, CPU_ADDED = 1, CIA_ADDED = 6, VIC_ADDED = 22 };
+    enum {
+        HEADER = 24,
+        SECTION = 16,
+        CPU_ADDED = 1,
+        CIA_ADDED = 6,
+        VIC_ADDED = 22,
+        SID_ADDED = 27
+    };
     Rig rig;
     size_t length;
     size_t old_length = HEADER;
@@ -674,8 +681,9 @@ static void test_version_1_chip_sections_still_load(void) {
         memcpy(old + old_length, good + at, SECTION + payload);
         const bool cia = memcmp(good + at, "CIA", 3) == 0;
         const bool processor = memcmp(good + at, "CPU ", 4) == 0;
-        if (cia || processor || memcmp(good + at, "VIC ", 4) == 0) {
-            kept -= cia ? CIA_ADDED : processor ? CPU_ADDED : VIC_ADDED;
+        const bool sound = memcmp(good + at, "SID ", 4) == 0;
+        if (cia || processor || sound || memcmp(good + at, "VIC ", 4) == 0) {
+            kept -= cia ? CIA_ADDED : processor ? CPU_ADDED : sound ? SID_ADDED : VIC_ADDED;
             old[old_length + 4] = 1; /* version */
             memcpy(old + old_length + 8, &kept, 4);
             fix_section_crc(old, old_length + SECTION + kept, old_length);
@@ -691,7 +699,7 @@ static void test_version_1_chip_sections_still_load(void) {
         header_crc = c64_crc32(old, 20);
         memcpy(old + 20, &header_crc, 4);
     }
-    TEST_ASSERT_EQUAL_UINT(length - CPU_ADDED - 2 * CIA_ADDED - VIC_ADDED, old_length);
+    TEST_ASSERT_EQUAL_UINT(length - CPU_ADDED - 2 * CIA_ADDED - VIC_ADDED - SID_ADDED, old_length);
     TEST_ASSERT_EQUAL_INT_MESSAGE(
         C64_RESULT_OK, c64_machine_load_state(rig.machine, old, old_length, &error), error.message);
     free(good);

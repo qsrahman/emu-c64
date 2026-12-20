@@ -17,7 +17,18 @@ enum {
 enum { MODE_LOW = 0x10, MODE_BAND = 0x20, MODE_HIGH = 0x40, MODE_VOICE3_OFF = 0x80 };
 
 #define PHASE_MASK 0xFFFFFFu
-#define NOISE_RESET 0x7FFFF8u
+#define NOISE_RESET 0x7FFFFEu
+#define PHASE_POWER_ON 0x555555u
+/* Cycles from a gate write to the envelope acting on it. An attack selects the decay rate for the
+ * cycle before it starts, and a release waits longer while a step is on its way. */
+#define ATTACK_WAIT 3u
+#define RELEASE_WAIT 2u
+/* Cycles from a rate match to the step; one more for a step the exponential counter let through. */
+#define STEP_WAIT 2u
+/* Roughly how long the output of a voice with no waveform takes to drain: it varies with the chip
+ * and its temperature, and is far longer on the 8580. */
+#define FADE_6581 100000u
+#define FADE_8580 1000000u
 #define PI 3.14159265358979323846f
 
 /* Cycles between envelope steps for each of the sixteen rates. */
@@ -54,8 +65,44 @@ static void update_exp_period(C64SidVoice* voice) {
     }
 }
 
+static void envelope_step(C64SidVoice* voice) {
+    if (voice->hold_zero) {
+        return;
+    }
+    if (voice->state == C64_ENV_ATTACK) {
+        if (++voice->level == 0xFF) {
+            voice->state = C64_ENV_DECAY_SUSTAIN;
+        }
+    } else if (voice->state == C64_ENV_RELEASE ||
+               voice->level != (voice->sustain_release >> 4) * 0x11u) {
+        voice->level--;
+    }
+    update_exp_period(voice);
+}
+
 static void envelope_tick(C64SidVoice* voice) {
     unsigned rate;
+
+    voice->level_read = voice->level;
+    if (voice->fade != 0 && --voice->fade == 0) {
+        voice->held = 0;
+    }
+    if (voice->gate_wait != 0) {
+        voice->gate_wait--;
+        if (!(voice->control & CTRL_GATE)) {
+            if (voice->gate_wait == 0) {
+                voice->state = C64_ENV_RELEASE;
+            }
+        } else if (voice->gate_wait == 1) {
+            voice->state = C64_ENV_DECAY_SUSTAIN;
+        } else if (voice->gate_wait == 0) {
+            voice->state = C64_ENV_ATTACK;
+            voice->hold_zero = false;
+        }
+    }
+    if (voice->step_wait != 0 && --voice->step_wait == 0) {
+        envelope_step(voice);
+    }
 
     switch (voice->state) {
         case C64_ENV_ATTACK:
@@ -70,7 +117,8 @@ static void envelope_tick(C64SidVoice* voice) {
     }
     /* The counter is only compared for equality. Lowering the rate below its current value makes
      * it run all the way round first: the chip's well-known envelope delay. */
-    voice->rate_count = (uint16_t)((voice->rate_count + 1u) & 0x7FFFu);
+    /* On the chip it is a shift register with 32767 states, so it wraps a cycle short of 2^15. */
+    voice->rate_count = (uint16_t)(voice->rate_count == 0x7FFFu ? 1u : voice->rate_count + 1u);
     if (voice->rate_count != rate_periods[rate]) {
         return;
     }
@@ -78,19 +126,9 @@ static void envelope_tick(C64SidVoice* voice) {
     if (voice->state != C64_ENV_ATTACK && ++voice->exp_count < voice->exp_period) {
         return;
     }
+    voice->step_wait =
+        (C64Byte)(STEP_WAIT + (voice->state != C64_ENV_ATTACK && voice->exp_period > 1 ? 1u : 0u));
     voice->exp_count = 0;
-    if (voice->hold_zero) {
-        return;
-    }
-    if (voice->state == C64_ENV_ATTACK) {
-        if (++voice->level == 0xFF) {
-            voice->state = C64_ENV_DECAY_SUSTAIN;
-        }
-    } else if (voice->state == C64_ENV_RELEASE ||
-               voice->level != (voice->sustain_release >> 4) * 0x11u) {
-        voice->level--;
-    }
-    update_exp_period(voice);
 }
 
 static void oscillator_tick(C64SidVoice* voice) {
@@ -115,13 +153,13 @@ static unsigned waveform(const C64SidVoice* voice, const C64SidVoice* source) {
     unsigned output = 0xFFF;
 
     if ((voice->control & (CTRL_TRIANGLE | CTRL_SAWTOOTH | CTRL_PULSE | CTRL_NOISE)) == 0) {
-        return 0x800; /* nothing selected: the middle of the range */
+        return voice->held; /* nothing selected: the output stays where it was */
     }
     /* Selecting several waveforms roughly ANDs them; the real chip is analog and messier. */
     if (voice->control & CTRL_TRIANGLE) {
         /* The top bit folds the ramp back down; ring modulation flips it with the source's. */
         const uint32_t top =
-            (voice->control & CTRL_RING) ? voice->phase ^ source->phase : voice->phase;
+            (voice->control & CTRL_RING) ? voice->phase ^ ~source->phase : voice->phase;
         const uint32_t folded = (top & 0x800000u) ? ~voice->phase : voice->phase;
         output &= (folded >> 11) & 0xFFFu;
     }
@@ -165,7 +203,7 @@ void c64_sid_init(C64Sid* sid, bool is_8580, uint32_t clock_hz) {
     memset(sid, 0, sizeof *sid);
     sid->is_8580 = is_8580;
     sid->clock_hz = clock_hz;
-    c64_sid_reset(sid);
+    c64_sid_power_on(sid);
 }
 
 void c64_sid_reset(C64Sid* sid) {
@@ -173,12 +211,14 @@ void c64_sid_reset(C64Sid* sid) {
     const uint32_t clock_hz = sid->clock_hz;
     const uint32_t sample_rate = sid->sample_rate;
     const unsigned muted = sid->muted;
+    const uint32_t phase[3] = { sid->voices[0].phase, sid->voices[1].phase, sid->voices[2].phase };
 
     memset(sid, 0, sizeof *sid);
     sid->is_8580 = is_8580;
     sid->clock_hz = clock_hz;
     sid->muted = muted;
     for (unsigned i = 0; i < 3; i++) {
+        sid->voices[i].phase = phase[i];
         sid->voices[i].noise = NOISE_RESET;
         sid->voices[i].state = C64_ENV_RELEASE;
         sid->voices[i].hold_zero = true;
@@ -186,6 +226,13 @@ void c64_sid_reset(C64Sid* sid) {
     }
     update_filter(sid);
     c64_sid_set_sample_rate(sid, sample_rate);
+}
+
+void c64_sid_power_on(C64Sid* sid) {
+    for (unsigned i = 0; i < 3; i++) {
+        sid->voices[i].phase = PHASE_POWER_ON;
+    }
+    c64_sid_reset(sid);
 }
 
 void c64_sid_set_sample_rate(C64Sid* sid, uint32_t sample_rate) {
@@ -285,7 +332,7 @@ C64Byte c64_sid_read(const C64Sid* sid, unsigned reg) {
         case 0x1B:
             return (C64Byte)(waveform(&sid->voices[2], &sid->voices[1]) >> 4);
         case 0x1C:
-            return sid->voices[2].level;
+            return sid->voices[2].level_read;
         default:
             return sid->bus;
     }
@@ -308,10 +355,9 @@ static void write_voice(C64SidVoice* voice, unsigned reg, C64Byte value) {
             break;
         case 4:
             if ((value & CTRL_GATE) && !(voice->control & CTRL_GATE)) {
-                voice->state = C64_ENV_ATTACK;
-                voice->hold_zero = false;
+                voice->gate_wait = ATTACK_WAIT;
             } else if (!(value & CTRL_GATE) && (voice->control & CTRL_GATE)) {
-                voice->state = C64_ENV_RELEASE;
+                voice->gate_wait = (C64Byte)(RELEASE_WAIT + (voice->step_wait != 0 ? 1u : 0u));
             }
             if (value & CTRL_TEST) {
                 voice->noise = NOISE_RESET;
@@ -330,6 +376,13 @@ static void write_voice(C64SidVoice* voice, unsigned reg, C64Byte value) {
 void c64_sid_write(C64Sid* sid, unsigned reg, C64Byte value) {
     reg &= 0x1Fu;
     sid->bus = value;
+    if (reg < 21 && reg % 7 == 4 && (value & 0xF0u) == 0) {
+        C64SidVoice* voice = &sid->voices[reg / 7];
+        if (voice->control & 0xF0u) {
+            voice->held = (uint16_t)waveform(voice, &sid->voices[(reg / 7 + 2) % 3]);
+            voice->fade = sid->is_8580 ? FADE_8580 : FADE_6581;
+        }
+    }
     if (reg < 21) {
         write_voice(&sid->voices[reg / 7], reg % 7, value);
         return;
@@ -391,9 +444,18 @@ void c64_sid_save_state(const C64Sid* sid, C64StateWriter* writer) {
     c64_state_put_f32(writer, sid->smooth2);
     c64_state_put_f32(writer, sid->blocker_input);
     c64_state_put_f32(writer, sid->blocker_output);
+    for (unsigned i = 0; i < 3; i++) {
+        const C64SidVoice* voice = &sid->voices[i];
+
+        c64_state_put_u8(writer, voice->gate_wait);
+        c64_state_put_u8(writer, voice->step_wait);
+        c64_state_put_u8(writer, voice->level_read);
+        c64_state_put_u16(writer, voice->held);
+        c64_state_put_u32(writer, voice->fade);
+    }
 }
 
-bool c64_sid_load_state(C64Sid* sid, C64StateReader* reader) {
+bool c64_sid_load_state(C64Sid* sid, C64StateReader* reader, uint16_t version) {
     for (unsigned i = 0; i < 3; i++) {
         C64SidVoice* voice = &sid->voices[i];
 
@@ -426,6 +488,23 @@ bool c64_sid_load_state(C64Sid* sid, C64StateReader* reader) {
     sid->smooth2 = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
     sid->blocker_input = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
     sid->blocker_output = c64_state_get_f32(reader, FILTER_STATE_LIMIT);
+    for (unsigned i = 0; i < 3; i++) {
+        C64SidVoice* voice = &sid->voices[i];
+
+        if (version >= 2) {
+            voice->gate_wait = c64_state_get_u8_max(reader, ATTACK_WAIT);
+            voice->step_wait = c64_state_get_u8_max(reader, STEP_WAIT + 1u);
+            voice->level_read = c64_state_get_u8(reader);
+            voice->held = c64_state_get_u16_max(reader, 0xFFFu);
+            voice->fade = c64_state_get_u32_max(reader, FADE_8580);
+        } else {
+            voice->gate_wait = 0;
+            voice->step_wait = 0;
+            voice->level_read = voice->level;
+            voice->held = 0x800;
+            voice->fade = 0;
+        }
+    }
     if (sid->sample_phase >= sid->clock_hz) {
         reader->error = true; /* a sample is due before it can build up this much */
     }

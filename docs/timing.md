@@ -98,7 +98,9 @@ half-track reads (they give garbage), and the head's travel time beyond the mech
 not from another emulator, and is an approximation.
 
 Modelled: the three oscillators with triangle, sawtooth, pulse and noise, sync and ring modulation,
-the test bit, the envelopes with their exponential fall and the rate-counter delay bug, the
+the test bit, the envelopes with their exponential fall, the rate-counter delay bug and the cycle or
+two by which gate writes and steps lag, the oscillators' power-on value, the output a voice with no
+waveform holds until it drains, the
 low/band/high-pass filter with resonance and routing, voice 3 off, volume (audible as samples on the
 6581), and reading voice 3's oscillator and envelope.
 
@@ -107,8 +109,10 @@ Approximate or missing:
 - **Filter:** a digital state-variable filter. The 6581 cutoff curve is a smooth stand-in; real chips
   differ from each other and distort.
 - **Combined waveforms** are the AND of the selected ones.
-- **Noise** does not decay or lock up as the real register can.
-- **Waveform 0** outputs the midpoint instead of holding the last value and fading.
+- **Noise:** the test bit resets the register at once, and combined waveforms do not write back into
+  it, so it does not decay or lock up as the real one can.
+- **Drain time** of a voice with no waveform: about 0.1 s on the 6581 and 1 s on the 8580, where real
+  chips vary widely.
 - No external input or paddles.
 
 ### Sample generation
@@ -139,15 +143,15 @@ The programs are not part of this repository. Results on 2026-12-20:
 | CPU | 94 / 114 |
 | Interrupts | 27 / 29 |
 | Lorenz 2.15 | 292 / 294 |
-| SID | 18 / 165 |
+| SID | 32 / 165 |
 | VIC-II, exit code | 20 / 33 |
 | VIC-II, screenshot | 157 / 199 |
-| **Total** | **696 / 958** |
+| **Total** | **710 / 958** |
 
 The largest known causes of failure:
 
 - the SID: 113 of its failures are programs that test how combined waveforms write back into the
-  noise register, which is not modeled;
+  noise register, which is not modeled, and most of the rest read combined waveforms or noise;
 - the CIA serial shift register;
 - the VIC-II items listed above;
 - the `cpujam` programs, which time out.
