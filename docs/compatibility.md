@@ -104,8 +104,8 @@ files built for testing.
 
 Toolbar buttons, the Save States window (headings and buttons that each name their slot), the
 on-screen keyboard and the Firmware Manager have VoiceOver labels, and the short confirmations after
-saves, loads and rewinds are announced. The window's subtitle gives the machine's state (running,
-paused, speed). The emulated screen is a picture and cannot be read aloud; the display appears as an
+saves, loads and rewinds are announced. The status bar under the picture gives the machine's state (running,
+paused, speed, warp, sound, drive). The emulated screen is a picture and cannot be read aloud; the display appears as an
 image named "Commodore 64 display" whose value is the machine's state. This has been
 checked in the accessibility tree, not with VoiceOver in use. The first-run firmware sheet has been
 opened: each ROM's state is there as text, and Show ROM Folder in Finder opens Finder.

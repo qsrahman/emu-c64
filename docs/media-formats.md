@@ -68,6 +68,8 @@ whose chain is broken lists what was found and is flagged.
 **The Media window is not a disk drive.** It reads the image on the host, so the machine cannot see
 it. To use a D64 from the machine put it in the 1541 (Drive > Insert Disk, or Insert in Drive in the
 Media window); the drive's DOS then reads and writes it, and `LOAD"$",8` works.
+A real 1541 is slow, so the emulator warps while its motor runs; turn that off in Settings > Machine
+if a game keeps the motor on.
 
 **In the drive.** The image is turned into GCR tracks, 7692 to 6250 bytes by density, with sync marks,
 headers and gaps. Reading, `SAVE`, `SCRATCH`, `VALIDATE` and `NEW` work; what the drive writes is decoded

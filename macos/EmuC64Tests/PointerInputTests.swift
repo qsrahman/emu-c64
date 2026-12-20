@@ -97,3 +97,18 @@ final class PointerInputTests: XCTestCase {
         XCTAssertEqual(settings.configuration.port1, "mouse")
     }
 }
+
+final class WindowFitTests: XCTestCase {
+    func testTheWindowFitsThePictureWithTheStatusBarUnderIt() {
+        let picture = CGSize(width: 384, height: 272)
+        let content = CGSize(width: 900, height: 568)
+        XCTAssertEqual(
+            EmulatorView.contentSize(
+                fitting: content, view: 544, picture: picture, keepingWidth: false),
+            CGSize(width: 768, height: 568))
+        XCTAssertEqual(
+            EmulatorView.contentSize(
+                fitting: content, view: 544, picture: picture, keepingWidth: true),
+            CGSize(width: 900, height: 662))
+    }
+}

@@ -127,10 +127,12 @@ unknown value must mean the default.
 
 ## Things that will surprise you
 
-- **Menus must read `emulator.mode`, not `emulator.status`.** Status changes ten times a second,
-  and a menu rebuilt that often makes AppKit log warnings.
-- **The window has the picture's shape.** `EmulatorView` locks it, so nothing else can be laid out
-  beside or below the display. Put messages over it, or status in the title bar.
+- **Menus and the toolbar must read `emulator.mode`, not `emulator.status`.** Status changes ten
+  times a second, and a menu rebuilt that often makes AppKit log warnings or closes before a choice
+  can be made. A view that shows the status is a view of its own.
+- **The window is fitted to the picture's shape.** `EmulatorView` sizes it around its own view, so
+  what is under the picture must keep a fixed height, as `StatusBar` does. Put messages over the
+  picture.
 - **Saving settings never rewrites the whole file.** `ConfigurationStore` replaces one section and
   keeps keys it does not know. A file it cannot parse is left alone.
 - **What the joystick ports get is not always what is held.** The worker applies `Autofire` on

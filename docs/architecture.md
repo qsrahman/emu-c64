@@ -24,8 +24,10 @@ EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePath
   exchange outlives any machine, so powering off cannot leave the renderer with a dangling buffer.
 - `DisplayRenderer` draws the chosen part of the frame with the machine's pixel aspect. It redraws at
   the display rate while the machine runs and only on changes otherwise.
-- `EmulatorView` locks the window to the picture's shape, so there are bars only in full screen. The
-  window's content must therefore be the picture alone: status goes in the title bar's subtitle.
+- `EmulatorView` fits the window to the picture's shape, after a resize too, so no space is left
+  beside the picture. Under it is `StatusBar`, of fixed height.
+- `MainWindowView` reads `emulator.mode`, not `status`, so that the toolbar is not rebuilt while
+  its Speed menu is open.
 - Warp runs the machine without pacing, in chunks short enough to keep commands responsive.
 - The speed setting (50%, 100% or 200%) scales the clock rate the pacing works to.
 - `InputController` combines the Mac keyboard, the on-screen keyboard and controllers into one

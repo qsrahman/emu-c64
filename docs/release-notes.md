@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A status bar under the picture shows the machine's state, speed, warp, sound and the drive's
+  light, disk and track, in place of the window's subtitle and the drive light over the picture.
+- The toolbar's Speed menu can be used while the machine runs.
+- The emulator warps while the 1541's motor runs, so disks load faster. Settings > Machine turns
+  this off (`warp_on_drive_motor` in the `general` object of `config.json`).
 - VIC-II: the vertical border behaves as on the chip where the side border is open, a bottom line
   match closes it even if the row count changes back, and a sprite disabled before its display
   starts is not shown.

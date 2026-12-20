@@ -6,129 +6,90 @@ struct MainWindowView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let status = model.emulator.status
-        // The content is the picture alone, so the window can keep the picture's shape.
-        EmulatorDisplayContainer(model: model)
-            .background(.black)
-            .overlay(alignment: .bottom) {
-                if !problems.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(problems, id: \.self) { problem in
-                            Label(problem, systemImage: "exclamationmark.triangle")
-                                .textSelection(.enabled)
-                        }
+        // `mode`, not `status`: the toolbar must not be rebuilt while one of its menus is open.
+        let mode = model.emulator.mode
+        VStack(spacing: 0) {
+            EmulatorDisplayContainer(model: model)
+                .background(.black)
+                .overlay(alignment: .bottom) { ProblemList(model: model) }
+                .overlay(alignment: .top) {
+                    if let notice = model.stateNotice {
+                        Text(notice)
+                            .font(.callout)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            // Over the picture, whatever its colors: dark and opaque enough to read.
+                            .foregroundStyle(.white)
+                            .background(.black.opacity(0.8), in: .capsule)
+                            .padding(.top, 10)
+                            .transition(.opacity)
+                            .accessibilityAddTraits(.updatesFrequently)
                     }
-                    .font(.callout)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(.regularMaterial)
                 }
-            }
-            .overlay(alignment: .topTrailing) {
-                if status.drive.attached {
-                    DriveIndicator(drive: status.drive, diskName: model.diskURL?.lastPathComponent)
-                        .padding(10)
-                }
-            }
-            .overlay(alignment: .top) {
-                if let notice = model.stateNotice {
-                    Text(notice)
-                        .font(.callout)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        // Over the picture, whatever its colors: dark and opaque enough to read.
-                        .foregroundStyle(.white)
-                        .background(.black.opacity(0.8), in: .capsule)
-                        .padding(.top, 10)
-                        .transition(.opacity)
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
-            }
-            .animation(.default, value: model.stateNotice)
-            // The notice disappears after two seconds, so VoiceOver is told of it.
-            .onChange(of: model.stateNotice) { _, notice in
-                if let notice { AccessibilityNotification.Announcement(notice).post() }
-            }
-            .frame(minWidth: 560, minHeight: 420)
-            .navigationSubtitle(model.summary(of: status))
-            .fileDrop { url, mode in
-                Task { await model.openFile(url, mode: mode) }
-            }
-            // A file opened from Finder, or dropped on the Dock icon.
-            .onOpenURL { url in
+                .animation(.default, value: model.stateNotice)
+            StatusBar(model: model)
+        }
+        // The notice disappears after two seconds, so VoiceOver is told of it.
+        .onChange(of: model.stateNotice) { _, notice in
+            if let notice { AccessibilityNotification.Announcement(notice).post() }
+        }
+        .frame(minWidth: 560, minHeight: 420)
+        .fileDrop { url, mode in
+            Task { await model.openFile(url, mode: mode) }
+        }
+        // A file opened from Finder, or dropped on the Dock icon.
+        .onOpenURL { url in
+            Task { await model.openFile(url) }
+        }
+        .onChange(of: model.mediaMounts) { openWindow(id: "media") }
+        // Any file can be chosen: few Macs know these types, and the check is ours anyway.
+        .fileImporter(
+            isPresented: $model.showingOpenProgram, allowedContentTypes: [.data]
+        ) { result in
+            if case .success(let url) = result {
                 Task { await model.openFile(url) }
             }
-            .onChange(of: model.mediaMounts) { openWindow(id: "media") }
-            // Any file can be chosen: few Macs know these types, and the check is ours anyway.
-            .fileImporter(
-                isPresented: $model.showingOpenProgram, allowedContentTypes: [.data]
-            ) { result in
-                if case .success(let url) = result {
-                    Task { await model.openFile(url) }
-                }
+        }
+        .fileImporter(
+            isPresented: $model.showingInsertDisk, allowedContentTypes: [.data],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                Task { await model.insertDisks(urls) }
             }
-            .fileImporter(
-                isPresented: $model.showingInsertDisk, allowedContentTypes: [.data],
-                allowsMultipleSelection: true
-            ) { result in
-                if case .success(let urls) = result {
-                    Task { await model.insertDisks(urls) }
-                }
-            }
-            .alert(
-                "Open",
-                isPresented: Binding(
-                    get: { model.programNotice != nil },
-                    set: {
-                        if !$0 {
-                            model.programNotice = nil
-                            model.programStart = nil
-                        }
-                    }),
-                presenting: model.programNotice
-            ) { _ in
-                // Read now: the alert has cleared both by the time the button's task runs.
-                if let start = model.programStart {
-                    Button(String(format: "Start at $%04X", start.address)) {
-                        Task { await model.startLoadedProgram(start) }
+        }
+        .alert(
+            "Open",
+            isPresented: Binding(
+                get: { model.programNotice != nil },
+                set: {
+                    if !$0 {
+                        model.programNotice = nil
+                        model.programStart = nil
                     }
-                    Button("Not Now", role: .cancel) {}
-                } else {
-                    Button("OK") {}
+                }),
+            presenting: model.programNotice
+        ) { _ in
+            // Read now: the alert has cleared both by the time the button's task runs.
+            if let start = model.programStart {
+                Button(String(format: "Start at $%04X", start.address)) {
+                    Task { await model.startLoadedProgram(start) }
                 }
-            } message: {
-                Text($0)
+                Button("Not Now", role: .cancel) {}
+            } else {
+                Button("OK") {}
             }
-        .toolbar { toolbar(for: status) }
+        } message: {
+            Text($0)
+        }
+        .toolbar { toolbar(for: mode) }
         .sheet(isPresented: $model.showingSetup) {
             FirmwareSetupView(model: model)
         }
     }
 
-    private var problems: [String] {
-        var problems = model.diagnostics
-        if let audio = model.audioProblem {
-            problems.append(audio)
-        }
-        if let error = model.emulator.status.diskError {
-            problems.append(error)
-        }
-        if model.driveEnabled && !model.driveROMUsable {
-            problems.append(
-                "The disk drive is on, but the 1541 ROM is missing or the wrong size. "
-                    + "Choose Machine > Set Up Firmware.")
-        }
-        if let error = model.actionError {
-            problems.append(error)
-        } else if !model.missingFirmware.isEmpty {
-            let names = model.missingFirmware.map(\.role.title).joined(separator: ", ")
-            problems.append("Firmware needed: \(names). Choose Machine > Set Up Firmware.")
-        }
-        return problems
-    }
-
     @ToolbarContentBuilder
-    private func toolbar(for status: MachineStatus) -> some ToolbarContent {
+    private func toolbar(for status: MachineMode) -> some ToolbarContent {
         ToolbarItemGroup {
             Button(status.powered ? "Power Off" : "Power On", systemImage: "power") {
                 Task { status.powered ? await model.powerOff() : await model.powerOn() }
@@ -159,6 +120,7 @@ struct MainWindowView: View {
                 ) {
                     ForEach(AppModel.speedChoices, id: \.self) { Text("\($0)%").tag($0) }
                 }
+                .pickerStyle(.inline)
             }
             .help("Speed: \(model.speedPercent)% of a real C64")
             Button("Screenshot", systemImage: "camera") {
@@ -171,6 +133,49 @@ struct MainWindowView: View {
             }
             .help("Settings")
         }
+    }
+}
+
+/// What is wrong, over the bottom of the picture. It reads the status, so it is a view of its own.
+private struct ProblemList: View {
+    let model: AppModel
+
+    var body: some View {
+        let problems = problems
+        if !problems.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(problems, id: \.self) { problem in
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .textSelection(.enabled)
+                }
+            }
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(.regularMaterial)
+        }
+    }
+
+    private var problems: [String] {
+        var problems = model.diagnostics
+        if let audio = model.audioProblem {
+            problems.append(audio)
+        }
+        if let error = model.emulator.status.diskError {
+            problems.append(error)
+        }
+        if model.driveEnabled && !model.driveROMUsable {
+            problems.append(
+                "The disk drive is on, but the 1541 ROM is missing or the wrong size. "
+                    + "Choose Machine > Set Up Firmware.")
+        }
+        if let error = model.actionError {
+            problems.append(error)
+        } else if !model.missingFirmware.isEmpty {
+            let names = model.missingFirmware.map(\.role.title).joined(separator: ", ")
+            problems.append("Firmware needed: \(names). Choose Machine > Set Up Firmware.")
+        }
+        return problems
     }
 }
 

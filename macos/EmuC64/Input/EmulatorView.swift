@@ -8,8 +8,10 @@ final class EmulatorView: MTKView {
         }
     }
     private var pointerHidden = false
+    private var sizeBeforeResize = CGSize.zero
+    private var keepWidth = false
     private var observers: [NSObjectProtocol] = []
-    /// The window keeps this shape, so no space is left beside the picture.
+    /// The window is fitted around this shape, so no space is left beside the picture.
     var pictureSize = CGSize.zero {
         didSet {
             if pictureSize != oldValue { fitWindowSoon() }
@@ -22,17 +24,38 @@ final class EmulatorView: MTKView {
     }
 
     private func fitWindow() {
-        guard let window, pictureSize.width > 0, pictureSize.height > 0 else { return }
+        // A view not laid out yet has no height to fit around.
+        guard let window, pictureSize.width > 0, pictureSize.height > 0, bounds.height > 0 else {
+            return
+        }
         // With the content under the toolbar, its shape would include the toolbar's height.
         window.styleMask.remove(.fullSizeContentView)
-        window.contentAspectRatio = pictureSize
+        // Or the view still has its height from under the toolbar.
+        window.layoutIfNeeded()
         guard !window.styleMask.contains(.fullScreen), let content = window.contentView else {
             return
         }
-        let height = content.frame.height
-        window.setContentSize(
-            CGSize(
-                width: (height * pictureSize.width / pictureSize.height).rounded(), height: height))
+        // The status bar under the picture keeps its height at every size, so the window as a
+        // whole has no fixed shape to give AppKit.
+        let size = Self.contentSize(
+            fitting: content.frame.size, view: bounds.height, picture: pictureSize,
+            keepingWidth: keepWidth)
+        keepWidth = false
+        window.setContentSize(size)
+    }
+
+    /// The content size that leaves the picture's view, `view` points high now, in the picture's
+    /// shape: from its height, or from the width if that is what was dragged.
+    static func contentSize(
+        fitting content: CGSize, view: CGFloat, picture: CGSize, keepingWidth: Bool
+    ) -> CGSize {
+        let below = content.height - view
+        if keepingWidth {
+            let height = (content.width * picture.height / picture.width).rounded()
+            return CGSize(width: content.width, height: height + below)
+        }
+        let width = (view * picture.width / picture.height).rounded()
+        return CGSize(width: width, height: content.height)
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -53,6 +76,24 @@ final class EmulatorView: MTKView {
                 forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.fitWindowSoon() }
+            })
+        observers.append(
+            center.addObserver(
+                forName: NSWindow.willStartLiveResizeNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.sizeBeforeResize = self?.window?.frame.size ?? .zero
+                }
+            })
+        observers.append(
+            center.addObserver(
+                forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let size = self.window?.frame.size else { return }
+                    self.keepWidth = size.height == self.sizeBeforeResize.height
+                    self.fitWindowSoon()
+                }
             })
         let losses: [(Notification.Name, AnyObject?)] = [
             (NSWindow.didResignKeyNotification, window),

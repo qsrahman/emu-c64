@@ -139,6 +139,7 @@ final class AppModel {
         applyAudio()
         emulator.setRewindSeconds(rewindSeconds)
         emulator.setSpeed(speedPercent)
+        emulator.setWarpOnDriveMotor(warpsOnDriveMotor)
         refreshFirmware()
         emulator.setDriveEnabled(driveEnabled && driveROMUsable)
         showingSetup = dataDirectory != nil && !missingFirmware.isEmpty
@@ -232,6 +233,16 @@ final class AppModel {
         general.pauseInBackground = pauses
         configuration.general = general
         save { try ConfigurationStore.save(general: general, to: $0) }
+    }
+
+    var warpsOnDriveMotor: Bool { configuration.general?.warpOnDriveMotor ?? true }
+
+    func setWarpsOnDriveMotor(_ warps: Bool) {
+        var general = configuration.general ?? Configuration.General()
+        general.warpOnDriveMotor = warps
+        configuration.general = general
+        save { try ConfigurationStore.save(general: general, to: $0) }
+        emulator.setWarpOnDriveMotor(warps)
     }
 
     /// The lengths of history to choose from, in seconds. 0 is off.
@@ -328,7 +339,7 @@ final class AppModel {
         guard status.powered else { return "Off" }
         let state = status.jammed ? "Halted" : status.paused ? "Paused" : "Running"
         let standard = renderer?.isNTSC == true ? "NTSC" : "PAL"
-        let warp = status.warp ? ", warp" : ""
+        let warp = status.warp || status.motorWarp ? ", warp" : ""
         let behind = status.catchUps > 0 ? ", fell behind \(status.catchUps) times" : ""
         return "\(state), \(standard), \(status.speed)% speed\(warp)\(behind)"
     }

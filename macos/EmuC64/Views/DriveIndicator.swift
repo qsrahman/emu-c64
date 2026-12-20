@@ -15,10 +15,6 @@ struct DriveIndicator: View {
             Text(summary)
                 .font(.caption.monospacedDigit())
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .foregroundStyle(.white)
-        .background(.black.opacity(0.6), in: .capsule)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "Disk drive, \(drive.led ? "light on" : "light off"), \(detail)")
@@ -29,7 +25,7 @@ struct DriveIndicator: View {
     }
 
     private var detail: String {
-        guard drive.hasDisk else { return "no disk" }
+        guard drive.hasDisk else { return "Drive on, no disk" }
         var text = diskName ?? "disk"
         if drive.writeProtected { text += " (protected)" }
         if drive.modified { text += " •" }

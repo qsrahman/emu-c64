@@ -56,6 +56,30 @@ final class DriveTests: TemporaryDirectoryTestCase {
         model.emulator.shutdown()
     }
 
+    func testTheDriveMotorWarpsUnlessTurnedOff() async throws {
+        let model = try makeModel()
+        // A drive ROM that only turns the motor on: VIA 2's port B bit 2.
+        var rom = [UInt8](repeating: 0, count: 0x4000)
+        let code: [UInt8] = [0xA9, 0x04, 0x8D, 0x02, 0x1C, 0x8D, 0x00, 0x1C, 0x4C, 0x08, 0xC0]
+        rom.replaceSubrange(0..<code.count, with: code)
+        rom.replaceSubrange(0x3FFC..<0x3FFE, with: [0x00, 0xC0])
+        try Data(rom).write(
+            to: data.appending(path: "roms")
+                .appending(path: FirmwareRole.drive1541.defaultRelativePath))
+        model.setDriveEnabled(true)
+        XCTAssertTrue(model.warpsOnDriveMotor)
+
+        await model.powerOn()
+        try await waitFor(model) { $0.motorWarp }
+        // The user's own warp is another matter.
+        XCTAssertFalse(model.emulator.status.warp)
+
+        model.setWarpsOnDriveMotor(false)
+        try await waitFor(model) { !$0.motorWarp }
+        XCTAssertFalse(try makeModelReading().warpsOnDriveMotor)
+        model.emulator.shutdown()
+    }
+
     private func makeModelReading() throws -> AppModel {
         AppModel(environment: [:], applicationSupport: temporary, playsAudio: false)
     }

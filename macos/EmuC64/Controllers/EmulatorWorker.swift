@@ -14,6 +14,8 @@ struct MachineStatus: Equatable, Sendable {
     var paused = false
     /// Running as fast as the host allows.
     var warp = false
+    /// Doing so only while the drive's motor runs. Not in `mode`: it comes and goes with the disk.
+    var motorWarp = false
     /// The CPU ran a JAM opcode; only reset recovers.
     var jammed = false
     var cycles: UInt64 = 0
@@ -52,6 +54,8 @@ enum MachineCommand: Sendable {
     case reset
     case setPaused(Bool)
     case setWarp(Bool)
+    /// Warps while the drive's motor runs.
+    case setWarpOnDriveMotor(Bool)
     /// The pace as a percentage of the real machine's, above zero. Warp overrides it.
     case setSpeed(Int)
     case setPalette(PaletteChoice)
@@ -144,6 +148,10 @@ final class EmulatorWorker: @unchecked Sendable {
     private var machine: Machine?
     private var paused = false
     private var warp = false
+    private var warpsOnDriveMotor = false
+    private var motorWarp = false
+    /// Warping, whether asked for or because of the drive.
+    private var unpaced: Bool { warp || motorWarp }
     private var speed = 100
     private var palette = PaletteChoice.pepto
     private var driveEnabled = false
@@ -229,7 +237,7 @@ final class EmulatorWorker: @unchecked Sendable {
             if queue.isEmpty && !stopping {
                 if machine == nil || paused {
                     condition.wait()
-                } else if !warp {
+                } else if !unpaced {
                     condition.wait(until: Date(timeIntervalSinceNow: Self.tick))
                 }
             }
@@ -289,6 +297,7 @@ final class EmulatorWorker: @unchecked Sendable {
             history = []
             flushDisk()
             machine = nil
+            motorWarp = false
             diskFile = nil
             audio.restart(cushion: 0)
             paused = false
@@ -339,6 +348,9 @@ final class EmulatorWorker: @unchecked Sendable {
             warp = value
             restartSound()
             restartClock()
+        case .setWarpOnDriveMotor(let value):
+            warpsOnDriveMotor = value
+            followDriveMotor()
         case .setSpeed(let value):
             speed = max(1, value)
             restartSound()
@@ -449,6 +461,7 @@ final class EmulatorWorker: @unchecked Sendable {
         paused = false
         catchUps = 0
         warp = false
+        motorWarp = false
         cyclesAtLastStatus = 0
         restartSound()
         restartClock()
@@ -567,7 +580,7 @@ final class EmulatorWorker: @unchecked Sendable {
     /// no device, paused, or running faster than real time.
     private func restartSound() {
         guard let machine else { return }
-        let audible = sampleRate > 0 && !paused && !warp
+        let audible = sampleRate > 0 && !paused && !unpaced
         machine.setAudio(
             audible ? audio : nil,
             sampleRate: AudioPacing.emulatedRate(sampleRate, speed: speed))
@@ -584,7 +597,7 @@ final class EmulatorWorker: @unchecked Sendable {
         guard let machine, !paused else { return }
         let now = ContinuousClock.now
         var cycles = Self.warpChunk
-        if !warp {
+        if !unpaced {
             let clockHz = UInt64(machine.snapshot.clock_hz) * UInt64(speed) / 100
             let paced = pacing.cycles(for: now - lastTick, clockHz: UInt32(clockHz))
             cycles = paced.cycles
@@ -593,7 +606,7 @@ final class EmulatorWorker: @unchecked Sendable {
             }
         }
         lastTick = now
-        if sampleRate > 0 && !warp {
+        if sampleRate > 0 && !unpaced {
             machine.setAudio(
                 audio,
                 sampleRate: AudioPacing.emulatedRate(
@@ -613,7 +626,7 @@ final class EmulatorWorker: @unchecked Sendable {
         if cycles > 0 {
             // Cannot fail: the machine is powered for as long as it exists.
             let stop = (try? machine.runDebug(cycles: cycles)) ?? nil
-            if !warp {
+            if !unpaced {
                 recordHistory(machine)
             }
             if let stop {
@@ -624,15 +637,28 @@ final class EmulatorWorker: @unchecked Sendable {
                 publish()
                 return
             }
+            followDriveMotor()
         }
         if now - lastStatus >= Self.statusInterval {
             publish()
         }
     }
 
+    /// Starts or ends the drive's warp as its motor goes on or off.
+    private func followDriveMotor() {
+        let wanted = warpsOnDriveMotor && machine?.driveStatus.motor == true
+        guard wanted != motorWarp else { return }
+        motorWarp = wanted
+        restartSound()
+        // The pace starts afresh; the status interval, which the speed is measured over, goes on.
+        pacing = PacingAccumulator()
+        lastTick = .now
+    }
+
     private func publish() {
         var status = MachineStatus()
         status.warp = warp
+        status.motorWarp = motorWarp
         flushDiskWhenIdle()
         status.diskError = diskError
         if let machine {

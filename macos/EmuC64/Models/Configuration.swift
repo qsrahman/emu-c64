@@ -94,11 +94,13 @@ struct Configuration: Codable, Equatable {
         var rewindSeconds: Int?
         /// The pace as a percentage of the real machine's.
         var speedPercent: Int?
+        var warpOnDriveMotor: Bool?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case pauseInBackground = "pause_in_background"
             case rewindSeconds = "rewind_seconds"
             case speedPercent = "speed_percent"
+            case warpOnDriveMotor = "warp_on_drive_motor"
         }
     }
 

@@ -54,6 +54,13 @@ private struct MachineSettingsView: View {
             }
             .disabled(!model.emulator.mode.powered)
             Toggle(
+                "Warp while the drive motor runs",
+                isOn: Binding(
+                    get: { model.warpsOnDriveMotor },
+                    set: { model.setWarpsOnDriveMotor($0) }))
+            Text("Speeds up loading. Turn it off if a game keeps the motor running.")
+                .foregroundStyle(.secondary)
+            Toggle(
                 "Pause while in the background",
                 isOn: Binding(
                     get: { model.pausesInBackground },

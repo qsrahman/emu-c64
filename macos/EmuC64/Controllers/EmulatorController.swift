@@ -55,6 +55,10 @@ final class EmulatorController {
         try await worker.send(.setPaused(paused))
     }
 
+    func setWarpOnDriveMotor(_ warps: Bool) {
+        worker.post(.setWarpOnDriveMotor(warps))
+    }
+
     func setWarp(_ warp: Bool) async throws {
         try await worker.send(.setWarp(warp))
     }
