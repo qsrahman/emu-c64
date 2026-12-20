@@ -33,7 +33,7 @@ struct M6502 {
     uint8_t pointer;      /* zero page pointer */
     uint8_t data;
     bool jammed;
-    bool held; /* RDY stopped the CPU just before the cycle now running */
+    bool held;    /* RDY stopped the CPU just before the cycle now running */
     bool so_lost; /* an SO edge in the cycle just run does not set V */
 
     /* Interrupts are polled one cycle late, as on the chip: the prev_ copies hold the state at
