@@ -296,16 +296,22 @@ static void put32(uint8_t* at, uint32_t value) {
 }
 
 /* Rewrites a saved state with the drive's section as version 1, which lacked the last byte of its
- * CPU. Returns the new length. */
+ * CPU and the seven bytes version 3 put at its end. Returns the new length. */
 static size_t make_drive_version_1(uint8_t* bytes, size_t length) {
     size_t cpu_length = 0;
 
     for (size_t at = 24; at < length; at += 16 + get32(bytes + at + 8)) {
-        const uint32_t payload = get32(bytes + at + 8);
+        uint32_t payload = get32(bytes + at + 8);
 
         if (memcmp(bytes + at, "CPU ", 4) == 0) {
             cpu_length = payload;
         } else if (memcmp(bytes + at, "DRVE", 4) == 0) {
+            const size_t end = at + 16 + payload;
+            const size_t late = 7;
+
+            memmove(bytes + end - late, bytes + end, length - end);
+            length -= late;
+            payload -= (uint32_t)late;
             /* The drive's CPU follows the ROM fingerprint and the clock phase. */
             const size_t gone = at + 16 + 32 + 4 + cpu_length - 1;
 

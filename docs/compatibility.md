@@ -64,7 +64,7 @@ table, anything that writes (beyond `SAVE`, `SCRATCH` and `NEW`).
 
 ## Test results
 
-[Timing](timing.md#test-programs) has the VICE test suite results by group: 724 of 958 applicable
+[Timing](timing.md#test-programs) has the VICE test suite results by group: 760 of 1000 applicable
 programs passed on 2026-12-20. [CPU](cpu-6510.md#validation) has the processor's test suites, and
 which undocumented opcodes are exact, approximate or unstable.
 

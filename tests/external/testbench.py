@@ -4,15 +4,15 @@
 usage: testbench.py RUNNER ROM_DIRECTORY TESTPROGS_DIRECTORY [--only REGEX] [--out FILE]
 
 TESTPROGS_DIRECTORY is a checkout of https://github.com/libsidplayfp/VICE-testprogs. Tests are
-read from testbench/c64-testlist.in. Tests that need a disk, a cartridge, a newer CIA or VIC-II,
-or a person to look at them are not run. Screenshot tests compare every pixel with VICE's
+read from testbench/c64-testlist.in. Tests that need a G64 or P64 disk, a cartridge, a newer CIA
+or VIC-II, or a person to look at them are not run. Screenshot tests compare every pixel with VICE's
 reference image.
 """
 import argparse, concurrent.futures, os, re, struct, subprocess, tempfile, zlib
 
-SUITES = ("CPU", "CIA", "VICII", "SID", "interrupts", "general/Lorenz-2.15")
+SUITES = ("CPU", "CIA", "VICII", "SID", "drive", "interrupts", "general/Lorenz-2.15")
 # Options naming hardware or media this emulator does not have.
-UNSUPPORTED = ("cia-new", "vicii-new", "vicii-ntscold", "mountd64", "mountd81", "mountg64",
+UNSUPPORTED = ("cia-new", "vicii-new", "vicii-ntscold", "mountd81", "mountg64", "mountp64",
                "mountcrt", "reu", "geo")
 # Options asking for the newer sound chip, the 8580; the others run on the 6581.
 NEW_SID = ("sid-new", "sid-8580", "new-sid")
@@ -34,6 +34,7 @@ def tests(root, only):
             continue
         directory, program, kind, cycles = fields[:4]
         options = [o.split(":")[0] for o in fields[4:]]
+        disk = next((o.split(":", 1)[1] for o in fields[4:] if o.startswith("mountd64:")), None)
         directory = os.path.normpath(os.path.join("testbench", directory))
         suite = next((s for s in SUITES if directory == s or directory.startswith(s + "/")), None)
         if suite is None or kind not in ("exitcode", "screenshot"):
@@ -41,12 +42,14 @@ def tests(root, only):
         if any(o.startswith(UNSUPPORTED) for o in options):
             continue
         name = os.path.join(directory, program)
-        if (name, kind) in seen or (only and not re.search(only, name)):
+        if (name, kind, disk) in seen or (only and not re.search(only, name)):
             continue
-        seen.add((name, kind))
+        seen.add((name, kind, disk))
         expect_failure = "expect:error" in fields[4:]
         new_sid = any(o.startswith(NEW_SID) for o in options)
-        yield suite, name, kind, int(cycles), "vicii-ntsc" in options, new_sid, expect_failure
+        if disk:
+            disk = os.path.join(directory, disk)
+        yield suite, name, disk, kind, int(cycles), "vicii-ntsc" in options, new_sid, expect_failure
 
 
 def read_bmp(path):
@@ -105,7 +108,7 @@ def read_png(path):
 
 
 def run(args, test):
-    suite, name, kind, cycles, ntsc, new_sid, expect_failure = test
+    suite, name, disk, kind, cycles, ntsc, new_sid, expect_failure = test
     path = os.path.join(args.testprogs, name)
     if not os.path.isfile(path):
         return test, "missing", None
@@ -114,6 +117,10 @@ def run(args, test):
         command.append("--ntsc")
     if new_sid:
         command.append("--8580")
+    if suite == "drive":
+        command.append("--drive")
+    if disk:
+        command += ["--disk", os.path.join(args.testprogs, disk)]
     image = None
     if kind == "screenshot":
         base, leaf = os.path.split(path)
@@ -166,7 +173,10 @@ def main():
                 wrong = sum(nearest[o] != m for m, o in zip(ours[2], theirs[2]))
                 verdict = "pass" if wrong == 0 else "fail"
                 detail = "" if wrong == 0 else f"{wrong} pixels"
-        final.append((test[0], test[1], test[2], verdict, detail))
+        suite, name, disk, kind = test[:4]
+        if disk:
+            name = f"{name} [{os.path.basename(disk)}]"
+        final.append((suite, name, kind, verdict, detail))
 
     summary = {}
     for suite, name, kind, verdict, detail in final:

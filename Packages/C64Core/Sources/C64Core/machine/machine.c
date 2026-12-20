@@ -367,6 +367,7 @@ void c64_machine_reset(C64Machine* machine) {
         c64_drive_reset(&machine->drive);
     }
     machine_sync_iec(machine);
+    machine->computer_lines_before = machine->iec.pulled[C64_IEC_COMPUTER];
 }
 
 static void report_cycle(C64Machine* m, C64Cycle cycle) {
@@ -398,10 +399,16 @@ static void run_drive(C64Machine* m) {
     m->drive_phase += C64_DRIVE1541_CLOCK_HZ;
     while (m->drive_phase >= clock_hz) {
         m->drive_phase -= clock_hz;
-        c64_drive_tick(&m->drive, c64_iec_lines(&m->iec));
+        C64IecBus seen = m->iec;
+        /* This drive cycle ended less than half of itself after the computer's last change. */
+        if (C64_DRIVE1541_CLOCK_HZ - m->drive_phase < clock_hz / 2u) {
+            seen.pulled[C64_IEC_COMPUTER] = m->computer_lines_before;
+        }
+        c64_drive_tick(&m->drive, c64_iec_lines(&seen));
         c64_iec_pull(&m->iec, C64_IEC_DRIVE,
                      c64_drive_pulled_lines(&m->drive, c64_iec_lines(&m->iec)));
     }
+    m->computer_lines_before = m->iec.pulled[C64_IEC_COMPUTER];
 }
 
 void machine_run_cycle(C64Machine* machine, C64Cycle cycle) {

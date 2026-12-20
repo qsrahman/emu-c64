@@ -8,7 +8,7 @@
 #include "core/state_io.h"
 
 /* The 6522 VIA, run one CPU cycle at a time. The 1541 has two of them. Timing is to the cycle,
- * not the half cycle: a timer loaded with N sets its flag N+1 cycles after the write, and a
+ * not the half cycle: a timer loaded with N sets its flag N+2 cycles after the write, and a
  * free-running one has a period of N+2.
  *
  * Not modeled: the shift register. The 1541 does not use it, so the register keeps what is
@@ -25,6 +25,9 @@ typedef struct C64Via {
     bool t1_reload; /* underflowed in the last cycle, so this one loads the latch */
     bool t1_out;    /* the level T1 puts on PB7 */
     bool t2_armed;
+    bool t2_held;   /* loaded in the last cycle, so it does not count in this one */
+    bool t2_reload; /* T2's low byte underflowed and reloads, as the shifter's clock */
+    bool t2_pulses; /* T2 counts PB6 pulses: the ACR bit, a cycle late */
     /* What the outside world holds on the pins. The system sets them before each tick; whatever
      * a pin is driven to, a line that something else pulls low reads low. */
     C64Byte in_a, in_b;
@@ -63,5 +66,9 @@ void c64_via_write(C64Via* via, unsigned reg, C64Byte value);
  * returns false if the bytes are not a state the chip can be in. */
 void c64_via_save_state(const C64Via* via, C64StateWriter* writer);
 bool c64_via_load_state(C64Via* via, C64StateReader* reader);
+/* The one-cycle delays of the timers, which the drive section saves at its end from its version 3.
+ * c64_via_load_state sets them for a state without them, so this is called after it. */
+void c64_via_save_delays(const C64Via* via, C64StateWriter* writer);
+void c64_via_load_delays(C64Via* via, C64StateReader* reader);
 
 #endif

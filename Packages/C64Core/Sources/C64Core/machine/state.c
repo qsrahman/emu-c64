@@ -52,7 +52,7 @@ static const struct {
     [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), C64_CIA_STATE_VERSION, true, true, 1 },
     [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), C64_SID_STATE_VERSION, true, true, 1 },
     [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false, false, 0 },
-    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 2, true, false, 1 },
+    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 3, true, false, 1 },
 };
 
 _Static_assert(C64_STATE_FORMAT_VERSION == 1, "the container below is format version 1");
@@ -138,6 +138,10 @@ static void put_drive(const C64Machine* m, C64StateWriter* writer) {
     if (drive->disk != NULL) {
         c64_drive_disk_save_state(drive->disk, writer);
     }
+    /* Added in version 3 of the section. */
+    c64_via_save_delays(&drive->via[0], writer);
+    c64_via_save_delays(&drive->via[1], writer);
+    c64_state_put_u8(writer, m->computer_lines_before);
 }
 
 /* Writes the whole state, or only measures it if the writer has no buffer. */
@@ -467,6 +471,8 @@ typedef struct DriveState {
     bool sync;
     unsigned sensor_hold_cycles;
     bool sensor_hold_value;
+    bool has_lines_before; /* from version 3 of the section */
+    uint8_t lines_before;
     C64DriveDisk* disk; /* owned until applied */
 } DriveState;
 
@@ -506,6 +512,12 @@ static C64Result get_drive(const C64Machine* machine, const Parsed* parsed, Driv
         if (out->disk == NULL) {
             return damaged(error, "disk");
         }
+    }
+    if (parsed->section[SECTION_DRIVE].version >= 3) {
+        c64_via_load_delays(&out->via[0], &reader);
+        c64_via_load_delays(&out->via[1], &reader);
+        out->has_lines_before = true;
+        out->lines_before = c64_state_get_u8_max(&reader, C64_IEC_ATN | C64_IEC_CLK | C64_IEC_DATA);
     }
     if (!c64_state_reader_done(&reader) || !m6502_snapshot_is_valid(&out->cpu) ||
         out->phase >= MAX_CLOCK_HZ || out->half_track > C64_DRIVE1541_MAX_HALF_TRACK ||
@@ -643,6 +655,9 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     machine->powered = true;
     machine_update_banking(machine);
     machine_sync_iec(machine);
+    machine->computer_lines_before = machine->drive_attached && drive.has_lines_before
+                                         ? drive.lines_before
+                                         : machine->iec.pulled[C64_IEC_COMPUTER];
     c64_iec_pull(&machine->iec, C64_IEC_DRIVE,
                  machine->drive_attached
                      ? c64_drive_pulled_lines(&machine->drive, c64_iec_lines(&machine->iec))

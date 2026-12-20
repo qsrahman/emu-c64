@@ -27,11 +27,11 @@ static C64Byte flags(void) {
     return c64_via_peek(&via, IFR);
 }
 
-static void test_one_shot_sets_its_flag_n_plus_one_cycles_after_the_write(void) {
+static void test_one_shot_sets_its_flag_n_plus_two_cycles_after_the_write(void) {
     start();
     c64_via_write(&via, T1LL, 10);
     c64_via_write(&via, T1CH, 0);
-    ticks(10);
+    ticks(11);
     TEST_ASSERT_EQUAL_HEX8(0x00, flags());
     ticks(1);
     TEST_ASSERT_EQUAL_HEX8(0x40, flags()); /* only the T1 flag, and no interrupt enabled */
@@ -45,7 +45,7 @@ static void test_interrupt_needs_the_flag_and_its_enable_bit(void) {
     start();
     c64_via_write(&via, T1LL, 3);
     c64_via_write(&via, T1CH, 0);
-    ticks(4);
+    ticks(5);
     TEST_ASSERT_FALSE(c64_via_irq(&via));
     c64_via_write(&via, IER, 0xC0);
     TEST_ASSERT_TRUE(c64_via_irq(&via));
@@ -75,7 +75,7 @@ static void test_free_running_timer_has_a_period_of_n_plus_two(void) {
             previous = i;
         }
     }
-    TEST_ASSERT_EQUAL_UINT(9, previous); /* the first is N+1 after the write */
+    TEST_ASSERT_EQUAL_UINT(10, previous); /* the first is N+2 after the write */
     TEST_ASSERT_EQUAL_UINT(10, period);
 }
 
@@ -83,7 +83,7 @@ static void test_writing_the_latch_high_byte_clears_the_flag_but_does_not_start(
     start();
     c64_via_write(&via, T1LL, 2);
     c64_via_write(&via, T1CH, 0);
-    ticks(3);
+    ticks(4);
     TEST_ASSERT_EQUAL_HEX8(0x40, flags());
     c64_via_write(&via, T1LH, 5);
     TEST_ASSERT_EQUAL_HEX8(0x00, flags());
@@ -98,7 +98,7 @@ static void test_pb7_follows_the_timer(void) {
     c64_via_write(&via, T1LL, 4);
     c64_via_write(&via, T1CH, 0);
     TEST_ASSERT_EQUAL_HEX8(0x7F, c64_via_pins_b(&via)); /* low while it counts */
-    ticks(5);
+    ticks(6);
     TEST_ASSERT_EQUAL_HEX8(0xFF, c64_via_pins_b(&via));
 
     start();
@@ -106,17 +106,51 @@ static void test_pb7_follows_the_timer(void) {
     c64_via_write(&via, T1LL, 4);
     c64_via_write(&via, T1CH, 0);
     TEST_ASSERT_EQUAL_HEX8(0x00, c64_via_pins_b(&via) & 0x80);
-    ticks(5);
+    ticks(6);
     TEST_ASSERT_EQUAL_HEX8(0x80, c64_via_pins_b(&via) & 0x80);
     ticks(6);
     TEST_ASSERT_EQUAL_HEX8(0x00, c64_via_pins_b(&via) & 0x80);
+}
+
+/* What the VICE drive tests (viavarious) measure on a 1541. */
+static void test_a_fired_one_shot_is_not_rearmed_by_free_running_mode(void) {
+    start();
+    c64_via_write(&via, T1LL, 2);
+    c64_via_write(&via, T1CH, 0);
+    ticks(5);
+    (void)c64_via_read(&via, T1CL);
+    c64_via_write(&via, ACR, 0x40);
+    ticks(100);
+    TEST_ASSERT_EQUAL_HEX8(0x00, flags());
+}
+
+static void test_the_timer_shows_on_pb7_of_an_input_and_starts_high(void) {
+    start();
+    c64_via_write(&via, T1LL, 2);
+    c64_via_write(&via, T1CH, 0); /* before the output is enabled */
+    via.in_b = 0x00;
+    c64_via_write(&via, ACR, 0x80);
+    TEST_ASSERT_EQUAL_HEX8(0x80, c64_via_peek(&via, ORB) & 0x80);
+    ticks(5);
+    TEST_ASSERT_EQUAL_HEX8(0x00, c64_via_peek(&via, ORB) & 0x80); /* it inverts when it fires */
+}
+
+static void test_timer_2_reloads_its_low_byte_as_the_shift_clock(void) {
+    start();
+    c64_via_write(&via, ACR, 0x10); /* shift out, free-running on T2 */
+    c64_via_write(&via, T2CL, 4);
+    c64_via_write(&via, T2CH, 1);
+    ticks(11); /* 0x0104 down to 0x00FF, a reload, and 0x0004 to 0xFFFF */
+    TEST_ASSERT_EQUAL_HEX8(0x00, flags());
+    ticks(1);
+    TEST_ASSERT_EQUAL_HEX8(0x20, flags());
 }
 
 static void test_timer_2_counts_cycles_once(void) {
     start();
     c64_via_write(&via, T2CL, 6);
     c64_via_write(&via, T2CH, 0);
-    ticks(6);
+    ticks(7);
     TEST_ASSERT_EQUAL_HEX8(0x00, flags());
     ticks(1);
     TEST_ASSERT_EQUAL_HEX8(0x20, flags());
@@ -272,11 +306,14 @@ static void test_state_round_trips_and_a_bad_flag_byte_is_refused(void) {
 }
 
 void run_via_tests(void) {
-    RUN_TEST(test_one_shot_sets_its_flag_n_plus_one_cycles_after_the_write);
+    RUN_TEST(test_one_shot_sets_its_flag_n_plus_two_cycles_after_the_write);
     RUN_TEST(test_interrupt_needs_the_flag_and_its_enable_bit);
     RUN_TEST(test_free_running_timer_has_a_period_of_n_plus_two);
     RUN_TEST(test_writing_the_latch_high_byte_clears_the_flag_but_does_not_start);
     RUN_TEST(test_pb7_follows_the_timer);
+    RUN_TEST(test_a_fired_one_shot_is_not_rearmed_by_free_running_mode);
+    RUN_TEST(test_the_timer_shows_on_pb7_of_an_input_and_starts_high);
+    RUN_TEST(test_timer_2_reloads_its_low_byte_as_the_shift_clock);
     RUN_TEST(test_timer_2_counts_cycles_once);
     RUN_TEST(test_timer_2_can_count_falling_edges_on_pb6);
     RUN_TEST(test_ports_read_outputs_from_the_latch_and_inputs_from_the_pins);

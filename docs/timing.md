@@ -72,16 +72,19 @@ after the fifteenth timer A underflow, which `cia-sdr-init` and `cia-sdr-delay` 
 
 ## VIA 6522 and the 1541's clock
 
-Modelled: both timers (a timer loaded with N sets its flag N+1 cycles after the write, and a
-free-running one repeats every N+2), T1's PB7 output, T2 counting PB6 pulses, the port registers with
+Modelled: both timers (a timer loaded with N sets its flag N+2 cycles after the write, and a
+free-running one repeats every N+2), T1's PB7 output, T2 counting PB6 pulses and reloading its low
+byte as the shift register's clock, the port registers with
 input latching, CA1, CA2, CB1 and CB2 with edge selection, handshake, pulse and manual outputs, and
 the flag and enable registers. It is to the cycle, not the half cycle. Not modeled: the shift
 register (the register holds its value and nothing shifts), which the 1541 does not use.
 
 The drive runs at 1,000,000 Hz against the C64's 985,248 Hz (PAL) or 1,022,727 Hz (NTSC). Each master
 cycle adds 1,000,000 to an accumulator, and a drive cycle runs each time it reaches the master
-clock, so over any second the drive gets exactly 1,000,000. The drive sees the bus as the previous
-cycle left it, and the computer sees what the drive pulled at the end of the previous cycle.
+clock, so over any second the drive gets exactly 1,000,000. The drive samples the bus half a drive
+cycle before its own cycle ends, so a change the computer made closer to that end is seen a cycle
+later; without this delay a drive that waits for ATN and then sends on a fixed count is early one
+time in fifteen. The computer sees what the drive pulled as soon as the drive's cycle has run.
 
 ## The disk
 
@@ -137,25 +140,29 @@ a fixed pattern keeps runs repeatable.
 
 `tests/external/testbench.py` runs the programs of the
 [VICE test suite](https://github.com/libsidplayfp/VICE-testprogs) (checkout `e7aa2aa`) that apply
-to a 6569 or 6567R8, a 6526 and a 6581 or 8580. Screenshot tests compare every pixel with VICE's reference image.
+to a 6569 or 6567R8, a 6526, a 6581 or 8580 and a 1541 with a D64 disk. Screenshot tests compare
+every pixel with VICE's reference image.
 The programs are not part of this repository. Results on 2026-12-20:
 
 | Group | Passing |
 |---|---|
 | CIA | 88 / 124 |
 | CPU | 94 / 114 |
+| Drive | 34 / 40 |
 | Interrupts | 27 / 29 |
 | Lorenz 2.15 | 292 / 294 |
-| SID | 32 / 165 |
+| SID | 34 / 167 |
 | VIC-II, exit code | 20 / 33 |
 | VIC-II, screenshot | 171 / 199 |
-| **Total** | **724 / 958** |
+| **Total** | **760 / 1000** |
 
 The largest known causes of failure:
 
 - the SID: 113 of its failures are programs that test how combined waveforms write back into the
   noise register, which is not modeled, and most of the rest read combined waveforms or noise;
 - the CIA serial shift register;
+- the drive: unmapped drive addresses reading 0 rather than the open bus, 42-track images, which
+  are not loaded, and `rpm3`, which times out;
 - the VIC-II items listed above;
 - the `cpujam` programs, which time out.
 

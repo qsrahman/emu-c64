@@ -133,7 +133,7 @@ unsigned c64_drive_track(const C64Drive1541* drive) {
 }
 
 static bool sensor_base(const C64Drive1541* drive) {
-    return drive->disk != NULL && !drive->disk->write_protected;
+    return drive->disk == NULL || !drive->disk->write_protected;
 }
 
 static bool sensor_reads_writable(const C64Drive1541* drive) {

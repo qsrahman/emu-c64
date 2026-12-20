@@ -187,7 +187,7 @@ git clone --depth 1 https://github.com/libsidplayfp/VICE-testprogs build/testpro
 python3 tests/external/testbench.py build/macos-release/tests/c64_testbench "$HOME/Library/Application Support/emu-c64/roms" build/testprogs --out results.tsv
 ```
 
-`--only REGEX` limits the run. A full one takes about three minutes.
+`--only REGEX` limits the run. A full one takes about ten minutes, most of it the 1541 test suite.
 
 ## External CPU suites
 

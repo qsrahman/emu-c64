@@ -52,7 +52,8 @@ void c64_via_reset(C64Via* via) {
     via->t1_counter = via->t1_latch = via->t2_counter = 0xFFFFu;
     via->t2_latch = 0xFF;
     via->sr = via->acr = via->pcr = via->ifr = via->ier = 0;
-    via->t1_armed = via->t1_reload = via->t2_armed = false;
+    via->t1_armed = via->t1_reload = via->t2_armed = via->t2_held = via->t2_reload =
+        via->t2_pulses = false;
     via->t1_out = true;
     via->latch_a = via->latch_b = 0xFF;
     via->ca2_out = via->cb2_out = true;
@@ -137,11 +138,24 @@ void c64_via_set_cb2(C64Via* via, bool level) {
     }
 }
 
+/* The shift register modes clocked by T2 (ACR bits 4-2: in, out free-running and out). */
+static bool t2_clocks_shifter(const C64Via* via) {
+    const unsigned mode = (via->acr >> 2) & 7u;
+
+    return mode == 1u || mode == 4u || mode == 5u;
+}
+
 static void count_t2(C64Via* via) {
+    if (via->t2_reload) { /* the low byte only; the high byte keeps counting its underflows */
+        via->t2_counter = (uint16_t)((via->t2_counter & 0xFF00u) | via->t2_latch);
+        via->t2_reload = false;
+        return;
+    }
     if (--via->t2_counter == 0xFFFFu && via->t2_armed) {
         via->ifr |= FLAG_T2;
         via->t2_armed = false;
     }
+    via->t2_reload = t2_clocks_shifter(via) && (via->t2_counter & 0xFFu) == 0xFFu;
 }
 
 void c64_via_tick(C64Via* via) {
@@ -160,38 +174,40 @@ void c64_via_tick(C64Via* via) {
         via->t1_counter = via->t1_latch; /* reloading takes the cycle the count would have used */
         via->t1_reload = false;
     } else if (--via->t1_counter == 0xFFFFu) {
-        if (via->t1_armed || free_running) {
+        /* Only a write of the counter's high byte arms the timer; free-running mode keeps it
+         * armed, and does not arm one that has already fired. */
+        if (via->t1_armed) {
             via->ifr |= FLAG_T1;
-            if (via->acr & ACR_T1_PB7) {
-                via->t1_out = free_running ? !via->t1_out : true;
-            }
+            via->t1_out = !via->t1_out; /* in one-shot mode too */
         }
-        via->t1_armed = false;
-        via->t1_reload = free_running;
+        via->t1_armed = via->t1_armed && free_running;
+        via->t1_reload = true; /* one-shot mode reloads too; it only stops raising the flag */
     }
 
-    if (via->acr & ACR_T2_COUNT) {
+    if (via->t2_pulses) {
         const bool pb6 = (via->in_b & 0x40u) != 0;
 
         if (via->prev_pb6 && !pb6) {
             count_t2(via);
         }
         via->prev_pb6 = pb6;
-    } else {
+    } else if (!via->t2_held) {
         count_t2(via);
     }
+    via->t2_held = false;
+    via->t2_pulses = (via->acr & ACR_T2_COUNT) != 0;
 }
 
 /* ---- registers ---- */
 
 static C64Byte port_b(const C64Via* via) {
     const C64Byte inputs = (via->acr & ACR_LATCH_B) ? via->latch_b : via->in_b;
-    C64Byte outputs = via->orb;
+    C64Byte value = (C64Byte)((via->orb & via->ddrb) | (inputs & (C64Byte)~via->ddrb));
 
-    if (via->acr & ACR_T1_PB7) {
-        outputs = (C64Byte)((outputs & 0x7Fu) | (via->t1_out ? 0x80u : 0u));
+    if (via->acr & ACR_T1_PB7) { /* T1 reads back whatever the data direction */
+        value = (C64Byte)((value & 0x7Fu) | (via->t1_out ? 0x80u : 0u));
     }
-    return (C64Byte)((outputs & via->ddrb) | (inputs & (C64Byte)~via->ddrb));
+    return value;
 }
 
 static C64Byte port_a(const C64Via* via) {
@@ -316,10 +332,8 @@ void c64_via_write(C64Via* via, unsigned reg, C64Byte value) {
             via->t1_counter = via->t1_latch;
             via->ifr &= (C64Byte)~FLAG_T1;
             via->t1_armed = true;
-            via->t1_reload = false;
-            if (via->acr & ACR_T1_PB7) {
-                via->t1_out = false;
-            }
+            via->t1_reload = true; /* the value shows for a cycle before the count starts */
+            via->t1_out = false;
             break;
         case REG_T1L_H:
             via->t1_latch = (uint16_t)((via->t1_latch & 0x00FFu) | ((unsigned)value << 8));
@@ -332,12 +346,17 @@ void c64_via_write(C64Via* via, unsigned reg, C64Byte value) {
             via->t2_counter = (uint16_t)(((unsigned)value << 8) | via->t2_latch);
             via->ifr &= (C64Byte)~FLAG_T2;
             via->t2_armed = true;
+            via->t2_held = true;
+            via->t2_reload = false;
             break;
         case REG_SR:
             via->sr = value;
             via->ifr &= (C64Byte)~FLAG_SR;
             break;
         case REG_ACR:
+            if (value & (C64Byte)~via->acr & ACR_T1_PB7) {
+                via->t1_out = true; /* putting T1 on PB7 starts the pin high */
+            }
             via->acr = value;
             break;
         case REG_PCR:
@@ -424,5 +443,19 @@ bool c64_via_load_state(C64Via* via, C64StateReader* reader) {
     via->ca2_pulse = c64_state_get_bool(reader);
     via->cb2_pulse = c64_state_get_bool(reader);
     via->prev_pb6 = c64_state_get_bool(reader);
+    via->t2_held = via->t2_reload = false;
+    via->t2_pulses = (via->acr & ACR_T2_COUNT) != 0;
     return !reader->error;
+}
+
+void c64_via_save_delays(const C64Via* via, C64StateWriter* writer) {
+    c64_state_put_bool(writer, via->t2_held);
+    c64_state_put_bool(writer, via->t2_reload);
+    c64_state_put_bool(writer, via->t2_pulses);
+}
+
+void c64_via_load_delays(C64Via* via, C64StateReader* reader) {
+    via->t2_held = c64_state_get_bool(reader);
+    via->t2_reload = c64_state_get_bool(reader);
+    via->t2_pulses = c64_state_get_bool(reader);
 }

@@ -60,6 +60,7 @@ struct C64Machine {
     bool drive_rom_loaded;
     uint8_t drive_fingerprint[C64_SHA256_SIZE];
     uint32_t drive_phase;
+    uint8_t computer_lines_before; /* what the computer pulled a cycle ago */
 
     /* The debugger's, none of it part of a save state. */
     C64Word instruction_address; /* the PC at the last instruction boundary */
