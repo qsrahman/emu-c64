@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- CPU: interrupts arriving during branches, during BRK and interrupt entry, and while the VIC-II
+  holds the CPU are timed as on the 6502, and a held indexed read uses the corrected address.
+- States saved by 0.7.8 still load. States saved by this version do not load in older ones.
+
 ## 0.7.8
 
 More accurate timing. The VICE test programs that pass went from 601 to 674 of 793.

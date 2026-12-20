@@ -43,7 +43,7 @@ static const struct {
     uint16_t oldest; /* 0 means only `version` */
 } known[SECTION_COUNT] = {
     [SECTION_PROFILE] = { FOURCC('P', 'R', 'O', 'F'), 1, true, true, 0 },
-    [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 1, true, true, 0 },
+    [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 2, true, true, 1 },
     [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), 1, true, true, 0 },
     [SECTION_RAM] = { FOURCC('R', 'A', 'M', ' '), 1, true, true, 0 },
     [SECTION_COLOR] = { FOURCC('C', 'R', 'A', 'M'), 1, true, true, 0 },
@@ -52,7 +52,7 @@ static const struct {
     [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), C64_CIA_STATE_VERSION, true, true, 1 },
     [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), 1, true, true, 0 },
     [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false, false, 0 },
-    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 1, true, false, 0 },
+    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 2, true, false, 1 },
 };
 
 _Static_assert(C64_STATE_FORMAT_VERSION == 1, "the container below is format version 1");
@@ -113,6 +113,7 @@ static void put_cpu(const M6502Snapshot* s, C64StateWriter* writer) {
     c64_state_put_bool(writer, s->prev_nmi_pending);
     c64_state_put_bool(writer, s->irq_ready);
     c64_state_put_bool(writer, s->prev_irq_ready);
+    c64_state_put_bool(writer, s->nmi_ready);
 }
 
 static void put_drive(const C64Machine* m, C64StateWriter* writer) {
@@ -418,7 +419,8 @@ C64Result c64_state_inspect(const void* bytes, size_t length, C64StateInfo* out,
 
 /* ---- loading ---- */
 
-static void get_cpu(C64StateReader* reader, M6502Snapshot* s) {
+/* version is that of the section holding the CPU: CPU or DRVE. */
+static void get_cpu(C64StateReader* reader, M6502Snapshot* s, uint16_t version) {
     s->registers.pc = c64_state_get_u16(reader);
     s->registers.a = c64_state_get_u8(reader);
     s->registers.x = c64_state_get_u8(reader);
@@ -445,6 +447,8 @@ static void get_cpu(C64StateReader* reader, M6502Snapshot* s) {
     s->prev_nmi_pending = c64_state_get_bool(reader);
     s->irq_ready = c64_state_get_bool(reader);
     s->prev_irq_ready = c64_state_get_bool(reader);
+    /* Version 1 did not poll NMI apart from latching it. */
+    s->nmi_ready = version >= 2 ? c64_state_get_bool(reader) : s->nmi_pending;
 }
 
 static C64Result damaged(C64Error* error, const char* part) {
@@ -482,7 +486,7 @@ static C64Result get_drive(const C64Machine* machine, const Parsed* parsed, Driv
     }
     memset(out, 0, sizeof *out);
     out->phase = c64_state_get_u32(&reader);
-    get_cpu(&reader, &out->cpu);
+    get_cpu(&reader, &out->cpu, parsed->section[SECTION_DRIVE].version);
     c64_state_get_bytes(&reader, out->ram, sizeof out->ram);
     for (unsigned i = 0; i < 2; i++) {
         out->via[i] = machine->drive.via[i];
@@ -561,7 +565,7 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     /* 2. Everything into temporaries. The chips load into copies of the live ones, so what is not
      * state (the model, the host's settings) keeps its value. */
     reader = section_reader(&parsed, SECTION_CPU);
-    get_cpu(&reader, &cpu);
+    get_cpu(&reader, &cpu, parsed.section[SECTION_CPU].version);
     if (!c64_state_reader_done(&reader) || !m6502_snapshot_is_valid(&cpu)) {
         return damaged(error, "CPU");
     }

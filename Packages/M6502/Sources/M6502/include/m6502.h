@@ -70,6 +70,7 @@ typedef struct M6502Snapshot {
     bool rdy_held;
     bool nmi_line_before;
     bool nmi_pending;
+    bool nmi_ready;
     bool prev_nmi_pending;
     bool irq_ready;
     bool prev_irq_ready;

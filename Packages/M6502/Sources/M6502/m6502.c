@@ -42,6 +42,7 @@ struct M6502 {
     bool rdy_held;
     bool nmi_line_before;
     bool nmi_pending;
+    bool nmi_ready;
     bool prev_nmi_pending;
     bool irq_ready;
     bool prev_irq_ready;
@@ -509,7 +510,8 @@ static bool indexed_cycle(M6502* cpu) {
         return access_cycle(cpu);
     }
     cpu->data = cpu->held;
-    (void)read_byte(cpu, partial);
+    /* The high byte is fixed even while RDY holds this read, so the read that gets through has it. */
+    (void)read_byte(cpu, cpu->held ? cpu->address : partial);
     return false;
 }
 
@@ -601,10 +603,9 @@ static bool branch_cycle(M6502* cpu) {
         return !branch_taken(cpu);
     }
     if (cpu->step == 2) {
-        /* A taken branch does not see an IRQ that arrived during its operand fetch. */
-        if (cpu->irq_ready && !cpu->prev_irq_ready) {
-            cpu->irq_ready = false;
-        }
+        /* A taken branch acts on its first poll, not on what arrived during the operand fetch. */
+        cpu->irq_ready = cpu->prev_irq_ready;
+        cpu->nmi_ready = cpu->prev_nmi_pending;
         (void)read_byte(cpu, cpu->r.pc);
         cpu->address = (uint16_t)(cpu->r.pc + cpu->data - (cpu->data >= 0x80 ? 0x100 : 0));
         if ((cpu->address & 0xFF00u) == (cpu->r.pc & 0xFF00u)) {
@@ -614,16 +615,25 @@ static bool branch_cycle(M6502* cpu) {
         cpu->r.pc = (uint16_t)((cpu->r.pc & 0xFF00u) | (cpu->address & 0x00FFu));
         return false;
     }
-    (void)read_byte(cpu, cpu->r.pc);
+    /* As in indexed_cycle: RDY lets a forward branch's page fix happen early. */
+    (void)read_byte(cpu, cpu->held && cpu->data < 0x80 ? cpu->address : cpu->r.pc);
+    /* Crossing a page polls again, and either poll is enough. */
+    cpu->irq_ready = cpu->irq_ready || cpu->prev_irq_ready;
+    cpu->nmi_ready = cpu->nmi_ready || cpu->prev_nmi_pending;
     cpu->r.pc = cpu->address;
     return true;
 }
 
-/* Pushes P and chooses the vector. A pending NMI hijacks BRK and IRQ here. */
+static void drop_nmi(M6502* cpu) {
+    cpu->nmi_pending = false;
+    cpu->nmi_ready = false;
+}
+
+/* Pushes P and chooses the vector. An NMI seen by the previous cycle hijacks BRK and IRQ here. */
 static void push_status(M6502* cpu, bool from_brk) {
     push(cpu, cpu->r.p | (from_brk ? M6502_FLAG_B : 0u));
-    if (cpu->nmi_pending) {
-        cpu->nmi_pending = false;
+    if (cpu->nmi_ready) {
+        drop_nmi(cpu);
         cpu->address = VECTOR_NMI;
     } else {
         cpu->address = VECTOR_IRQ;
@@ -652,6 +662,9 @@ static bool interrupt_cycle(M6502* cpu, bool from_brk) {
         case 5:
             cpu->data = read_byte(cpu, cpu->address);
             set_flag(cpu, M6502_FLAG_I, true);
+            if (cpu->address == VECTOR_NMI) {
+                drop_nmi(cpu); /* an edge this late in an NMI sequence is lost */
+            }
             return false;
         default:
             cpu->r.pc = (uint16_t)(cpu->data | ((unsigned)read_byte(cpu, cpu->address + 1u) << 8));
@@ -827,19 +840,36 @@ static void detect_nmi_edge(M6502* cpu) {
     cpu->nmi_line_before = line;
 }
 
-static void sample_interrupts(M6502* cpu) {
-    cpu->prev_nmi_pending = cpu->nmi_pending;
-    detect_nmi_edge(cpu);
-    cpu->prev_irq_ready = cpu->irq_ready;
-    cpu->irq_ready = cpu->irq_line && !flag(cpu, M6502_FLAG_I);
+/* BRK, IRQ and NMI share one sequence. */
+static bool in_interrupt_sequence(const M6502* cpu) {
+    return cpu->sequence == SEQ_INTERRUPT ||
+           (cpu->sequence == SEQ_INSTRUCTION && cpu->opcode.mnemonic == M6502_OP_BRK);
 }
 
-/* The IRQ input is watched while RDY holds the CPU, so one that arrives then is polled as soon as
- * the CPU goes on. CLI and SEI have nothing to read in their second cycle and change I while held
- * there, so the new value already decides. */
-static void sample_irq_while_held(M6502* cpu) {
+/* NMI is not polled in cycles 5 and 6 of an interrupt sequence, so the handler's first instruction
+ * runs. A cycle 7 held by RDY is polled again. */
+static void blind_nmi_poll(M6502* cpu) {
+    if (in_interrupt_sequence(cpu) && (cpu->step == 5 || (cpu->step == 6 && !cpu->held))) {
+        cpu->nmi_ready = false;
+    }
+}
+
+static void sample_interrupts(M6502* cpu) {
+    cpu->prev_nmi_pending = cpu->nmi_ready;
+    cpu->nmi_ready = cpu->nmi_pending;
+    cpu->prev_irq_ready = cpu->irq_ready;
+    cpu->irq_ready = cpu->irq_line && !flag(cpu, M6502_FLAG_I);
+    blind_nmi_poll(cpu);
+}
+
+/* The inputs are watched while RDY holds the CPU, so an interrupt that arrives then is polled as
+ * soon as the CPU goes on; one already seen stays seen. CLI and SEI have nothing to read in their
+ * second cycle and change I while held there, so the new value already decides. */
+static void sample_interrupts_while_held(M6502* cpu) {
     bool masked = flag(cpu, M6502_FLAG_I);
 
+    cpu->nmi_ready = cpu->nmi_ready || cpu->nmi_pending;
+    blind_nmi_poll(cpu);
     if (cpu->step == 1 && cpu->sequence == SEQ_INSTRUCTION) {
         if (cpu->opcode.mnemonic == M6502_OP_CLI) {
             masked = false;
@@ -847,7 +877,7 @@ static void sample_irq_while_held(M6502* cpu) {
             return; /* what was seen with I clear stays seen; nothing new is */
         }
     }
-    cpu->irq_ready = cpu->irq_line && !masked;
+    cpu->irq_ready = cpu->irq_ready || (cpu->irq_line && !masked);
 }
 
 /* Whether the coming cycle drives the bus: the only kind RDY cannot stop. */
@@ -857,7 +887,7 @@ static bool next_cycle_writes(const M6502* cpu) {
     if (step == 0 || cpu->sequence == SEQ_RESET) {
         return false;
     }
-    if (cpu->sequence == SEQ_INTERRUPT || cpu->opcode.mnemonic == M6502_OP_BRK) {
+    if (in_interrupt_sequence(cpu)) {
         return step >= 2 && step <= 4; /* PC and P are pushed */
     }
     switch (cpu->opcode.mnemonic) {
@@ -890,7 +920,7 @@ static void restart_sequencer(M6502* cpu, Sequence sequence) {
     cpu->step = 0;
     cpu->jammed = false;
     cpu->held = false;
-    cpu->nmi_pending = false;
+    drop_nmi(cpu);
     cpu->prev_nmi_pending = false;
     cpu->irq_ready = false;
     cpu->prev_irq_ready = false;
@@ -921,12 +951,18 @@ void m6502_reset(M6502* cpu) {
 }
 
 void m6502_tick(M6502* cpu) {
-    bool entered_handler = false;
+    bool finished_reset = false;
 
+    /* Before the cycle, so that dropping a late NMI covers an edge in this very cycle. */
+    detect_nmi_edge(cpu);
+    /* An edge too late for the IRQ vector counts only if the line is still asserted in cycle 7. */
+    if (in_interrupt_sequence(cpu) && cpu->step == 6 && !cpu->held && cpu->address == VECTOR_IRQ &&
+        !cpu->nmi_line) {
+        drop_nmi(cpu);
+    }
     if (cpu->rdy_held && !next_cycle_writes(cpu)) {
-        detect_nmi_edge(cpu); /* the edge detector keeps running while the CPU waits */
-        sample_irq_while_held(cpu);
         cpu->held = true;
+        sample_interrupts_while_held(cpu);
         cpu->cycles++;
         return;
     }
@@ -949,16 +985,14 @@ void m6502_tick(M6502* cpu) {
         /* Held at 2 while jammed so the counter cannot wrap back to a boundary. */
         cpu->step = done ? 0 : (cpu->jammed ? 2 : cpu->step + 1);
         if (done) {
-            entered_handler =
-                cpu->sequence != SEQ_INSTRUCTION || cpu->opcode.mnemonic == M6502_OP_BRK;
+            finished_reset = cpu->sequence == SEQ_RESET;
             cpu->sequence = SEQ_INSTRUCTION;
         }
     }
     cpu->held = false;
     sample_interrupts(cpu);
-    /* Reset, BRK, IRQ and NMI do not poll: the handler's first instruction always runs. A
-     * latched NMI stays pending until that instruction polls it. */
-    if (entered_handler) {
+    /* Reset does not poll: the first instruction runs before an NMI latched during it. */
+    if (finished_reset) {
         cpu->prev_nmi_pending = false;
     }
     cpu->cycles++;
@@ -1039,6 +1073,7 @@ void m6502_get_snapshot(const M6502* cpu, M6502Snapshot* snapshot) {
         .rdy_held = cpu->rdy_held,
         .nmi_line_before = cpu->nmi_line_before,
         .nmi_pending = cpu->nmi_pending,
+        .nmi_ready = cpu->nmi_ready,
         .prev_nmi_pending = cpu->prev_nmi_pending,
         .irq_ready = cpu->irq_ready,
         .prev_irq_ready = cpu->prev_irq_ready,
@@ -1077,6 +1112,7 @@ bool m6502_set_snapshot(M6502* cpu, const M6502Snapshot* snapshot) {
     cpu->rdy_held = snapshot->rdy_held;
     cpu->nmi_line_before = snapshot->nmi_line_before;
     cpu->nmi_pending = snapshot->nmi_pending;
+    cpu->nmi_ready = snapshot->nmi_ready;
     cpu->prev_nmi_pending = snapshot->prev_nmi_pending;
     cpu->irq_ready = snapshot->irq_ready;
     cpu->prev_irq_ready = snapshot->prev_irq_ready;

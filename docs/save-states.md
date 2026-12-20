@@ -35,12 +35,12 @@ required), `u32` payload length, `u32` CRC-32 of the payload, then the payload.
 
 Sections: `PROF` (model, cycles, fingerprints), `CPU `, `PORT`, `RAM `, `CRAM`, `VIC `, `CIA1`,
 `CIA2`, `SID `, and the optional `THMB`, a thumbnail the host supplies (a PNG; the core does not
-look inside it), and `DRVE` (version 1), present when a drive was attached. Loading a state with
+look inside it), and `DRVE` (version 2), present when a drive was attached. Loading a state with
 `DRVE` needs the drive ROM it was saved with (same fingerprint); one without `DRVE` detaches the drive. An unknown optional section is skipped; an unknown required one, or a section
 version this build does not read, is refused. `CIA1` and `CIA2` are version 2, which added the
-serial register's state, and `VIC ` is version 2, which added the light pen's and the sprite
-sequencers'; version 1 of each is
-still read.
+serial register's state, `VIC ` is version 2, which added the light pen's and the sprite
+sequencers', and `CPU ` and `DRVE` are version 2, which added the CPU's polled NMI; version 1 of each
+is still read.
 
 ## Loading
 

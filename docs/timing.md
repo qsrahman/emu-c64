@@ -46,7 +46,8 @@ Not modelled or approximate:
 While the VIC-II holds BA low the CPU repeats its next read and makes no bus access; real hardware
 keeps reading the same address, which matters for registers with read side effects. The IRQ input is
 still watched, and an NMI edge latched, so an interrupt that arrives then is polled as soon as the CPU
-goes on. `CLI` and `SEI` change I while held in their second cycle ([cpu-6510.md](cpu-6510.md)). The
+goes on, and one already seen is not forgotten. A held read that precedes a carry into the address's
+high byte comes out with the high byte fixed. `CLI` and `SEI` change I while held in their second cycle ([cpu-6510.md](cpu-6510.md)). The
 VICE `irqdma` programs check this against dumps from real machines.
 
 ## CIA 1 and 2

@@ -3,6 +3,7 @@
  * computer's side is driven through CIA 2's registers, as the KERNAL does. */
 #include <string.h>
 
+#include "core/state_io.h"
 #include "machine/machine.h"
 #include "machine/machine_internal.h"
 #include "suites.h"
@@ -284,6 +285,43 @@ static unsigned counter(void) {
 
 /* A state of a machine with a drive holds the drive's CPU and RAM and the disk with what the head
  * has written to it, and carries on the same: a run from the state gives what the original run did. */
+static uint32_t get32(const uint8_t* at) {
+    return (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+}
+
+static void put32(uint8_t* at, uint32_t value) {
+    for (unsigned i = 0; i < 4; i++) {
+        at[i] = (uint8_t)(value >> (8 * i));
+    }
+}
+
+/* Rewrites a saved state with the drive's section as version 1, which lacked the last byte of its
+ * CPU. Returns the new length. */
+static size_t make_drive_version_1(uint8_t* bytes, size_t length) {
+    size_t cpu_length = 0;
+
+    for (size_t at = 24; at < length; at += 16 + get32(bytes + at + 8)) {
+        const uint32_t payload = get32(bytes + at + 8);
+
+        if (memcmp(bytes + at, "CPU ", 4) == 0) {
+            cpu_length = payload;
+        } else if (memcmp(bytes + at, "DRVE", 4) == 0) {
+            /* The drive's CPU follows the ROM fingerprint and the clock phase. */
+            const size_t gone = at + 16 + 32 + 4 + cpu_length - 1;
+
+            memmove(bytes + gone, bytes + gone + 1, length - gone - 1);
+            bytes[at + 4] = 1; /* version */
+            put32(bytes + at + 8, payload - 1);
+            put32(bytes + at + 12, c64_crc32(bytes + at + 16, payload - 1));
+            put32(bytes + 16, (uint32_t)(length - 1));
+            put32(bytes + 20, c64_crc32(bytes, 20));
+            return length - 1;
+        }
+    }
+    TEST_FAIL_MESSAGE("no drive section");
+    return 0;
+}
+
 static void test_a_state_carries_the_drive_and_its_disk(void) {
     static const uint8_t code[] = { 0xE6, 0x10, 0xD0, 0x02, 0xE6, 0x11, 0x4C, 0x00, 0xC0 };
     C64DriveStatus status;
@@ -306,6 +344,12 @@ static void test_a_state_carries_the_drive_and_its_disk(void) {
         c64_machine_save_state(machine, NULL, 0, state, sizeof state, &written, &error),
         error.message);
     TEST_ASSERT_EQUAL_UINT(c64_machine_state_size(machine, 0), written);
+    static uint8_t old[sizeof state];
+    memcpy(old, state, written);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK,
+        c64_machine_load_state(machine, old, make_drive_version_1(old, written), &error),
+        error.message);
     run(20000);
     expected = counter();
     TEST_ASSERT_TRUE(expected > 5000 / 11);

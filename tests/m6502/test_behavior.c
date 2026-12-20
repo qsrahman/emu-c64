@@ -236,6 +236,130 @@ static void test_taken_branch_delays_a_late_irq(void) {
     TEST_ASSERT_EQUAL_UINT(7, step());
 }
 
+/* Ticks BRK or an IRQ entry with NMI raised in cycles from..to and, if stall is not 0, RDY low for
+ * one extra tick before that cycle. */
+static void run_sequence_with_nmi(int from, int to, int stall) {
+    for (int cycle = 1; cycle <= 7; cycle++) {
+        m6502_set_nmi(cpu, cycle >= from && cycle <= to);
+        if (cycle == stall) {
+            m6502_set_rdy_hold(cpu, true);
+            m6502_tick(cpu);
+            m6502_set_rdy_hold(cpu, false);
+        }
+        m6502_tick(cpu);
+    }
+}
+
+/* Expects only the handler's NOPs from here: no NMI is left over. */
+static void expect_no_nmi(void) {
+    for (int i = 0; i < 4; i++) {
+        TEST_ASSERT_EQUAL_UINT(2, step());
+    }
+}
+
+static void test_late_nmi_edges_can_be_lost(void) {
+    /* Too late for BRK's vector and released before cycle 7. */
+    interrupt_setup(0x20);
+    poke(PROGRAM, 0x00);
+    run_sequence_with_nmi(5, 6, 0);
+    expect_no_nmi();
+
+    /* A second edge during an NMI sequence is lost through cycle 6, even if the line stays. */
+    for (int cycle = 3; cycle <= 6; cycle++) {
+        interrupt_setup(0x20);
+        m6502_set_nmi(cpu, true);
+        (void)step(); /* the NOP that polls the NMI */
+        for (int i = 1; i <= 7; i++) {
+            m6502_set_nmi(cpu, i != cycle - 1);
+            m6502_tick(cpu);
+        }
+        expect_no_nmi();
+    }
+}
+
+static void test_held_last_cycle_lets_a_late_nmi_in_first(void) {
+    interrupt_setup(0x20);
+    poke(PROGRAM, 0x00);
+    run_sequence_with_nmi(5, 7, 7);
+    TEST_ASSERT_EQUAL_UINT(7, step());
+    TEST_ASSERT_EQUAL_HEX16(0x0500, regs().pc);
+}
+
+static void test_taken_branch_delays_a_late_nmi(void) {
+    interrupt_setup(0x20);
+    poke(PROGRAM, 0xD0); /* BNE +0, taken */
+    poke(PROGRAM + 1, 0x00);
+    m6502_tick(cpu);
+    m6502_set_nmi(cpu, true); /* during the operand fetch */
+    TEST_ASSERT_EQUAL_UINT(2, step());
+    TEST_ASSERT_EQUAL_UINT(2, step());
+    TEST_ASSERT_EQUAL_UINT(7, step());
+}
+
+static void test_page_crossing_branch_keeps_its_first_poll(void) {
+    interrupt_setup(0x20);
+    poke(PROGRAM, 0xD0); /* BNE $0182, into the previous page */
+    poke(PROGRAM + 1, 0x80);
+    poke(0x0182, 0xEA);
+    m6502_set_irq(cpu, true);
+    m6502_tick(cpu);
+    m6502_set_irq(cpu, false);
+    TEST_ASSERT_EQUAL_UINT(3, step());
+    TEST_ASSERT_EQUAL_UINT(7, step());
+    TEST_ASSERT_EQUAL_HEX16(0x0400, regs().pc);
+}
+
+static void test_held_cycle_does_not_cancel_a_seen_irq(void) {
+    interrupt_setup(0x20);
+    poke(PROGRAM, 0xA5); /* LDA $10 */
+    poke(PROGRAM + 1, 0x10);
+    m6502_set_irq(cpu, true);
+    m6502_tick(cpu);
+    m6502_tick(cpu);
+    m6502_set_irq(cpu, false);
+    m6502_set_rdy_hold(cpu, true);
+    m6502_tick(cpu);
+    m6502_set_rdy_hold(cpu, false);
+    m6502_tick(cpu);
+    TEST_ASSERT_EQUAL_UINT(7, step());
+}
+
+/* Runs one instruction with RDY low for one tick before the given cycle. */
+static void step_with_stall(int before) {
+    bus_log_count = 0;
+    for (int cycle = 1; cycle == 1 || !m6502_at_boundary(cpu); cycle++) {
+        if (cycle == before) {
+            m6502_set_rdy_hold(cpu, true);
+            m6502_tick(cpu);
+            m6502_set_rdy_hold(cpu, false);
+        }
+        m6502_tick(cpu);
+    }
+}
+
+/* The chip fixes the address's high byte while it is held, so the next access has it. */
+static void test_rdy_hold_lets_the_page_fix_happen(void) {
+    const M6502State x_is_1 = { PROGRAM, 0, 1, 0, 0xFD, 0x20 };
+
+    harness_start();
+    poke(PROGRAM, 0xBD); /* LDA $30FF,X */
+    poke(PROGRAM + 1, 0xFF);
+    poke(PROGRAM + 2, 0x30);
+    set_regs(&x_is_1);
+    step_with_stall(4);
+    TEST_ASSERT_EQUAL_UINT(5, bus_log_count);
+    TEST_ASSERT_EQUAL_HEX16(0x3100, bus_log[3].address);
+    TEST_ASSERT_EQUAL_HEX16(0x3100, bus_log[4].address);
+
+    harness_start();
+    poke(0x02FD, 0xD0); /* BNE $0300, into the next page */
+    poke(0x02FE, 0x01);
+    set_regs(&(M6502State){ 0x02FD, 0, 0, 0, 0xFD, 0x20 });
+    step_with_stall(4);
+    TEST_ASSERT_EQUAL_UINT(4, bus_log_count);
+    TEST_ASSERT_EQUAL_HEX16(0x0300, bus_log[3].address);
+}
+
 /* ---- bus sequences ---- */
 
 static void expect_bus(const BusAccess* expected, unsigned count) {
@@ -383,8 +507,16 @@ static void test_rdy_stops_reads_and_never_writes(void) {
             continue;
         }
         for (unsigned i = 0; i < normal_count; i++) {
-            TEST_ASSERT_EQUAL_HEX16(normal[i].address, stalled[i].address);
-            TEST_ASSERT_EQUAL_HEX8(normal[i].value, stalled[i].value);
+            /* A held read just before the page fix comes out at the fixed address, which is the
+             * next access's: same low byte, another high one. */
+            const bool fixed = i + 1 < normal_count && !normal[i].write &&
+                               normal[i].address != normal[i + 1].address &&
+                               (normal[i].address & 0xFFu) == (normal[i + 1].address & 0xFFu);
+
+            TEST_ASSERT_EQUAL_HEX16(normal[i + (fixed ? 1u : 0u)].address, stalled[i].address);
+            if (!fixed) {
+                TEST_ASSERT_EQUAL_HEX8(normal[i].value, stalled[i].value);
+            }
         }
     }
 }
@@ -577,6 +709,12 @@ void run_behavior_tests(void) {
     RUN_TEST(test_nmi_hijacks_brk);
     RUN_TEST(test_nmi_late_in_a_sequence_waits_one_instruction);
     RUN_TEST(test_taken_branch_delays_a_late_irq);
+    RUN_TEST(test_taken_branch_delays_a_late_nmi);
+    RUN_TEST(test_page_crossing_branch_keeps_its_first_poll);
+    RUN_TEST(test_late_nmi_edges_can_be_lost);
+    RUN_TEST(test_held_last_cycle_lets_a_late_nmi_in_first);
+    RUN_TEST(test_held_cycle_does_not_cancel_a_seen_irq);
+    RUN_TEST(test_rdy_hold_lets_the_page_fix_happen);
     RUN_TEST(test_dummy_accesses);
     RUN_TEST(test_cycle_counter_and_boundaries);
     RUN_TEST(test_rdy_stops_reads_and_never_writes);
