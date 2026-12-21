@@ -130,8 +130,10 @@ also shows up in screenshots taken while it is on.
 1. At the BASIC prompt, open the debugger.
 2. In **Watch**, type `D020`, tick **Write** only, press Add.
 3. In the main window, type `POKE 53280,5` and press Return.
-4. The machine pauses. The orange line shows the `STA` that wrote the value, and the Chips tab shows
-   the new border colour.
+4. The machine pauses. The orange line under the Watch fields says which instruction wrote what, such
+   as `$B82A wrote $05 to $D020` (an `STA` in BASIC's POKE routine). The listing has moved past it, to
+   the `RTS` at `$B82C`. On the Chips tab, the "VIC-II registers" section shows `05` first in the
+   `$D020` row.
 5. Remove the watchpoint with its ✕ and press **Continue**.
 
 ### Find who writes to the SID
@@ -150,7 +152,7 @@ listing shows the code around it.
 ### Look at the screen memory
 
 Memory tab, address `0400`, RAM only on. Typing on the C64 changes the bytes there. Screen codes are
-not ASCII, so the ASCII column will not read as text.
+not ASCII: digits and spaces look right in the ASCII column, letters show as dots.
 
 ## Not there
 
