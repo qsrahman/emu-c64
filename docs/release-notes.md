@@ -1,6 +1,10 @@
 # Release notes
 
-## Unreleased
+## 0.7.11
+
+A status bar, faster disk loading, a tidier Settings window, and more accurate video and drive
+timing. The VICE test programs, now with the drive's among them, pass 770 of 1000 (0.7.9 passed 710
+of 958). The speed, sound and frame measurements are in [the release checks](release.md).
 
 - The picture is drawn as often as the display refreshes, so a ProMotion display no longer misses
   about one NTSC frame in eighteen.
@@ -10,12 +14,6 @@
 - Settings > Firmware shows one line for each ROM; its path, size and SHA-256 are behind a triangle.
 - Powering on without the ROMs opens Set Up Firmware with a short message, in place of a list of
   file paths.
-
-## 0.7.10
-
-A status bar, faster disk loading, and more accurate video and drive timing. The VICE test programs,
-now with the drive's among them, pass 770 of 1000 (0.7.9 passed 710 of 958).
-
 - A status bar under the picture shows the machine's state, speed, warp, sound and the drive's
   light, disk and track, in place of the window's subtitle and the drive light over the picture.
 - The toolbar's Speed menu can be used while the machine runs.
@@ -29,7 +27,7 @@ now with the drive's among them, pass 770 of 1000 (0.7.9 passed 710 of 958).
 - 1541: the VIA timers, PB7 and the serial bus timing now match the VICE VIA tests, and the
   write-protect sensor reads "not protected" with no disk in. The drive tests now run, and
   34 of 40 pass.
-- States saved by 0.7.9 still load. States saved by 0.7.10 do not load in older versions.
+- States saved by 0.7.9 still load. States saved by 0.7.11 do not load in older versions.
 
 ## 0.7.9
 
