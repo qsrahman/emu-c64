@@ -61,6 +61,14 @@ if(C64_INTERRUPT_BIN)
     add_test(NAME klaus_interrupt COMMAND c64_klaus_interrupt ${C64_INTERRUPT_BIN})
 endif()
 
+add_executable(c64_seddon external/seddon.c)
+target_link_libraries(c64_seddon PRIVATE m6502)
+c64_target_defaults(c64_seddon)
+set(C64_SEDDON_IMAGE "" CACHE FILEPATH "6502-tests-generic.20221022T231937.dat from tom-seddon/6502-tests")
+if(C64_SEDDON_IMAGE)
+    add_test(NAME seddon COMMAND c64_seddon ${C64_SEDDON_IMAGE})
+endif()
+
 add_library(c64_cjson STATIC ${PROJECT_SOURCE_DIR}/third_party/cjson/cJSON.c)
 target_include_directories(c64_cjson SYSTEM PUBLIC ${PROJECT_SOURCE_DIR}/third_party/cjson)
 # Vendored code calls sprintf, which Apple's headers deprecate.

@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Tests: an opt-in runner for Tom Seddon's 6502 tests (decimal mode and the stable undocumented
+  opcodes); M6502 passes all 60.
+
 ## 0.7.12
 
 A small CPU fix.
