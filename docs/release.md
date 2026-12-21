@@ -86,8 +86,10 @@ VIC-II or SID behaves, and the same cost applies to any program, since every chi
   40% are skipped, as the machine publishes 100 a second; that is not a loss. A run with the window
   behind others had 6% skipped. The picture is now drawn as often as the display refreshes (120
   times a second here), and the NTSC run skipped 0.2%. A 60 Hz display cannot be drawn faster. A
-  build that forced 60 draws a second on this Mac's display skipped 6.1% of NTSC frames, so a real
-  60 Hz display probably does too; a two-frame queue would absorb the jitter, and is not built.
+  build that forced 60 draws a second on this Mac's display skipped 6.1% of NTSC frames. A queue of
+  two frames (unreleased) fixed that: in a run of 6,000 draws (100 s) at a forced 60, the same
+  conditions with and without it, the old code skipped 315 frames and showed 335 draws twice, and
+  the queue skipped none and showed 19 twice. A real 60 Hz display was not tried.
 - Not measured: a real 60 Hz or external display, other Macs, macOS 14, long runs, a game loading from
   disk or playing, and the sound heard by ear.
 

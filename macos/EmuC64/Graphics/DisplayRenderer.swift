@@ -58,6 +58,11 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
     /// The sequence number of the frame in the texture being shown.
     private(set) var uploadedSequence: UInt64 = 0
     private(set) var lastFrame = CapturedFrame()
+    private var queue = FrameQueue()
+    private var lastPulled: UInt64 = 0
+    private var pullTimer: Timer?
+    /// At this rate or above a draw comes between any two frames, with no queue needed.
+    private static let fastDisplay = 100
     /// For Diagnostics. Frames shown; frames the machine published that were replaced before they
     /// were taken, which at normal speed are dropped (warp skips them on purpose); and times the
     /// GPU was so far behind that a picture was put off.
@@ -108,30 +113,52 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
             height: source.height)
     }
 
-    /// Takes a newer frame if there is one, copying it and releasing the lease before anything
-    /// else. It touches no texture, so it is safe to call whenever a copy is wanted (screenshots).
-    func update() {
+    /// Takes the frame the machine published last, if it is new, copying it and releasing the lease
+    /// before anything else. It touches no texture.
+    private func pull() {
         frames.withLatestFrame { frame in
-            guard frame.sequence != lastFrame.sequence, let pixels = frame.pixels else { return }
+            guard frame.sequence != lastPulled, let pixels = frame.pixels else { return }
             // A frame the textures cannot hold, or that is not what it says, is not drawn.
             guard frame.width > 0, frame.height > 0, frame.width <= C64_FRAME_MAX_WIDTH,
                 frame.height <= C64_FRAME_MAX_HEIGHT, frame.stride >= frame.width * 4
             else { return }
             let count = Int(frame.stride) * Int(frame.height)
-            framesShown += 1
-            framesSkipped += Self.skipped(after: lastFrame.sequence, taking: frame.sequence)
-            lastFrame = CapturedFrame(
-                pixels: Data(bytes: pixels, count: count), width: Int(frame.width),
-                height: Int(frame.height), stride: Int(frame.stride),
-                display: CGRect(frame.display), bordered: CGRect(frame.bordered),
-                sequence: frame.sequence)
+            lastPulled = frame.sequence
+            framesSkipped += queue.push(
+                CapturedFrame(
+                    pixels: Data(bytes: pixels, count: count), width: Int(frame.width),
+                    height: Int(frame.height), stride: Int(frame.stride),
+                    display: CGRect(frame.display), bordered: CGRect(frame.bordered),
+                    sequence: frame.sequence))
         }
     }
 
-    /// Frames published between two that were taken. The first frame, or a new machine's, after
-    /// which the count starts again, skips none.
-    static func skipped(after last: UInt64, taking new: UInt64) -> Int {
-        last != 0 && new > last ? Int(new - last - 1) : 0
+    /// Makes the next queued frame the one shown, if there is one. It touches no texture, so it is
+    /// safe to call whenever a copy is wanted (screenshots).
+    func update() {
+        pull()
+        guard let next = queue.next() else { return }
+        framesShown += 1
+        lastFrame = next
+    }
+
+    /// A display that cannot draw much faster than the machine publishes frames (60 Hz against
+    /// 59.83) would find two frames waiting at some draws and lose one. So frames are taken from the
+    /// core as they come, between draws, and queued.
+    private func pullBetweenDraws(for view: MTKView) {
+        let slow = view.preferredFramesPerSecond < Self.fastDisplay
+        if slow, pullTimer == nil {
+            let timer = Timer(timeInterval: 0.004, repeats: true) { [weak self] timer in
+                guard let self else { return timer.invalidate() }
+                MainActor.assumeIsolated { self.pull() }
+            }
+            timer.tolerance = 0.001
+            RunLoop.main.add(timer, forMode: .common)
+            pullTimer = timer
+        } else if !slow {
+            pullTimer?.invalidate()
+            pullTimer = nil
+        }
     }
 
     /// Puts `lastFrame` in the next texture of the rotation, if it is not in one already. Only
@@ -196,6 +223,7 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
             view.needsDisplay = true
             return
         }
+        pullBetweenDraws(for: view)
         update()
         (view as? EmulatorView)?.pictureSize = pictureSize
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,

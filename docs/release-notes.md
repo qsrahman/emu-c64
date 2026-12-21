@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Fix: on a display that refreshes at 60 Hz, NTSC no longer drops about one frame in eighteen. The
+  picture is shown in order from a queue of two frames; it costs up to one frame of delay.
+
 ## 0.7.13
 
 A window fix, and checks of the CPU against more test suites.

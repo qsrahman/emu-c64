@@ -74,7 +74,8 @@ final class DisplayRendererTests: XCTestCase {
         renderer.showsPicture = true
         renderer.update()
         XCTAssertNotEqual(renderer.lastFrame.sequence, 0)
-        XCTAssertEqual(renderer.lastFrame.stride, renderer.lastFrame.pixels.count / renderer.lastFrame.height)
+        XCTAssertEqual(
+            renderer.lastFrame.stride, renderer.lastFrame.pixels.count / renderer.lastFrame.height)
         // A screenshot only asks for the copy: the textures the GPU may be reading stay as they are.
         XCTAssertEqual(renderer.uploadedSequence, 0)
         _ = try draw(width: 8, height: 8)
@@ -119,13 +120,5 @@ final class DisplayRendererTests: XCTestCase {
         XCTAssertEqual(image.width, 384)
         XCTAssertEqual(image.height, 272)
         XCTAssertThrowsError(try Screenshot.save(CapturedFrame(), border: .none, to: folder))
-    }
-
-    func testFramesPublishedBetweenTwoTakenAreSkipped() {
-        XCTAssertEqual(DisplayRenderer.skipped(after: 0, taking: 7), 0)
-        XCTAssertEqual(DisplayRenderer.skipped(after: 7, taking: 8), 0)
-        XCTAssertEqual(DisplayRenderer.skipped(after: 7, taking: 10), 2)
-        // A new machine starts counting again.
-        XCTAssertEqual(DisplayRenderer.skipped(after: 900, taking: 3), 0)
     }
 }

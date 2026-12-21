@@ -20,7 +20,9 @@ EmuC64App ─ AppModel ─┬─ DataDirectory, ConfigurationStore, FirmwarePath
   fractions forward. After a stall it makes up at most 100 ms and counts the rest as dropped.
 - A machine exists only while powered. Each power on creates one from the firmware just read.
 - Frames pass through a `C64FrameExchange`: the worker's machine publishes, the renderer takes the
-  newest one, copies it into its own memory and releases it before drawing. Neither side waits. The
+  newest one, copies it into its own memory and releases it before drawing. Neither side waits. On a
+  display that draws at under 100 Hz the renderer also takes frames between draws, every 4 ms, and
+  keeps up to two in a `FrameQueue`, so a late or early frame does not cost one. The
   exchange outlives any machine, so powering off cannot leave the renderer with a dangling buffer.
 - `DisplayRenderer` draws the chosen part of the frame with the machine's pixel aspect. It redraws at
   the display rate while the machine runs and only on changes otherwise.

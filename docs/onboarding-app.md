@@ -86,8 +86,10 @@ powered.
 **A key press.** `EmulatorView.keyDown` → `InputController` → `KeyboardMapper` (Mac key to C64 keys)
 → `.setInput` → the worker, where `KeyPacer` holds each change long enough for the KERNAL to see it.
 
-**A frame.** The machine publishes to the frame exchange. `DisplayRenderer.draw` takes the newest
-frame, copies it into a texture, releases it and draws. The same code serves screenshots.
+**A frame.** The machine publishes to the frame exchange. `DisplayRenderer` copies each
+frame it takes and releases it at once, and queues up to two. `draw` shows the oldest queued frame
+(a display under 100 Hz also takes frames between draws, so it loses none), copies it into a
+texture and draws. The same code serves screenshots.
 
 **Opening a file.** `AppModel.openFile` reads and validates it. For a PRG it power cycles, then
 sends `.startProgram`: the worker runs the machine to BASIC's prompt, loads and, unless the file was
