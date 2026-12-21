@@ -120,4 +120,12 @@ final class DisplayRendererTests: XCTestCase {
         XCTAssertEqual(image.height, 272)
         XCTAssertThrowsError(try Screenshot.save(CapturedFrame(), border: .none, to: folder))
     }
+
+    func testFramesPublishedBetweenTwoTakenAreSkipped() {
+        XCTAssertEqual(DisplayRenderer.skipped(after: 0, taking: 7), 0)
+        XCTAssertEqual(DisplayRenderer.skipped(after: 7, taking: 8), 0)
+        XCTAssertEqual(DisplayRenderer.skipped(after: 7, taking: 10), 2)
+        // A new machine starts counting again.
+        XCTAssertEqual(DisplayRenderer.skipped(after: 900, taking: 3), 0)
+    }
 }

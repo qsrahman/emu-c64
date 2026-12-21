@@ -16,6 +16,7 @@ struct MetalDisplayView: NSViewRepresentable {
         let view = EmulatorView(frame: .zero, device: renderer.device)
         view.input = input
         view.colorPixelFormat = DisplayRenderer.pixelFormat
+        // The view sets its own rate once it has a window, from the display.
         view.preferredFramesPerSecond = 60
         view.delegate = renderer  // weak; AppModel owns the renderer
         return view

@@ -58,6 +58,12 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
     /// The sequence number of the frame in the texture being shown.
     private(set) var uploadedSequence: UInt64 = 0
     private(set) var lastFrame = CapturedFrame()
+    /// For Diagnostics. Frames shown; frames the machine published that were replaced before they
+    /// were taken, which at normal speed are dropped (warp skips them on purpose); and times the
+    /// GPU was so far behind that a picture was put off.
+    private(set) var framesShown = 0
+    private(set) var framesSkipped = 0
+    private(set) var drawsPutOff = 0
 
     init?(frames: FrameExchange, device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
         guard let device, let commandQueue = device.makeCommandQueue(),
@@ -112,12 +118,20 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
                 frame.height <= C64_FRAME_MAX_HEIGHT, frame.stride >= frame.width * 4
             else { return }
             let count = Int(frame.stride) * Int(frame.height)
+            framesShown += 1
+            framesSkipped += Self.skipped(after: lastFrame.sequence, taking: frame.sequence)
             lastFrame = CapturedFrame(
                 pixels: Data(bytes: pixels, count: count), width: Int(frame.width),
                 height: Int(frame.height), stride: Int(frame.stride),
                 display: CGRect(frame.display), bordered: CGRect(frame.bordered),
                 sequence: frame.sequence)
         }
+    }
+
+    /// Frames published between two that were taken. The first frame, or a new machine's, after
+    /// which the count starts again, skips none.
+    static func skipped(after last: UInt64, taking new: UInt64) -> Int {
+        last != 0 && new > last ? Int(new - last - 1) : 0
     }
 
     /// Puts `lastFrame` in the next texture of the rotation, if it is not in one already. Only
@@ -178,6 +192,7 @@ final class DisplayRenderer: NSObject, MTKViewDelegate {
         // The GPU is three pictures behind: leave this one for later rather than wait, or
         // overwrite a texture it is still reading.
         guard inFlight.wait(timeout: .now()) == .success else {
+            drawsPutOff += 1
             view.needsDisplay = true
             return
         }

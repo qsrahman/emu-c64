@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The picture is drawn as often as the display refreshes, so a ProMotion display no longer misses
+  about one NTSC frame in eighteen.
+- Settings > Diagnostics also shows the frames shown and skipped, and pictures put off.
 - Other windows (Media, Save States, Debugger, Keyboard, Settings) open over the main window.
 - Closing the emulator's window quits the app.
 - Settings > Firmware shows one line for each ROM; its path, size and SHA-256 are behind a triangle.

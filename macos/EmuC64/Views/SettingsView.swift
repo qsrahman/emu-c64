@@ -249,6 +249,11 @@ private struct DiagnosticsView: View {
             LabeledContent("Program counter", value: String(format: "$%04X", status.pc))
             LabeledContent("Cycles", value: status.cycles.formatted())
             LabeledContent("Times fell behind", value: status.catchUps.formatted())
+            if let renderer = model.renderer {
+                LabeledContent("Frames shown", value: renderer.framesShown.formatted())
+                LabeledContent("Frames skipped", value: renderer.framesSkipped.formatted())
+                LabeledContent("Pictures put off", value: renderer.drawsPutOff.formatted())
+            }
             LabeledContent("Audio underruns", value: model.audioBuffer.stats.underruns.formatted())
             LabeledContent("Audio overruns", value: model.audioBuffer.stats.overruns.formatted())
             LabeledContent("Audio samples waiting", value: model.audioBuffer.available.formatted())

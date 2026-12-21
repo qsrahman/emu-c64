@@ -27,6 +27,21 @@ final class WindowShapeTests: XCTestCase {
 }
 
 @MainActor
+final class DisplayRateTests: XCTestCase {
+    func testThePictureIsDrawnAsOftenAsTheDisplayRefreshes() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+            backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let view = EmulatorView(frame: window.contentLayoutRect, device: nil)
+        window.contentView?.addSubview(view)
+        let screen = try XCTUnwrap(window.screen ?? NSScreen.main)
+        XCTAssertEqual(view.preferredFramesPerSecond, screen.maximumFramesPerSecond)
+        window.close()
+    }
+}
+
+@MainActor
 final class WindowPlacerTests: XCTestCase {
     private let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
 

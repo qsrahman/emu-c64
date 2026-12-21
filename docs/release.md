@@ -59,12 +59,42 @@ This shows that the machine is deterministic, that a saved state restores it exa
 the random input did crossed a memory error under asan. It does not show that software runs
 correctly, and it is not a measurement of speed or of the app's audio and frames under load.
 
+### App speed, audio and frames, 2026-12-21
+
+Release build 0.7.10 (106) of the app, on a MacBook Pro (Mac16,7, Apple M4 Pro, 24 GB) with macOS
+27.3 and its built-in Liquid Retina XDR display, the window in front, running BASIC at its prompt,
+volume low. Read from Settings > Diagnostics and the status bar; each run was left alone. This
+shows the app's pacing, sound and picture on one Mac. It does not show how a game with a busy
+VIC-II or SID behaves, and the same cost applies to any program, since every chip runs every cycle.
+
+| Run | Emulated | Speed | Fell behind | Audio underruns | Pictures put off | Frames shown | Frames skipped |
+|---|---|---|---|---|---|---|---|
+| PAL, 100% | 103 s | 102% | 0 | 44, none after the start | 0 | 5,167 | 21 (0.4%) |
+| NTSC, 100% | 68 s | 100% | 0 | 279, none after the start | 0 | 3,821 | 225 (5.6%) |
+| PAL, 200% | 78 s | 201% | 0 | 278 in all | 0 | 4,677 | 3,147 |
+| NTSC, 100%, drawn at the display's rate | 70 s | 100% | 0 | 307, none after the start | 0 | 4,208 | 7 (0.2%) |
+
+- **Speed and pacing:** the machine kept its pace in every run, and the worker never had to drop
+  time. A Debug build cannot hold 200%; Release does.
+- **Audio underruns:** a burst of 44 to 279 reads padded with silence comes within a few seconds
+  of starting the app, before the machine is powered on, and then the count stays still, powered
+  on or off. None came while the machine ran, and no samples were dropped (overruns 0).
+- **Frames (before the display-rate change below):** PAL at 100% skips almost none. NTSC at 100% skips about one frame in eighteen. The
+  machine publishes 59.94 frames a second and the picture is drawn at 60, so the two are nearly
+  in step and any jitter in when a frame is published makes the next draw miss one. At 200% about
+  40% are skipped, as the machine publishes 100 a second; that is not a loss. A run with the window
+  behind others had 6% skipped. The picture is now drawn as often as the display refreshes (120
+  times a second here), and the NTSC run skipped 0.2%. A 60 Hz display, which cannot be drawn
+  faster, was not measured and may still skip some NTSC frames.
+- Not measured: a 60 Hz or external display, other Macs, macOS 14, long runs, a game loading from
+  disk or playing, and the sound heard by ear.
+
 ## Not done
 
 - Developer ID signing and notarization (above).
-- Speed, audio underruns and frame drops measured on named hardware: the app has run only on one
-  Mac (macOS 27, Apple silicon); CI runs the tests on macOS 15 but measures nothing. Settings >
-  Diagnostics shows the counters while it runs.
+- Speed, audio underruns and frame drops measured on more than one Mac, and under load (above):
+  the app has run only on one Mac (macOS 27, Apple silicon); CI runs the tests on macOS 15 but
+  measures nothing.
 - A run on macOS 14, the deployment target.
 - Hours-long soak runs and a soak run of the app itself, rather than the core.
 - A compatibility matrix with more than the software listed in [compatibility](compatibility.md).

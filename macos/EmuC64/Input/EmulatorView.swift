@@ -58,6 +58,14 @@ final class EmulatorView: MTKView {
         return CGSize(width: width, height: content.height)
     }
 
+    /// Draws as often as the display refreshes, 120 times a second on a ProMotion one. The machine
+    /// makes 50 or nearly 60 frames a second, and a picture drawn at the same rate shows one
+    /// frame in eighteen too late for the next draw: the machine publishes two between draws, and
+    /// the older is never shown. Drawn twice as often, each is taken as it comes.
+    private func matchDisplayRate() {
+        preferredFramesPerSecond = window?.screen?.maximumFramesPerSecond ?? 60
+    }
+
     override var acceptsFirstResponder: Bool { true }
 
     override func viewDidMoveToWindow() {
@@ -70,7 +78,14 @@ final class EmulatorView: MTKView {
         }
         window.makeFirstResponder(self)
         fitWindowSoon()
+        matchDisplayRate()
         let center = NotificationCenter.default
+        observers.append(
+            center.addObserver(
+                forName: NSWindow.didChangeScreenNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.matchDisplayRate() }
+            })
         observers.append(
             center.addObserver(
                 forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main
