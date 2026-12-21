@@ -93,8 +93,9 @@ VIC-II or SID behaves, and the same cost applies to any program, since every chi
   the same runs (a forced 60, 60 s each): CPU time was the same, 25.1 s for both, about 41% of a core
   with the machine at the BASIC prompt; memory was 6 MB higher (119 against 113 MB); and 11% of draws
   (440 of 3,900) showed a frame while a newer one waited, which is up to one frame (16.7 ms) of
-  delay, 1.9 ms on average. With the window minimized the run took 40% of a core; the same without
-  the queue was not measured.
+  delay, 1.9 ms on average. With the window minimized the run took 39% of a core, the same as visible: the machine keeps
+  running, and that is the cost. A variant that stopped the pull timer while no draws came made no
+  difference, so it was dropped.
 - Not measured: a real 60 Hz or external display, other Macs, macOS 14, long runs, a game loading from
   disk or playing, and the sound heard by ear.
 
