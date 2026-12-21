@@ -73,6 +73,7 @@ VIC-II or SID behaves, and the same cost applies to any program, since every chi
 | NTSC, 100% | 68 s | 100% | 0 | 279, none after the start | 0 | 3,821 | 225 (5.6%) |
 | PAL, 200% | 78 s | 201% | 0 | 278 in all | 0 | 4,677 | 3,147 |
 | NTSC, 100%, drawn at the display's rate | 70 s | 100% | 0 | 307, none after the start | 0 | 4,208 | 7 (0.2%) |
+| NTSC, 100%, drawn 60 times a second (a build that forced it, on the same Mac) | 85 s | 100% | 0 | 833, none after the start | 0 | 4,627 | 299 (6.1%) |
 
 - **Speed and pacing:** the machine kept its pace in every run, and the worker never had to drop
   time. A Debug build cannot hold 200%; Release does.
@@ -84,9 +85,10 @@ VIC-II or SID behaves, and the same cost applies to any program, since every chi
   in step and any jitter in when a frame is published makes the next draw miss one. At 200% about
   40% are skipped, as the machine publishes 100 a second; that is not a loss. A run with the window
   behind others had 6% skipped. The picture is now drawn as often as the display refreshes (120
-  times a second here), and the NTSC run skipped 0.2%. A 60 Hz display, which cannot be drawn
-  faster, was not measured and may still skip some NTSC frames.
-- Not measured: a 60 Hz or external display, other Macs, macOS 14, long runs, a game loading from
+  times a second here), and the NTSC run skipped 0.2%. A 60 Hz display cannot be drawn faster. A
+  build that forced 60 draws a second on this Mac's display skipped 6.1% of NTSC frames, so a real
+  60 Hz display probably does too; a two-frame queue would absorb the jitter, and is not built.
+- Not measured: a real 60 Hz or external display, other Macs, macOS 14, long runs, a game loading from
   disk or playing, and the sound heard by ear.
 
 ## Not done

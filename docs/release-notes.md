@@ -1,9 +1,13 @@
 # Release notes
 
-## Unreleased
+## 0.7.13
+
+A window fix, and checks of the CPU against more test suites.
 
 - Fix: the Debugger, Media, Save States, Keyboard and Settings windows no longer open again at the
   next launch when the app was quit with them open and its windows kept.
+- Settings > Machine: the notes under some options are tooltips now.
+- Docs: a how-to guide for the debugger, `docs/debugger_use.md`.
 - Tests: an opt-in runner for Tom Seddon's 6502 tests (decimal mode and the stable undocumented
   opcodes); M6502 passes all 60.
 
