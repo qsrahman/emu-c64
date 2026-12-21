@@ -849,9 +849,12 @@ static void first_cycle(M6502* cpu) {
     cpu->step = 1;
 }
 
+/* An edge in the first six cycles of reset is never taken, as on the netlist; one in the seventh
+ * or later is, after the first instruction. A cycle RDY holds keeps the step it holds. */
 static void detect_nmi_edge(M6502* cpu) {
     const bool line = cpu->nmi_line;
-    if (line && !cpu->nmi_line_before) {
+    const bool in_early_reset = cpu->sequence == SEQ_RESET && cpu->step < 6;
+    if (line && !cpu->nmi_line_before && !in_early_reset) {
         cpu->nmi_pending = true;
     }
     cpu->nmi_line_before = line;

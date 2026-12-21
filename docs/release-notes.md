@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- M6502: an NMI edge in the first six cycles of reset is dropped, as on the netlist, in place of
+  being taken after the first instruction.
+
 ## 0.7.11
 
 A status bar, faster disk loading, a tidier Settings window, and more accurate video and drive

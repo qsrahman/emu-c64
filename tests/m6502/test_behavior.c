@@ -219,9 +219,11 @@ static void test_nmi_late_in_a_sequence_waits_one_instruction(void) {
     poke(0xFFFC, 0x00);
     poke(0xFFFD, 0x04);
     m6502_reset(cpu);
-    m6502_tick(cpu);
-    m6502_set_nmi(cpu, true);
-    (void)step(); /* the rest of reset */
+    for (int i = 0; i < 6; i++) {
+        m6502_tick(cpu);
+    }
+    m6502_set_nmi(cpu, true); /* in reset's last cycle */
+    (void)step();
     expect_one_handler_instruction_before_nmi(0x0400);
 }
 
@@ -532,6 +534,25 @@ static void test_asserted_nmi_does_not_retrigger(void) {
     TEST_ASSERT_EQUAL_UINT(2, step());
 }
 
+/* An NMI edge in the first six cycles of reset is never taken; the netlist keeps one in the seventh
+ * (the test above). */
+static void test_nmi_edge_early_in_reset_is_dropped(void) {
+    for (int ticks = 0; ticks < 6; ticks++) {
+        interrupt_setup(0x20);
+        poke(0xFFFC, PROGRAM & 0xFF);
+        poke(0xFFFD, PROGRAM >> 8);
+        m6502_reset(cpu);
+        for (int i = 0; i < ticks; i++) {
+            m6502_tick(cpu);
+        }
+        m6502_set_nmi(cpu, true);
+        (void)step(); /* the rest of reset */
+        for (int i = 0; i < 3; i++) {
+            TEST_ASSERT_EQUAL_UINT(2, step()); /* no NMI sequence in between */
+        }
+    }
+}
+
 /* ---- all 256 opcodes ---- */
 
 static void test_every_opcode_value_is_defined(void) {
@@ -796,6 +817,7 @@ void run_behavior_tests(void) {
     RUN_TEST(test_irq_arriving_while_held_is_taken_after_the_instruction);
     RUN_TEST(test_cli_and_sei_change_i_while_held);
     RUN_TEST(test_asserted_nmi_does_not_retrigger);
+    RUN_TEST(test_nmi_edge_early_in_reset_is_dropped);
     RUN_TEST(test_every_opcode_value_is_defined);
     RUN_TEST(test_high_byte_stores);
     RUN_TEST(test_ane_and_lxa);
