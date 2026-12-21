@@ -89,7 +89,12 @@ VIC-II or SID behaves, and the same cost applies to any program, since every chi
   build that forced 60 draws a second on this Mac's display skipped 6.1% of NTSC frames. A queue of
   two frames (unreleased) fixed that: in a run of 6,000 draws (100 s) at a forced 60, the same
   conditions with and without it, the old code skipped 315 frames and showed 335 draws twice, and
-  the queue skipped none and showed 19 twice. A real 60 Hz display was not tried.
+  the queue skipped none and showed 19 twice. A real 60 Hz display was not tried. The queue's cost, in
+  the same runs (a forced 60, 60 s each): CPU time was the same, 25.1 s for both, about 41% of a core
+  with the machine at the BASIC prompt; memory was 6 MB higher (119 against 113 MB); and 11% of draws
+  (440 of 3,900) showed a frame while a newer one waited, which is up to one frame (16.7 ms) of
+  delay, 1.9 ms on average. With the window minimized the run took 40% of a core; the same without
+  the queue was not measured.
 - Not measured: a real 60 Hz or external display, other Macs, macOS 14, long runs, a game loading from
   disk or playing, and the sound heard by ear.
 
