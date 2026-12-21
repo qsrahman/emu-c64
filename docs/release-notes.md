@@ -1,9 +1,13 @@
 # Release notes
 
-## Unreleased
+## 0.7.12
+
+A small CPU fix.
 
 - M6502: an NMI edge in the first six cycles of reset is dropped, as on the netlist, in place of
-  being taken after the first instruction.
+  being taken after the first instruction. An edge from the seventh cycle on is taken after the
+  first instruction, as before.
+- States saved by 0.7.11 still load.
 
 ## 0.7.11
 
