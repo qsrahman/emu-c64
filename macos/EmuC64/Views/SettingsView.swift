@@ -33,22 +33,23 @@ private struct MachineSettingsView: View {
                 Text("PAL").tag(false)
                 Text("NTSC").tag(true)
             }
+            .help("Applies at the next power on.")
             Picker("SID model", selection: binding(\.is8580)) {
                 Text("6581").tag(false)
                 Text("8580").tag(true)
             }
+            .help("Applies at the next power on.")
             Toggle(
                 "1541 disk drive",
                 isOn: Binding(
                     get: { model.driveEnabled }, set: { model.setDriveEnabled($0) })
             )
             .disabled(!model.driveROMUsable)
+            .help("Applies at the next power on.")
             if !model.driveROMUsable {
                 Text("The drive needs the 1541 ROM (16 KiB). Choose it under Firmware.")
                     .foregroundStyle(.secondary)
             }
-            Text("These apply at the next power on.")
-                .foregroundStyle(.secondary)
             Button("Power Cycle Now") {
                 Task { await model.powerCycle() }
             }
@@ -57,9 +58,9 @@ private struct MachineSettingsView: View {
                 "Warp while the drive motor runs",
                 isOn: Binding(
                     get: { model.warpsOnDriveMotor },
-                    set: { model.setWarpsOnDriveMotor($0) }))
-            Text("Speeds up loading. Turn it off if a game keeps the motor running.")
-                .foregroundStyle(.secondary)
+                    set: { model.setWarpsOnDriveMotor($0) })
+            )
+            .help("Speeds up loading. Turn it off if a game keeps the motor running.")
             Toggle(
                 "Pause while in the background",
                 isOn: Binding(
@@ -72,8 +73,7 @@ private struct MachineSettingsView: View {
             ) {
                 ForEach(AppModel.speedChoices, id: \.self) { Text("\($0)%").tag($0) }
             }
-            Text("Sound is higher or lower with the speed. Warp Speed overrides this.")
-                .foregroundStyle(.secondary)
+            .help("Sound is higher or lower with the speed. Warp Speed overrides this.")
             Picker(
                 "Rewind history",
                 selection: Binding(
@@ -83,8 +83,7 @@ private struct MachineSettingsView: View {
                     Text($0 == 0 ? "Off" : "\($0) seconds").tag($0)
                 }
             }
-            Text("Each second kept takes about 70 KB of memory.")
-                .foregroundStyle(.secondary)
+            .help("Each second kept takes about 70 KB of memory.")
         }
         .formStyle(.grouped)
     }
