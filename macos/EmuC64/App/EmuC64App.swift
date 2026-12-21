@@ -12,6 +12,7 @@ struct EmuC64App: App {
                     NotificationCenter.default.publisher(
                         for: NSApplication.willTerminateNotification)
                 ) { _ in
+                    NSApplication.shared.windows.forEach(WindowPlacer.excludeFromRestoration)
                     model.shutdown()
                 }
                 // Closing the emulator's window quits, whatever other windows are open.

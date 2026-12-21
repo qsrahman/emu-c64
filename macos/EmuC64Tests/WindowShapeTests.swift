@@ -62,4 +62,18 @@ final class WindowPlacerTests: XCTestCase {
             WindowPlacer.origin(of: CGSize(width: 400, height: 900), over: main, within: screen).y,
             -25)
     }
+    func testOnlyTheMainWindowIsRestoredAtTheNextLaunch() {
+        func window(_ id: String) -> NSWindow {
+            let window = NSWindow(
+                contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+            window.identifier = NSUserInterfaceItemIdentifier(id)
+            return window
+        }
+        let main = window("main")
+        let debugger = window("debugger")
+        WindowPlacer.excludeFromRestoration(main)
+        WindowPlacer.excludeFromRestoration(debugger)
+        XCTAssertTrue(main.isRestorable)
+        XCTAssertFalse(debugger.isRestorable)
+    }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix: the Debugger, Media, Save States, Keyboard and Settings windows no longer open again at the
+  next launch when the app was quit with them open and its windows kept.
 - Tests: an opt-in runner for Tom Seddon's 6502 tests (decimal mode and the stable undocumented
   opcodes); M6502 passes all 60.
 

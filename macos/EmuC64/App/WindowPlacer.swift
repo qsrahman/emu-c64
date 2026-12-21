@@ -7,7 +7,16 @@ final class WindowPlacer {
     /// The windows already put in place: one that is only brought forward stays where it is.
     private var placed: Set<ObjectIdentifier> = []
 
+    /// Only the emulator's window comes back at the next launch. The utility windows (Debugger,
+    /// Media, Save States, Keyboard, Settings) open on request, so they are kept out of the
+    /// state macOS restores.
+    static func excludeFromRestoration(_ window: NSWindow) {
+        guard !(window is NSPanel), window.identifier?.rawValue != "main" else { return }
+        window.isRestorable = false
+    }
+
     func windowBecameKey(_ window: NSWindow) {
+        Self.excludeFromRestoration(window)
         // Not the panels: alerts and file panels place themselves, and popovers have no title.
         guard !(window is NSPanel), window.styleMask.contains(.titled), window.sheetParent == nil,
             window.identifier?.rawValue != "main",
