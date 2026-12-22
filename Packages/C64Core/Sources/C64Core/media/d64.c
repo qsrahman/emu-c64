@@ -23,8 +23,7 @@ struct C64Disk {
     bool has_error_table;
     bool directory_broken;
     unsigned file_count;
-    uint32_t
-        entries[MAX_SECTORS * ENTRIES_PER_SECTOR]; /* where each file's entry starts in data */
+    uint32_t entries[MAX_SECTORS * ENTRIES_PER_SECTOR]; /* where each file's entry starts in data */
 };
 
 static unsigned sectors_in(unsigned track) {

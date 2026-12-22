@@ -240,8 +240,8 @@ typedef struct Mode {
 } Mode;
 
 static Mode mode_of(C64Byte control1, C64Byte control2) {
-    const Mode mode = { (control1 & 0x40u) != 0, (control1 & 0x20u) != 0,
-                        (control2 & 0x10u) != 0, (control2 & 0x10u) != 0 };
+    const Mode mode = { (control1 & 0x40u) != 0, (control1 & 0x20u) != 0, (control2 & 0x10u) != 0,
+                        (control2 & 0x10u) != 0 };
     return mode;
 }
 
@@ -835,7 +835,8 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
             vic->shift = 0;
             vic->shift_pair = 0;
         }
-        dot = graphics_dot(vic, mode_of(vic->registers[REG_CONTROL1], vic->registers[REG_CONTROL2]));
+        dot =
+            graphics_dot(vic, mode_of(vic->registers[REG_CONTROL1], vic->registers[REG_CONTROL2]));
         if (p < 8 - C64_VIC_TAIL) {
             sprite_pixel(vic, p, dot, vic->main_border);
         } else {
@@ -1140,8 +1141,7 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
     }
     vic->sprite_collisions_drawn = version >= 4 ? c64_state_get_u8(reader) : 0;
     vic->background_collisions_drawn = version >= 4 ? c64_state_get_u8(reader) : 0;
-    vic->control1_before =
-        version >= 5 ? c64_state_get_u8(reader) : vic->registers[REG_CONTROL1];
+    vic->control1_before = version >= 5 ? c64_state_get_u8(reader) : vic->registers[REG_CONTROL1];
     if (version < 2) {
         vic->vertical_set = vic->vertical_border;
     }

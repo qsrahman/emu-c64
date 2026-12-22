@@ -522,8 +522,7 @@ static C64Result get_drive(const C64Machine* machine, const Parsed* parsed, Driv
         out->has_lines_before = true;
         out->lines_before = c64_state_get_u8_max(&reader, C64_IEC_ATN | C64_IEC_CLK | C64_IEC_DATA);
     }
-    out->data_bus =
-        parsed->section[SECTION_DRIVE].version >= 4 ? c64_state_get_u8(&reader) : 0;
+    out->data_bus = parsed->section[SECTION_DRIVE].version >= 4 ? c64_state_get_u8(&reader) : 0;
     if (!c64_state_reader_done(&reader) || !m6502_snapshot_is_valid(&out->cpu) ||
         out->phase >= MAX_CLOCK_HZ || out->half_track > C64_DRIVE1541_MAX_HALF_TRACK ||
         out->position >= C64_GCR_MAX_TRACK_BYTES || out->countdown == 0 ||

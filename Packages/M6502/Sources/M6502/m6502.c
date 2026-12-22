@@ -266,7 +266,8 @@ static void execute_read(M6502* cpu, uint8_t value) {
             break;
         }
         case M6502_OP_ANE:
-            r->a = set_nz(cpu, (r->a | (cpu->held ? cpu->ane_held_magic : cpu->ane_magic)) & r->x & value);
+            r->a = set_nz(
+                cpu, (r->a | (cpu->held ? cpu->ane_held_magic : cpu->ane_magic)) & r->x & value);
             break;
         case M6502_OP_LXA:
             r->a = r->x = set_nz(cpu, (r->a | LXA_MAGIC) & value);

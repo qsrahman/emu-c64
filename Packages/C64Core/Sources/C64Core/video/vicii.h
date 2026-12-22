@@ -43,8 +43,8 @@ typedef struct C64VicSprite {
     uint32_t data; /* the three bytes of the current row */
     bool active;   /* started at its X and not yet run out */
     uint32_t shift;
-    unsigned phase;     /* bit 0: an expanded dot's second pixel; bit 1: a pair's second bit */
-    unsigned pair;      /* the dot's value: 0 to 3, hires dots using 0 and 2 */
+    unsigned phase; /* bit 0: an expanded dot's second pixel; bit 1: a pair's second bit */
+    unsigned pair;  /* the dot's value: 0 to 3, hires dots using 0 and 2 */
 } C64VicSprite;
 
 #define C64_VIC_TAIL 4
