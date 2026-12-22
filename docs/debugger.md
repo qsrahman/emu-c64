@@ -9,10 +9,11 @@ times a second, and everything it does is a command to the worker.
 
 | Area | What is there |
 |---|---|
-| Control | Continue and pause; Step (⌘'), Step Over (⇧⌘'), Step Cycle (⌥⌘'), Advance Frame (⌃⌘'); soft reset |
-| Code | Disassembly from the instruction under way, or from an address typed in; breakpoints by address; on each line, run to here, and for a jump, call or branch, list where it goes |
+| Control | Continue and pause; Step (⌘'), Step Over (⇧⌘'), Step Out (⌥⇧⌘'), Step Cycle (⌥⌘'), Advance Frame (⌃⌘'); soft reset |
+| Code | Disassembly from the instruction under way, or from an address typed in; breakpoints by address, with an optional condition; stops on IRQ, NMI or a raster line; on each line, run to here, and for a jump, call or branch, list where it goes |
+| Registers | PC, A, X, Y, SP and P can be changed while paused, between two instructions |
 | Watchpoints | Stop after an instruction that reads or writes an address, or any in a range such as `D400-D418`; the line under them says which instruction, what value |
-| Memory | 256 bytes as the CPU sees them or as the RAM alone; search; writing a byte while paused |
+| Memory | 256 bytes as the CPU sees them or as the RAM alone; search; editing a row of bytes while paused |
 | Chips | Banking and the memory map, VIC-II, both CIAs, SID, and the serial bus lines the C64 drives |
 | Trace | The last 256 bus cycles, while "Record bus cycles" is on; Save Trace writes all 4096 recorded |
 | Bus overlay | Tints the picture: red where the VIC-II holds the bus, yellow where the CPU writes |
@@ -25,6 +26,16 @@ times a second, and everything it does is a command to the worker.
   Breakpoints stay while the window is closed, across power cycles and across launches (they are in
   `config.json` under `debugger`, with the path of the label file loaded last), so one in the KERNAL
   stops the next power on.
+- A **condition** compares A, X, Y, SP, P or a byte of memory (`$D020`) with a value by `=`, `!=`,
+  `<` or `>`. It is looked at on arrival, before the instruction runs. Up to 64 breakpoints can have
+  one.
+- **Break on IRQ** and **NMI** stop at the first instruction of the handler; `BRK` uses the IRQ vector
+  and stops too. A **raster line** stops at the first instruction boundary after the VIC-II starts
+  that line. These three are not kept for the next launch.
+- **Step Out** runs until the `RTS` or `RTI` that leaves the current routine, judged by the stack
+  pointer. A routine that has pushed bytes and then calls another with exactly those popped can end
+  it one level early.
+- Only the bytes changed in an edited row are written.
 - A **watchpoint** stops when the instruction, or interrupt sequence, that made the access has
   finished, so the listing has moved past it. Every CPU bus access counts, instruction fetches and
   the 6502's dummy accesses included. VIC-II fetches do not, nor does `$0000`/`$0001`, which is
@@ -43,6 +54,6 @@ times a second, and everything it does is a command to the worker.
 
 ## Not there
 
-Conditional breakpoints and watchpoints, an assembler, and drive or cartridge state (they do not exist
+Conditional watchpoints, an assembler, and drive or cartridge state (they do not exist
 yet). Performance counters are in Settings >
 Diagnostics.

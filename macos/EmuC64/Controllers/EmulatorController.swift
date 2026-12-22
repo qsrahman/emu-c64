@@ -13,6 +13,8 @@ final class EmulatorController {
     /// What the debugger asked to see, as of the last status.
     private(set) var debug: DebugSnapshot?
     private(set) var breakpoints: Set<UInt16> = []
+    private(set) var conditions: [UInt16: BreakCondition] = [:]
+    private(set) var eventBreaks = EventBreaks()
     private(set) var watchpoints: [Watchpoint] = []
     private(set) var busOverlay = false
 
@@ -142,9 +144,20 @@ final class EmulatorController {
         try await worker.send(.rewind)
     }
 
-    func setBreakpoints(_ addresses: Set<UInt16>) {
+    /// A condition for an address that is not a breakpoint is dropped.
+    func setBreakpoints(_ addresses: Set<UInt16>, conditions when: [UInt16: BreakCondition] = [:]) {
         breakpoints = addresses
-        worker.post(.setBreakpoints(addresses))
+        conditions = when.filter { addresses.contains($0.key) }
+        worker.post(.setBreakpoints(addresses, conditions))
+    }
+
+    func setEventBreaks(_ events: EventBreaks) {
+        eventBreaks = events
+        worker.post(.setEventBreaks(events))
+    }
+
+    func setRegisters(_ registers: Registers) async throws {
+        try await worker.send(.setRegisters(registers))
     }
 
     func setWatchpoints(_ new: [Watchpoint]) {

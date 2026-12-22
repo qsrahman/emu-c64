@@ -19,7 +19,67 @@ struct DebugRequest: Equatable, Sendable {
 }
 
 enum StepKind: Sendable {
-    case instruction, over, cycle, frame
+    case instruction, over, out, cycle, frame
+}
+
+/// What must hold for a breakpoint to stop.
+struct BreakCondition: Codable, Hashable, Sendable {
+    enum Source: String, Codable, Sendable, CaseIterable {
+        case a = "A", x = "X", y = "Y", sp = "SP", p = "P", memory
+    }
+
+    enum Comparison: String, Codable, Sendable, CaseIterable {
+        case notEqual = "!=", equal = "=", less = "<", greater = ">"
+    }
+
+    var source: Source
+    var comparison: Comparison
+    /// The byte looked at, for `memory`.
+    var address: UInt16 = 0
+    var value: UInt8
+
+    var text: String {
+        let subject = source == .memory ? hex(address) : source.rawValue
+        return "\(subject)\(comparison.rawValue)\(hex(value))"
+    }
+
+    /// "A=05", "X!=$10", "Y<80" or "$D020=0E": a register, or an address with its `$`, then a
+    /// comparison and a hexadecimal byte.
+    static func parse(_ text: String) -> Self? {
+        let compact = text.filter { !$0.isWhitespace }.uppercased()
+        // "!=" before "=", which it contains.
+        for comparison in Comparison.allCases {
+            guard let found = compact.range(of: comparison.rawValue) else { continue }
+            let subject = String(compact[..<found.lowerBound])
+            var digits = compact[found.upperBound...]
+            if digits.hasPrefix("$") { digits = digits.dropFirst() }
+            guard let value = UInt8(digits, radix: 16) else { return nil }
+            if subject.hasPrefix("$") {
+                guard let address = UInt16(subject.dropFirst(), radix: 16) else { return nil }
+                return Self(source: .memory, comparison: comparison, address: address, value: value)
+            }
+            guard let source = Source(rawValue: subject) else { return nil }
+            return Self(source: source, comparison: comparison, value: value)
+        }
+        return nil
+    }
+}
+
+/// Stops that are not at an address.
+struct EventBreaks: Equatable, Sendable {
+    var irq = false
+    var nmi = false
+    var rasterLine: UInt16?
+}
+
+/// The CPU's registers, as the debugger sets them.
+struct Registers: Equatable, Sendable {
+    var pc: UInt16
+    var a: UInt8
+    var x: UInt8
+    var y: UInt8
+    var sp: UInt8
+    var p: UInt8
 }
 
 /// Stop after an instruction that reads or writes the address, or any in a range.
@@ -103,6 +163,21 @@ struct DebugSnapshot: Equatable, Sendable {
     }
 }
 
+extension BreakCondition {
+    fileprivate var core: C64Condition {
+        let sources: [Source: C64ConditionSource] = [
+            .a: C64_IF_A, .x: C64_IF_X, .y: C64_IF_Y, .sp: C64_IF_SP, .p: C64_IF_P,
+            .memory: C64_IF_MEMORY,
+        ]
+        let comparisons: [Comparison: C64Comparison] = [
+            .equal: C64_EQUAL, .notEqual: C64_NOT_EQUAL, .less: C64_LESS, .greater: C64_GREATER,
+        ]
+        return C64Condition(
+            source: sources[source] ?? C64_IF_ALWAYS,
+            comparison: comparisons[comparison] ?? C64_EQUAL, address: address, value: value)
+    }
+}
+
 /// `$` and as many digits as the value's type has.
 func hex<T: FixedWidthInteger>(_ value: T) -> String {
     let digits = String(value, radix: 16, uppercase: true)
@@ -110,10 +185,41 @@ func hex<T: FixedWidthInteger>(_ value: T) -> String {
 }
 
 extension Machine {
-    func setBreakpoints(_ addresses: Set<UInt16>) {
+    func setBreakpoints(_ addresses: Set<UInt16>, conditions: [UInt16: BreakCondition]) {
         c64_machine_clear_breakpoints(handle)
         for address in addresses {
             c64_machine_set_breakpoint(handle, address, true)
+            if let condition = conditions[address] {
+                var core = condition.core
+                _ = c64_machine_set_breakpoint_condition(handle, address, &core)
+            }
+        }
+    }
+
+    func setEventBreaks(_ events: EventBreaks) {
+        c64_machine_set_event_breaks(
+            handle,
+            (events.irq ? UInt32(C64_BREAK_IRQ) : 0) | (events.nmi ? UInt32(C64_BREAK_NMI) : 0),
+            events.rasterLine.map { Int32($0) } ?? -1)
+    }
+
+    /// `runDebug` then stops after the current routine returns.
+    func beginStepOut() -> Bool { c64_machine_begin_step_out(handle) }
+
+    func setRegisters(_ registers: Registers) throws {
+        var error = C64Error()
+        guard
+            c64_machine_set_registers(
+                handle, registers.a, registers.x, registers.y, registers.sp, registers.p, &error)
+                == C64_RESULT_OK
+        else { throw CoreError(error) }
+        var state = C64DebugState()
+        c64_machine_get_debug_state(handle, &state)
+        // Jumping drops a step over or out, so only when the address is new.
+        if state.cpu.pc != registers.pc {
+            guard c64_machine_jump(handle, registers.pc, &error) == C64_RESULT_OK else {
+                throw CoreError(error)
+            }
         }
     }
 

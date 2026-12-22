@@ -66,6 +66,18 @@ struct C64Machine {
     C64Word instruction_address; /* the PC at the last instruction boundary */
     uint8_t breakpoints[0x10000 / 8];
     unsigned breakpoint_count;
+    struct {
+        C64Word address;
+        C64Condition condition;
+    } conditions[C64_MAX_CONDITIONS];
+    unsigned condition_count;
+    unsigned break_interrupts; /* C64_BREAK_* */
+    int break_line;            /* or -1 */
+    C64Stop event_pending;     /* an interrupt or the raster line, waiting for a boundary */
+    bool stepping_out;
+    C64Byte out_sp;      /* the stack pointer when the step out began */
+    C64Byte last_sp;     /* and at the last boundary, */
+    C64Byte last_opcode; /* with what was about to run there */
     uint8_t watch_read[0x10000 / 8];
     uint8_t watch_write[0x10000 / 8];
     unsigned watch_count; /* addresses with either */

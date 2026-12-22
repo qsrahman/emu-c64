@@ -10,6 +10,10 @@
 /* Longer than any instruction, even with the VIC-II taking the bus at every chance. */
 #define STEP_LIMIT 1000u
 #define OPCODE_JSR 0x20u
+#define OPCODE_RTI 0x40u
+#define OPCODE_RTS 0x60u
+#define VECTOR_NMI 0xFFFAu
+#define VECTOR_IRQ 0xFFFEu
 
 _Static_assert(C64_TARGET_RAM == (int)C64_MAP_RAM && C64_TARGET_BASIC == (int)C64_MAP_BASIC &&
                    C64_TARGET_KERNAL == (int)C64_MAP_KERNAL &&
@@ -190,9 +194,102 @@ static bool breakpoint_at(const C64Machine* m, C64Word address) {
     return (m->breakpoints[address >> 3] & (1u << (address & 7u))) != 0;
 }
 
+/* The index of the address's condition, or condition_count. */
+static unsigned condition_of(const C64Machine* m, C64Word address) {
+    unsigned i = 0;
+
+    while (i < m->condition_count && m->conditions[i].address != address) {
+        i++;
+    }
+    return i;
+}
+
+static void drop_condition(C64Machine* m, C64Word address) {
+    const unsigned i = condition_of(m, address);
+
+    if (i < m->condition_count) {
+        m->conditions[i] = m->conditions[--m->condition_count];
+    }
+}
+
+bool c64_machine_set_breakpoint_condition(C64Machine* machine, C64Word address,
+                                          const C64Condition* condition) {
+    if (machine == NULL || !breakpoint_at(machine, address)) {
+        return false;
+    }
+    if (condition == NULL || condition->source == C64_IF_ALWAYS) {
+        drop_condition(machine, address);
+        return true;
+    }
+    const unsigned i = condition_of(machine, address);
+    if (i == C64_MAX_CONDITIONS) {
+        return false;
+    }
+    machine->conditions[i].address = address;
+    machine->conditions[i].condition = *condition;
+    if (i == machine->condition_count) {
+        machine->condition_count++;
+    }
+    return true;
+}
+
+static bool condition_holds(const C64Machine* m, C64Word address, const M6502State* cpu) {
+    const unsigned i = condition_of(m, address);
+    unsigned value = 0;
+
+    if (i == m->condition_count) {
+        return true;
+    }
+    const C64Condition* condition = &m->conditions[i].condition;
+    switch (condition->source) {
+        case C64_IF_A:
+            value = cpu->a;
+            break;
+        case C64_IF_X:
+            value = cpu->x;
+            break;
+        case C64_IF_Y:
+            value = cpu->y;
+            break;
+        case C64_IF_SP:
+            value = cpu->sp;
+            break;
+        case C64_IF_P:
+            value = cpu->p;
+            break;
+        case C64_IF_MEMORY:
+            value = c64_machine_peek(m, condition->address);
+            break;
+        case C64_IF_ALWAYS:
+            return true;
+    }
+    switch (condition->comparison) {
+        case C64_EQUAL:
+            return value == condition->value;
+        case C64_NOT_EQUAL:
+            return value != condition->value;
+        case C64_LESS:
+            return value < condition->value;
+        case C64_GREATER:
+            return value > condition->value;
+    }
+    return true;
+}
+
+void c64_machine_set_event_breaks(C64Machine* machine, unsigned interrupts, int raster_line) {
+    if (machine != NULL) {
+        machine->break_interrupts = interrupts & (C64_BREAK_IRQ | C64_BREAK_NMI);
+        machine->break_line = raster_line;
+        machine->event_pending = C64_STOP_NONE;
+    }
+}
+
 void c64_machine_set_breakpoint(C64Machine* machine, C64Word address, bool enabled) {
     if (machine == NULL || breakpoint_at(machine, address) == enabled) {
         return;
+    }
+    if (!enabled) {
+        drop_condition(machine, address);
     }
     machine->breakpoints[address >> 3] ^= (uint8_t)(1u << (address & 7u));
     machine->breakpoint_count += enabled ? 1u : -1u;
@@ -202,6 +299,7 @@ void c64_machine_clear_breakpoints(C64Machine* machine) {
     if (machine != NULL) {
         memset(machine->breakpoints, 0, sizeof machine->breakpoints);
         machine->breakpoint_count = 0;
+        machine->condition_count = 0;
     }
 }
 
@@ -263,23 +361,59 @@ static void check_watchpoints(C64Machine* m) {
     }
 }
 
+/* Notes an interrupt taking its vector, or the watched raster line beginning. */
+static void check_events(C64Machine* m, unsigned line_before) {
+    const C64CycleTrace* trace = &m->trace;
+
+    if (trace->access == C64_BUS_READ) {
+        if ((m->break_interrupts & C64_BREAK_IRQ) != 0 && trace->address == VECTOR_IRQ) {
+            m->event_pending = C64_STOP_IRQ;
+        } else if ((m->break_interrupts & C64_BREAK_NMI) != 0 && trace->address == VECTOR_NMI) {
+            m->event_pending = C64_STOP_NMI;
+        }
+    }
+    if (m->vic.line != line_before && (int)m->vic.line == m->break_line) {
+        m->event_pending = C64_STOP_RASTER;
+    }
+}
+
+/* Whether the instruction just run was the return that leaves the routine a step out began in: an
+ * RTS or RTI, at least as far down the stack as then. */
+static bool stepped_out(C64Machine* m, const M6502State* cpu) {
+    const unsigned popped = (C64Byte)(cpu->sp - m->last_sp);
+    const bool left = m->last_sp >= m->out_sp && ((m->last_opcode == OPCODE_RTS && popped == 2) ||
+                                                  (m->last_opcode == OPCODE_RTI && popped == 3));
+
+    m->last_sp = cpu->sp;
+    m->last_opcode = c64_machine_peek(m, cpu->pc);
+    return left;
+}
+
 /* Why to stop at the boundary the CPU has just reached. */
 static C64Stop stop_at_boundary(C64Machine* m) {
     M6502State cpu;
     C64Stop stop = C64_STOP_NONE;
 
     m6502_get_state(m->cpu, &cpu);
+    const bool left = m->stepping_out && stepped_out(m, &cpu);
     if (m->watch_pending) {
         stop = C64_STOP_WATCHPOINT;
-    } else if (m->breakpoint_count != 0 && breakpoint_at(m, cpu.pc)) {
+    } else if (m->breakpoint_count != 0 && breakpoint_at(m, cpu.pc) &&
+               condition_holds(m, cpu.pc, &cpu)) {
         stop = C64_STOP_BREAKPOINT;
+    } else if (m->event_pending != C64_STOP_NONE) {
+        stop = m->event_pending;
+    } else if (left) {
+        stop = C64_STOP_STEP;
     } else if (m->stepping_over && cpu.pc == m->step_address && cpu.sp >= m->step_sp) {
         /* The stack check keeps a recursive call from ending the step one level too deep. */
         stop = C64_STOP_STEP;
     }
     if (stop != C64_STOP_NONE) {
         m->watch_pending = false;
+        m->event_pending = C64_STOP_NONE;
         m->stepping_over = false;
+        m->stepping_out = false;
     }
     return stop;
 }
@@ -287,10 +421,14 @@ static C64Stop stop_at_boundary(C64Machine* m) {
 /* One cycle of a run that may stop. between says whether the CPU was between two instructions
  * before it, and is updated. */
 static C64Stop debug_cycle(C64Machine* m, bool* between) {
+    const unsigned line = m->vic.line;
     machine_run_cycle(m, m->cycles);
     m->cycles++;
     if (m->watch_count != 0) {
         check_watchpoints(m);
+    }
+    if (m->break_interrupts != 0 || m->break_line >= 0) {
+        check_events(m, line);
     }
     /* Only on arriving: a CPU held at a boundary, or resuming from one, does not stop. */
     const bool now = m6502_at_boundary(m->cpu);
@@ -305,7 +443,8 @@ C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* st
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
     }
     *stop = C64_STOP_NONE;
-    if (machine->breakpoint_count == 0 && machine->watch_count == 0 && !machine->stepping_over) {
+    if (machine->breakpoint_count == 0 && machine->watch_count == 0 && !machine->stepping_over &&
+        !machine->stepping_out && machine->break_interrupts == 0 && machine->break_line < 0) {
         return c64_machine_run_cycles(machine, count, error);
     }
     if (!machine->powered) {
@@ -342,6 +481,7 @@ C64Result c64_machine_step(C64Machine* machine, C64Error* error) {
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
     }
     machine->watch_pending = false; /* stepping is already looking */
+    machine->event_pending = C64_STOP_NONE;
     bool between = m6502_at_boundary(machine->cpu);
     for (unsigned i = 0; i < STEP_LIMIT; i++) {
         machine_run_cycle(machine, machine->cycles);
@@ -368,7 +508,47 @@ C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error
     cpu.pc = address;
     m6502_set_state(machine->cpu, &cpu);
     machine->stepping_over = false; /* a step over was waiting for a return that will not come */
+    machine->stepping_out = false;
     return C64_RESULT_OK;
+}
+
+C64Result c64_machine_set_registers(C64Machine* machine, C64Byte a, C64Byte x, C64Byte y,
+                                    C64Byte sp, C64Byte p, C64Error* error) {
+    M6502State cpu;
+
+    if (machine == NULL) {
+        return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
+    }
+    if (!machine->powered || !m6502_at_boundary(machine->cpu)) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE,
+                             "registers can change only between two instructions: step first");
+    }
+    m6502_get_state(machine->cpu, &cpu);
+    cpu.a = a;
+    cpu.x = x;
+    cpu.y = y;
+    cpu.sp = sp;
+    /* U reads as set and B is not a register bit. */
+    cpu.p = (uint8_t)((p | M6502_FLAG_U) & ~M6502_FLAG_B);
+    m6502_set_state(machine->cpu, &cpu);
+    return C64_RESULT_OK;
+}
+
+bool c64_machine_begin_step_out(C64Machine* machine) {
+    M6502State cpu;
+
+    if (machine == NULL || !machine->powered) {
+        return false;
+    }
+    m6502_get_state(machine->cpu, &cpu);
+    machine->stepping_over = false;
+    machine->stepping_out = true;
+    machine->out_sp = cpu.sp;
+    machine->last_sp = cpu.sp;
+    /* Part way through an instruction, what it is shows only at the next boundary. */
+    machine->last_opcode = c64_machine_peek(
+        machine, m6502_at_boundary(machine->cpu) ? cpu.pc : machine->instruction_address);
+    return true;
 }
 
 bool c64_machine_begin_step_over(C64Machine* machine) {
@@ -382,6 +562,7 @@ bool c64_machine_begin_step_over(C64Machine* machine) {
         return false;
     }
     machine->stepping_over = true;
+    machine->stepping_out = false;
     machine->step_address = (C64Word)(cpu.pc + 3u);
     machine->step_sp = cpu.sp;
     return true;
@@ -390,6 +571,7 @@ bool c64_machine_begin_step_over(C64Machine* machine) {
 void c64_machine_run_to(C64Machine* machine, C64Word address) {
     if (machine != NULL) {
         machine->stepping_over = true;
+        machine->stepping_out = false;
         machine->step_address = address;
         machine->step_sp = 0; /* however deep in the stack */
     }
@@ -398,6 +580,7 @@ void c64_machine_run_to(C64Machine* machine, C64Word address) {
 void c64_machine_cancel_step_over(C64Machine* machine) {
     if (machine != NULL) {
         machine->stepping_over = false;
+        machine->stepping_out = false;
     }
 }
 

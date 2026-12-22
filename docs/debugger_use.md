@@ -14,7 +14,7 @@ Every address field takes hexadecimal, with or without a `$`: `D020` and `$D020`
 ## The window
 
 ```
- Continue/Pause  Step  Step Over  Step Cycle  Frame  Soft Reset      Bus overlay  Load Labels…
+ Continue/Pause  Step  Step Over  Step Out  Step Cycle  Frame  Soft Reset      Bus overlay  Load Labels…
  PC $E5CD  A $00  X $00  Y $00  SP $F6  NV-BDIZC 00100100                    cycle 1234567
  ┌ Code ──────────────────────────┐ ┌ Memory | Chips | Trace ─────────────────────────┐
  │ Address [____] [Follow PC]     │ │                                                  │
@@ -39,6 +39,7 @@ Every address field takes hexadecimal, with or without a `$`: `D020` and `$D020`
 | Pause / Continue | | Stops or resumes the machine. Pause can stop in the middle of an instruction. |
 | Step | ⌘' | Runs one instruction, then stops. |
 | Step Over | ⇧⌘' | Like Step, but a `JSR` runs until it returns. |
+| Step Out | ⌥⇧⌘' | Runs until the current subroutine or interrupt handler returns. |
 | Step Cycle | ⌥⌘' | Runs one clock cycle. Useful to watch what a single bus access does. |
 | Frame | ⌃⌘' | Runs to the end of the current video frame. |
 | Soft Reset | | Resets the machine, as the main window's button does. |
@@ -72,6 +73,22 @@ A breakpoint is checked between instructions, so it can't stop in the middle of 
 is due at the same moment, the interrupt routine runs first, and the same breakpoint stops again when
 you return from it.
 
+### Stop only when something is true
+
+Fill in **When** next to the Breakpoint field before pressing Return: `A=05`, `X!=10`, `Y<80`,
+`SP>F0` or `$D020=0E`. Values are hexadecimal. The condition shows in red on the line. A condition
+that cannot be read stays in its field, and no breakpoint is added.
+
+### Stop on an interrupt or a raster line
+
+Next to **Break on**, tick **IRQ** or **NMI** to stop at the start of the handler, or type a line
+number (decimal) in **Raster line** and press Return. Empty the field and press Return to turn it off.
+
+## Change registers
+
+While paused, press **Edit…** on the register line, change PC, A, X, Y, SP or P, and press Return or
+Apply. If the CPU is part way through an instruction, press Step first.
+
 ## Watchpoints
 
 A watchpoint stops the machine after an instruction that reads or writes a chosen address.
@@ -94,8 +111,9 @@ writes of `$0000` and `$0001`.
   them set. On, you see the RAM underneath.
 - **Bytes search:** type bytes in hex separated by spaces, such as `4C 00`, then **Find Next**. The
   view jumps to the match.
-- **Write:** type a byte, set the address above, press **Write**. This works only while the machine is
-  paused. Writing to `$D000–$DFFF` with RAM only off changes a chip register, and the tab warns you.
+- **Edit:** while paused, each row is a text field. Change bytes in it and press Return. Only the
+  bytes you changed are written. A row must keep its 16 bytes. Writing to `$D000–$DFFF` with RAM
+  only off changes a chip register, and the tab warns you.
 
 ## Chips tab
 
@@ -156,5 +174,5 @@ not ASCII: digits and spaces look right in the ASCII column, letters show as dot
 
 ## Not there
 
-Conditional breakpoints and watchpoints, an assembler, and drive or cartridge state. See
+Conditional watchpoints, an assembler, and drive or cartridge state. See
 [debugger.md](debugger.md) for the list.

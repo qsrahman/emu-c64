@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Debugger: Step Out; registers and memory can be edited while paused; breakpoints can have a
+  condition; and it can stop on IRQ, NMI or a raster line.
 - Fix: the CIA serial port's interrupt timing follows the real chip, including what happens with a
   timer latch of zero and when the port is turned around in mid byte. The VICE CIA test programs
   now pass 121 of 124 (before, 88).

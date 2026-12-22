@@ -23,7 +23,11 @@ final class DebuggerModel {
     /// What was kept from the last launch. A label file that has gone is said so, and stays
     /// remembered in case it comes back.
     func restore(_ saved: Configuration.Debugger?) {
-        emulator.setBreakpoints(Set(saved?.breakpoints ?? []))
+        emulator.setBreakpoints(
+            Set(saved?.breakpoints ?? []),
+            conditions: Dictionary(
+                (saved?.conditions ?? []).map { ($0.address, $0.condition) },
+                uniquingKeysWith: { _, last in last }))
         emulator.setWatchpoints(saved?.watchpoints ?? [])
         labelFile = saved?.labelFile
         if let labelFile {
@@ -32,8 +36,22 @@ final class DebuggerModel {
     }
 
     func toggleBreakpoint(_ address: UInt16) {
-        emulator.setBreakpoints(emulator.breakpoints.symmetricDifference([address]))
+        emulator.setBreakpoints(
+            emulator.breakpoints.symmetricDifference([address]), conditions: emulator.conditions)
         save()
+    }
+
+    /// Sets a breakpoint, or changes the one there; no condition makes it stop every time.
+    func setBreakpoint(_ address: UInt16, when condition: BreakCondition?) {
+        var conditions = emulator.conditions
+        conditions[address] = condition
+        emulator.setBreakpoints(emulator.breakpoints.union([address]), conditions: conditions)
+        save()
+    }
+
+    func setRegisters(_ registers: Registers) async {
+        message = nil
+        await perform { try await emulator.setRegisters(registers) }
     }
 
     func clearBreakpoints() {
@@ -71,7 +89,11 @@ final class DebuggerModel {
             try persist(
                 Configuration.Debugger(
                     breakpoints: emulator.breakpoints.sorted(),
-                    watchpoints: emulator.watchpoints, labelFile: labelFile))
+                    watchpoints: emulator.watchpoints,
+                    conditions: emulator.conditions.sorted { $0.key < $1.key }.map {
+                        .init(address: $0.key, condition: $0.value)
+                    },
+                    labelFile: labelFile))
         } catch {
             message = error.localizedDescription
         }

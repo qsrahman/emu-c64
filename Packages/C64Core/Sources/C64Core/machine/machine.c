@@ -112,6 +112,7 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
     if (m == NULL) {
         return c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not allocate the machine");
     }
+    m->break_line = -1;
     m->model = *model;
     m->lines.game = true;
     m->lines.exrom = true;

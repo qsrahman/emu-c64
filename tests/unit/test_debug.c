@@ -61,6 +61,91 @@ static C64Stop run_debug(uint64_t cycles) {
     return why;
 }
 
+static void test_step_out_runs_to_the_caller(void) {
+    start();
+    run_debug(8);                                      /* past the reset sequence */
+    c64_machine_set_breakpoint(machine, 0xE012, true); /* inside the subroutine */
+    TEST_ASSERT_EQUAL_INT(C64_STOP_BREAKPOINT, run_debug(1000));
+    c64_machine_clear_breakpoints(machine);
+    TEST_ASSERT_TRUE(c64_machine_begin_step_out(machine));
+    TEST_ASSERT_EQUAL_INT(C64_STOP_STEP, run_debug(1000));
+    TEST_ASSERT_EQUAL_HEX16(0xE005, state().cpu.pc); /* after the JSR */
+    stop();
+}
+
+static void test_registers_can_be_set_between_instructions(void) {
+    start();
+    run_debug(8);
+    step();
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK,
+                          c64_machine_set_registers(machine, 1, 2, 3, 0x80, 0xC3, &error));
+    TEST_ASSERT_EQUAL_HEX8(1, state().cpu.a);
+    TEST_ASSERT_EQUAL_HEX8(2, state().cpu.x);
+    TEST_ASSERT_EQUAL_HEX8(3, state().cpu.y);
+    TEST_ASSERT_EQUAL_HEX8(0x80, state().cpu.sp);
+    TEST_ASSERT_EQUAL_HEX8(0xE3, state().cpu.p); /* U is always set */
+    run_debug(1);                                /* into the next instruction */
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE,
+                          c64_machine_set_registers(machine, 0, 0, 0, 0, 0, &error));
+    stop();
+}
+
+static void test_a_condition_decides_whether_a_breakpoint_stops(void) {
+    const C64Condition x_is_one = { C64_IF_X, C64_EQUAL, 0, 1 };
+    const C64Condition stored = { C64_IF_MEMORY, C64_EQUAL, 0x0400, 0x05 };
+
+    start();
+    TEST_ASSERT_FALSE(c64_machine_set_breakpoint_condition(machine, 0xE012, &x_is_one));
+    c64_machine_set_breakpoint(machine, 0xE012, true); /* DEX, with X at 3, 2 and 1 */
+    TEST_ASSERT_TRUE(c64_machine_set_breakpoint_condition(machine, 0xE012, &x_is_one));
+    TEST_ASSERT_EQUAL_INT(C64_STOP_BREAKPOINT, run_debug(1000));
+    TEST_ASSERT_EQUAL_HEX8(1, state().cpu.x);
+    TEST_ASSERT_TRUE(c64_machine_set_breakpoint_condition(machine, 0xE012, &stored));
+    TEST_ASSERT_EQUAL_INT(C64_STOP_BREAKPOINT, run_debug(1000));
+    TEST_ASSERT_EQUAL_HEX8(3, state().cpu.x); /* the next time round, after the STA */
+    /* Removing the breakpoint takes its condition with it. */
+    c64_machine_set_breakpoint(machine, 0xE012, false);
+    c64_machine_set_breakpoint(machine, 0xE012, true);
+    TEST_ASSERT_EQUAL_INT(C64_STOP_BREAKPOINT, run_debug(1000));
+    TEST_ASSERT_EQUAL_HEX8(2, state().cpu.x);
+    stop();
+}
+
+static void test_events_stop_at_handlers_and_a_raster_line(void) {
+    /* $C000: CLI : JMP $C001. $C100: the handler, which loops. */
+    static const C64Byte code[] = { 0x58, 0x4C, 0x01, 0xC0 };
+    static const C64Byte handler[] = { 0x4C, 0x00, 0xC1 };
+
+    start();
+    for (unsigned i = 0; i < sizeof code; i++) {
+        c64_machine_poke(machine, (C64Word)(0xC000 + i), code[i]);
+    }
+    for (unsigned i = 0; i < sizeof handler; i++) {
+        c64_machine_poke(machine, (C64Word)(0xC100 + i), handler[i]);
+    }
+    run_debug(8);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_jump(machine, 0xC000, &error));
+
+    c64_machine_set_event_breaks(machine, 0, 100);
+    TEST_ASSERT_EQUAL_INT(C64_STOP_RASTER, run_debug(100000));
+    TEST_ASSERT_EQUAL_UINT(100, state().vic.line);
+
+    c64_machine_set_event_breaks(machine, C64_BREAK_NMI, -1);
+    c64_machine_set_key(machine, C64_KEY_RESTORE, true);
+    TEST_ASSERT_EQUAL_INT(C64_STOP_NMI, run_debug(1000));
+
+    c64_machine_set_key(machine, C64_KEY_RESTORE, false);
+    c64_machine_poke(machine, 0xC200, 0x00); /* BRK takes the IRQ vector */
+    c64_machine_set_event_breaks(machine, C64_BREAK_IRQ, -1);
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_machine_jump(machine, 0xC200, &error));
+    TEST_ASSERT_EQUAL_INT(C64_STOP_IRQ, run_debug(1000));
+    TEST_ASSERT_EQUAL_HEX16(0xEAEA, state().cpu.pc);
+
+    c64_machine_set_event_breaks(machine, 0, -1);
+    TEST_ASSERT_EQUAL_INT(C64_STOP_NONE, run_debug(1000));
+    stop();
+}
+
 static void test_jump_sets_where_the_cpu_goes_next(void) {
     /* $C000: LDA #$42 : STA $C100 : JMP $C005, which is itself. */
     static const C64Byte code[] = { 0xA9, 0x42, 0x8D, 0x00, 0xC1, 0x4C, 0x05, 0xC0 };
@@ -301,6 +386,10 @@ static void test_overlay_tints_published_frames(void) {
 
 void run_debug_tests(void) {
     RUN_TEST(test_jump_sets_where_the_cpu_goes_next);
+    RUN_TEST(test_step_out_runs_to_the_caller);
+    RUN_TEST(test_registers_can_be_set_between_instructions);
+    RUN_TEST(test_a_condition_decides_whether_a_breakpoint_stops);
+    RUN_TEST(test_events_stop_at_handlers_and_a_raster_line);
     RUN_TEST(test_step_runs_one_instruction);
     RUN_TEST(test_breakpoints_stop_on_arrival_and_resume);
     RUN_TEST(test_step_over_stops_after_the_subroutine);

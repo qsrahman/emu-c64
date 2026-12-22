@@ -134,6 +134,41 @@ final class DebuggerTests: TemporaryDirectoryTestCase {
         XCTAssertGreaterThan(model.emulator.status.cycles, cycles)
     }
 
+    func testConditions() {
+        XCTAssertEqual(
+            BreakCondition.parse("a = $05"), .init(source: .a, comparison: .equal, value: 5))
+        XCTAssertEqual(
+            BreakCondition.parse("SP!=f0"), .init(source: .sp, comparison: .notEqual, value: 0xF0))
+        XCTAssertEqual(
+            BreakCondition.parse("$d020>0E"),
+            .init(source: .memory, comparison: .greater, address: 0xD020, value: 0x0E))
+        XCTAssertNil(BreakCondition.parse("A"))
+        XCTAssertNil(BreakCondition.parse("Q=1"))
+        XCTAssertNil(BreakCondition.parse("A=100"))
+        XCTAssertEqual(BreakCondition.parse("X<80")?.text, "X<$80")
+    }
+
+    func testRegistersAreSetAndConditionsKept() async throws {
+        let model = try await makeRunningModel()
+        let debugger = model.debugger
+        let emulator = model.emulator
+        await model.togglePause()
+        await debugger.open()
+        await debugger.step(.instruction)
+        try await wait { emulator.debug?.cycles == emulator.status.cycles }
+
+        let pc = try XCTUnwrap(emulator.debug?.pc)
+        await debugger.setRegisters(Registers(pc: pc, a: 1, x: 2, y: 3, sp: 0x80, p: 0x20))
+        XCTAssertNil(debugger.message)
+        try await wait { emulator.debug?.a == 1 && emulator.debug?.sp == 0x80 }
+
+        let condition = try XCTUnwrap(BreakCondition.parse("A=01"))
+        debugger.setBreakpoint(pc, when: condition)
+        XCTAssertEqual(model.configuration.debugger?.conditions?.map(\.condition), [condition])
+        debugger.toggleBreakpoint(pc)
+        XCTAssertTrue(emulator.conditions.isEmpty)
+    }
+
     func testJumpTargets() {
         XCTAssertEqual(DebuggerModel.target(of: "JSR $FFD2"), 0xFFD2)
         XCTAssertEqual(DebuggerModel.target(of: "BNE $E012"), 0xE012)

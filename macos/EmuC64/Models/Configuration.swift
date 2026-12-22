@@ -119,11 +119,18 @@ struct Configuration: Codable, Equatable {
     struct Debugger: Codable, Equatable {
         var breakpoints: [UInt16]?
         var watchpoints: [Watchpoint]?
+        /// Conditions of breakpoints, which are listed in `breakpoints` too.
+        var conditions: [Condition]?
+
+        struct Condition: Codable, Equatable {
+            var address: UInt16
+            var condition: BreakCondition
+        }
         /// The label file loaded last, read again at launch.
         var labelFile: String?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
-            case breakpoints, watchpoints
+            case breakpoints, watchpoints, conditions
             case labelFile = "label_file"
         }
     }

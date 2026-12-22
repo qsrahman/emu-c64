@@ -153,6 +153,9 @@ private struct DebugCommands: View {
         Button("Step Over") { Task { await model.debugger.step(.over) } }
             .keyboardShortcut("'", modifiers: [.command, .shift])
             .disabled(!powered)
+        Button("Step Out") { Task { await model.debugger.step(.out) } }
+            .keyboardShortcut("'", modifiers: [.command, .option, .shift])
+            .disabled(!powered)
         Button("Step Cycle") { Task { await model.debugger.step(.cycle) } }
             .keyboardShortcut("'", modifiers: [.command, .option])
             .disabled(!powered)

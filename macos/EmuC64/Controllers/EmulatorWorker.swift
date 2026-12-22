@@ -87,7 +87,9 @@ enum MachineCommand: Sendable {
     case setRewindSeconds(Int)
     /// A 1351 on this port moved right and down by these many counts.
     case moveMouse(port: Int, dx: Int, dy: Int)
-    case setBreakpoints(Set<UInt16>)
+    case setBreakpoints(Set<UInt16>, [UInt16: BreakCondition])
+    case setEventBreaks(EventBreaks)
+    case setRegisters(Registers)
     case setWatchpoints([Watchpoint])
     /// Puts the recorded bus cycles in the sink, a line each.
     case readTrace(StateSink)
@@ -175,6 +177,8 @@ final class EmulatorWorker: @unchecked Sendable {
     private var history: [(cycles: UInt64, state: Data)] = []
     private var historyLimit = EmulatorWorker.defaultHistoryLimit
     private var breakpoints: Set<UInt16> = []
+    private var conditions: [UInt16: BreakCondition] = [:]
+    private var eventBreaks = EventBreaks()
     private var watchpoints: [Watchpoint] = []
     private var watchHit: WatchHit?
     private var watched: DebugRequest?
@@ -306,9 +310,16 @@ final class EmulatorWorker: @unchecked Sendable {
             typing = []
             machine?.reset()
             restartSound()
-        case .setBreakpoints(let value):
+        case .setBreakpoints(let value, let when):
             breakpoints = value
-            machine?.setBreakpoints(value)
+            conditions = when
+            machine?.setBreakpoints(value, conditions: when)
+        case .setEventBreaks(let value):
+            eventBreaks = value
+            machine?.setEventBreaks(value)
+        case .setRegisters(let value):
+            guard let machine else { throw ProgramError.machineOff }
+            try machine.setRegisters(value)
         case .setWatchpoints(let value):
             watchpoints = value
             machine?.setWatchpoints(value)
@@ -449,7 +460,8 @@ final class EmulatorWorker: @unchecked Sendable {
         typing = []
         history = []
         machine = new
-        machine?.setBreakpoints(breakpoints)
+        machine?.setBreakpoints(breakpoints, conditions: conditions)
+        machine?.setEventBreaks(eventBreaks)
         machine?.setWatchpoints(watchpoints)
         applyCapture()
         stoppedByDebugger = false
@@ -483,6 +495,10 @@ final class EmulatorWorker: @unchecked Sendable {
         case .frame:
             if let stop = try machine.runFrame() {
                 note(stop)
+            }
+        case .out:
+            if machine.beginStepOut() {
+                paused = false
             }
         case .over:
             // A subroutine runs at the usual pace until it returns.

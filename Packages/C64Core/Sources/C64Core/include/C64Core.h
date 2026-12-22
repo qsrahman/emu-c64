@@ -639,6 +639,43 @@ void c64_machine_disassemble(const C64Machine* machine, C64Word address, C64Inst
 void c64_machine_set_breakpoint(C64Machine* machine, C64Word address, bool enabled);
 void c64_machine_clear_breakpoints(C64Machine* machine);
 
+/* What a conditional breakpoint looks at, and how it compares. */
+typedef enum C64ConditionSource {
+    C64_IF_ALWAYS, /* no condition */
+    C64_IF_A,
+    C64_IF_X,
+    C64_IF_Y,
+    C64_IF_SP,
+    C64_IF_P,
+    C64_IF_MEMORY /* the byte at address, as the CPU sees it */
+} C64ConditionSource;
+
+typedef enum C64Comparison { C64_EQUAL, C64_NOT_EQUAL, C64_LESS, C64_GREATER } C64Comparison;
+
+typedef struct C64Condition {
+    C64ConditionSource source;
+    C64Comparison comparison;
+    C64Word address; /* for C64_IF_MEMORY */
+    C64Byte value;
+} C64Condition;
+
+/* The most breakpoints that can have a condition at once. */
+#define C64_MAX_CONDITIONS 64u
+
+/* Makes the breakpoint at address stop only when the condition holds; C64_IF_ALWAYS or NULL takes
+ * the condition away, as removing the breakpoint does. False if there is no breakpoint there or
+ * the table is full. */
+bool c64_machine_set_breakpoint_condition(C64Machine* machine, C64Word address,
+                                          const C64Condition* condition);
+
+#define C64_BREAK_IRQ 0x01u /* BRK uses the same vector and stops too */
+#define C64_BREAK_NMI 0x02u
+
+/* Stops c64_machine_run_debug at the first instruction of an interrupt handler (a combination of
+ * C64_BREAK_*), and at the first instruction boundary after the VIC-II starts raster_line. 0 and
+ * -1 turn them off. */
+void c64_machine_set_event_breaks(C64Machine* machine, unsigned interrupts, int raster_line);
+
 /* A watchpoint stops c64_machine_run_debug after the instruction (or interrupt sequence) in which
  * the CPU read or wrote the address. Every bus access counts, instruction fetches and the dummy
  * accesses of the 6502 included; the processor port at $0000 and $0001 is inside the CPU and
@@ -664,7 +701,10 @@ typedef enum C64Stop {
     C64_STOP_NONE, /* ran all the cycles asked for */
     C64_STOP_BREAKPOINT,
     C64_STOP_STEP, /* a step over or a run to an address finished */
-    C64_STOP_WATCHPOINT
+    C64_STOP_WATCHPOINT,
+    C64_STOP_IRQ,
+    C64_STOP_NMI,
+    C64_STOP_RASTER
 } C64Stop;
 
 /* Like c64_machine_run_cycles, but returns early at a breakpoint, a watchpoint or the end of a
@@ -682,6 +722,11 @@ C64Result c64_machine_step(C64Machine* machine, C64Error* error);
  * with RTS returns to wherever the stack says. */
 C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error);
 
+/* Sets A, X, Y, SP and the flags. Only between two instructions, as after c64_machine_step:
+ * C64_RESULT_INVALID_STATE otherwise. The program counter is c64_machine_jump's. */
+C64Result c64_machine_set_registers(C64Machine* machine, C64Byte a, C64Byte x, C64Byte y,
+                                    C64Byte sp, C64Byte p, C64Error* error);
+
 /* Runs until the VIC-II finishes a video frame, or stops earlier as c64_machine_run_debug does.
  * stop may not be NULL. */
 C64Result c64_machine_run_frame(C64Machine* machine, C64Stop* stop, C64Error* error);
@@ -689,6 +734,10 @@ C64Result c64_machine_run_frame(C64Machine* machine, C64Stop* stop, C64Error* er
 /* If the CPU is about to run a JSR, arranges for c64_machine_run_debug to stop when it has returned
  * and gives true. Otherwise gives false: a single step does the same. */
 bool c64_machine_begin_step_over(C64Machine* machine);
+/* Arranges for c64_machine_run_debug to stop (C64_STOP_STEP) after the RTS or RTI that leaves the
+ * routine the CPU is in, going by the stack pointer now. It replaces a step over, and
+ * c64_machine_cancel_step_over drops it. False if the machine is off. */
+bool c64_machine_begin_step_out(C64Machine* machine);
 /* Arranges for c64_machine_run_debug to stop (C64_STOP_STEP) when the CPU next arrives at address.
  * It replaces a step over, and c64_machine_cancel_step_over drops it. */
 void c64_machine_run_to(C64Machine* machine, C64Word address);
