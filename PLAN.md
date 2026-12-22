@@ -632,7 +632,7 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 
 ## 14. Phase 10 — Accuracy, polish, and release hardening
 
-**Status (2026-12-21): partly done.** Releases are published up to 0.7.9, ad hoc signed. Open: Developer ID signing and notarization, measurements on named hardware, and the items in [docs/release.md](docs/release.md#not-done).
+**Status (2026-12-22): partly done.** Releases are published up to 0.7.14, ad hoc signed. Open: Developer ID signing and notarization, measurements on named hardware, and the items in [docs/release.md](docs/release.md#not-done).
 
 ### Objective
 
