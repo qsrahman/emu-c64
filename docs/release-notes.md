@@ -1,6 +1,8 @@
 # Release notes
 
-## Unreleased
+## 0.7.15
+
+More debugger features, and more accurate chips and drive.
 
 - Debugger: Step Out; registers and memory can be edited while paused; breakpoints can have a
   condition; and it can stop on IRQ, NMI or a raster line.
