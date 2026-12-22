@@ -271,8 +271,8 @@ void c64_machine_get_drive_status(const C64Machine* machine, C64DriveStatus* out
  * would: DOS notices the change the way it does on real hardware, though it may take a moment, and
  * a program that has the old disk's BAM in mind gets what it deserves.
  *
- * Insert copies a D64 of 174848 bytes, or 196608 with 40 tracks, either one with its error table
- * if it has one; the errors are ignored. It replaces any disk that was in; eject takes it out. */
+ * Insert copies a D64 of 35, or 40 to 42 tracks (174848 to 205312 bytes), with its error table if
+ * it has one; the errors are ignored. It replaces any disk that was in; eject takes it out. */
 C64Result c64_machine_insert_disk(C64Machine* machine, const void* bytes, size_t length,
                                   bool write_protected, C64Error* error);
 void c64_machine_eject_disk(C64Machine* machine);
@@ -340,7 +340,7 @@ C64Result c64_machine_load_prg(C64Machine* machine, const void* bytes, size_t le
 
 /* ---- disk images ----
  *
- * A D64 is a 1541 disk of 35 or 40 tracks, sector by sector, optionally followed by one error
+ * A D64 is a 1541 disk of 35, or 40 to 42 tracks, sector by sector, optionally followed by one error
  * code per sector. This reads the directory and files directly from the image. It is not a disk drive: the
  * machine cannot see the disk, and software that loads for itself does not work. */
 

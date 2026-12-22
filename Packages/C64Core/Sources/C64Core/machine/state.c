@@ -44,7 +44,7 @@ static const struct {
 } known[SECTION_COUNT] = {
     [SECTION_PROFILE] = { FOURCC('P', 'R', 'O', 'F'), 1, true, true, 0 },
     [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 2, true, true, 1 },
-    [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), 1, true, true, 0 },
+    [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), C64_PORT_STATE_VERSION, true, true, 0 },
     [SECTION_RAM] = { FOURCC('R', 'A', 'M', ' '), 1, true, true, 0 },
     [SECTION_COLOR] = { FOURCC('C', 'R', 'A', 'M'), 1, true, true, 0 },
     [SECTION_VIC] = { FOURCC('V', 'I', 'C', ' '), C64_VICII_STATE_VERSION, true, true, 1 },
@@ -52,7 +52,7 @@ static const struct {
     [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), C64_CIA_STATE_VERSION, true, true, 1 },
     [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), C64_SID_STATE_VERSION, true, true, 1 },
     [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false, false, 0 },
-    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 3, true, false, 1 },
+    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 4, true, false, 1 },
 };
 
 _Static_assert(C64_STATE_FORMAT_VERSION == 1, "the container below is format version 1");
@@ -142,6 +142,8 @@ static void put_drive(const C64Machine* m, C64StateWriter* writer) {
     c64_via_save_delays(&drive->via[0], writer);
     c64_via_save_delays(&drive->via[1], writer);
     c64_state_put_u8(writer, m->computer_lines_before);
+    /* Added in version 4. */
+    c64_state_put_u8(writer, drive->data_bus);
 }
 
 /* Writes the whole state, or only measures it if the writer has no buffer. */
@@ -467,6 +469,7 @@ typedef struct DriveState {
     M6502Snapshot cpu;
     C64Byte ram[C64_DRIVE1541_RAM_SIZE];
     C64Via via[2];
+    C64Byte data_bus; /* from version 4 */
     unsigned half_track, phase_offset, position, countdown;
     bool sync;
     unsigned sensor_hold_cycles;
@@ -519,6 +522,8 @@ static C64Result get_drive(const C64Machine* machine, const Parsed* parsed, Driv
         out->has_lines_before = true;
         out->lines_before = c64_state_get_u8_max(&reader, C64_IEC_ATN | C64_IEC_CLK | C64_IEC_DATA);
     }
+    out->data_bus =
+        parsed->section[SECTION_DRIVE].version >= 4 ? c64_state_get_u8(&reader) : 0;
     if (!c64_state_reader_done(&reader) || !m6502_snapshot_is_valid(&out->cpu) ||
         out->phase >= MAX_CLOCK_HZ || out->half_track > C64_DRIVE1541_MAX_HALF_TRACK ||
         out->position >= C64_GCR_MAX_TRACK_BYTES || out->countdown == 0 ||
@@ -581,7 +586,7 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     if (!c64_state_reader_done(&reader) || !m6502_snapshot_is_valid(&cpu)) {
         return damaged(error, "CPU");
     }
-    if (parsed.section[SECTION_PORT].length != 3 ||
+    if (parsed.section[SECTION_PORT].length != (parsed.section[SECTION_PORT].version > 1 ? 4 : 3) ||
         parsed.section[SECTION_RAM].length != C64_RAM_SIZE ||
         parsed.section[SECTION_COLOR].length != COLOR_RAM_SIZE) {
         return damaged(error, "memory");
@@ -621,7 +626,7 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     /* 3. Commit. Nothing below can fail. */
     (void)m6502_set_snapshot(machine->cpu, &cpu);
     reader = section_reader(&parsed, SECTION_PORT);
-    c64_port_load_state(machine->port, &reader);
+    c64_port_load_state(machine->port, &reader, parsed.section[SECTION_PORT].version);
     reader = section_reader(&parsed, SECTION_RAM);
     c64_ram_load_state(machine->ram, &reader);
     memcpy(machine->color, parsed.section[SECTION_COLOR].data, sizeof machine->color);
@@ -639,6 +644,7 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
         memcpy(target->ram, drive.ram, sizeof target->ram);
         target->via[0] = drive.via[0];
         target->via[1] = drive.via[1];
+        target->data_bus = drive.data_bus;
         target->half_track = drive.half_track;
         target->phase_offset = drive.phase_offset;
         target->position = drive.position;

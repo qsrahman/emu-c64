@@ -45,11 +45,12 @@ def tests(root, only):
         if (name, kind, disk) in seen or (only and not re.search(only, name)):
             continue
         seen.add((name, kind, disk))
-        expect_failure = "expect:error" in fields[4:]
+        expected = {"expect:error": 1, "expect:timeout": 2}
+        expected_status = next((expected[o] for o in fields[4:] if o in expected), 0)
         new_sid = any(o.startswith(NEW_SID) for o in options)
         if disk:
             disk = os.path.join(directory, disk)
-        yield suite, name, disk, kind, int(cycles), "vicii-ntsc" in options, new_sid, expect_failure
+        yield suite, name, disk, kind, int(cycles), "vicii-ntsc" in options, new_sid, expected_status
 
 
 def read_bmp(path):
@@ -108,7 +109,7 @@ def read_png(path):
 
 
 def run(args, test):
-    suite, name, disk, kind, cycles, ntsc, new_sid, expect_failure = test
+    suite, name, disk, kind, cycles, ntsc, new_sid, expected_status = test
     path = os.path.join(args.testprogs, name)
     if not os.path.isfile(path):
         return test, "missing", None
@@ -136,7 +137,7 @@ def run(args, test):
         command += ["--bmp", shot]
     status = subprocess.run(command, capture_output=True).returncode
     if kind == "exitcode":
-        passed = status == (1 if expect_failure else 0)
+        passed = status == expected_status
         return test, "pass" if passed else {1: "fail", 2: "timeout", 3: "error"}.get(status, "fail"), None
     try:
         ours, theirs = read_bmp(shot), read_png(image)

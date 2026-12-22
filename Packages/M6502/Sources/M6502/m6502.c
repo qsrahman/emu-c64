@@ -35,6 +35,8 @@ struct M6502 {
     bool jammed;
     bool held;    /* RDY stopped the CPU just before the cycle now running */
     bool so_lost; /* an SO edge in the cycle just run does not set V */
+    uint8_t ane_magic;
+    uint8_t ane_held_magic; /* used when held is set */
 
     /* Interrupts are polled one cycle late, as on the chip: the prev_ copies hold the state at
      * the end of the second to last cycle of an instruction. */
@@ -50,8 +52,10 @@ struct M6502 {
 };
 
 /* ANE and LXA mix A with a value set by the chip's analog behavior. It varies between chips and
- * with temperature; $EE is what most C64s show and what the test suites expect. */
+ * with temperature; $EE is what the single-step test suites expect, and ANE's can be changed with
+ * m6502_set_ane_magic. */
 #define ANE_MAGIC 0xEEu
+#define LXA_MAGIC 0xEEu
 
 /* ---- memory access ---- */
 
@@ -262,10 +266,10 @@ static void execute_read(M6502* cpu, uint8_t value) {
             break;
         }
         case M6502_OP_ANE:
-            r->a = set_nz(cpu, (r->a | ANE_MAGIC) & r->x & value);
+            r->a = set_nz(cpu, (r->a | (cpu->held ? cpu->ane_held_magic : cpu->ane_magic)) & r->x & value);
             break;
         case M6502_OP_LXA:
-            r->a = r->x = set_nz(cpu, (r->a | ANE_MAGIC) & value);
+            r->a = r->x = set_nz(cpu, (r->a | LXA_MAGIC) & value);
             break;
         default: /* NOP */
             break;
@@ -988,6 +992,11 @@ static void restart_sequencer(M6502* cpu, Sequence sequence) {
     cpu->prev_irq_ready = false;
 }
 
+void m6502_set_ane_magic(M6502* cpu, uint8_t magic, uint8_t held_magic) {
+    cpu->ane_magic = magic;
+    cpu->ane_held_magic = held_magic;
+}
+
 M6502* m6502_create(const M6502Bus* bus) {
     M6502* cpu;
 
@@ -999,6 +1008,7 @@ M6502* m6502_create(const M6502Bus* bus) {
         return NULL;
     }
     cpu->bus = *bus;
+    m6502_set_ane_magic(cpu, ANE_MAGIC, ANE_MAGIC);
     cpu->r.p = M6502_FLAG_U | M6502_FLAG_I;
     m6502_reset(cpu);
     return cpu;

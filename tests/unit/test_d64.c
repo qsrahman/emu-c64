@@ -12,7 +12,9 @@
 #define EXTENDED_SIZE 196608u
 #define EXTENDED_ERROR_TABLE_SIZE 768u
 
-static uint8_t image[EXTENDED_SIZE + EXTENDED_ERROR_TABLE_SIZE];
+#define LARGEST_SIZE 205312u /* 42 tracks, 802 sectors */
+
+static uint8_t image[LARGEST_SIZE + 802u];
 static C64Disk* disk;
 static C64Error error;
 
@@ -227,6 +229,16 @@ static void test_forty_tracks(void) {
 }
 
 /* Random damage must never reach outside the image; the sanitizer build checks that. */
+static void test_forty_one_and_forty_two_tracks(void) {
+    static const size_t sizes[] = { 200960, 200960 + 785, LARGEST_SIZE, LARGEST_SIZE + 802 };
+
+    for (unsigned i = 0; i < 4; i++) {
+        build();
+        open_disk(sizes[i]);
+        close_disk();
+    }
+}
+
 static void test_random_damage(void) {
     static uint8_t file[683 * 254];
     uint32_t random = 1;
@@ -287,5 +299,6 @@ void run_d64_tests(void) {
     RUN_TEST(test_damaged_directory);
     RUN_TEST(test_error_table);
     RUN_TEST(test_forty_tracks);
+    RUN_TEST(test_forty_one_and_forty_two_tracks);
     RUN_TEST(test_random_damage);
 }

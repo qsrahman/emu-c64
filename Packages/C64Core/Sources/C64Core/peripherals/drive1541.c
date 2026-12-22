@@ -32,21 +32,20 @@ static C64Byte drive_read(void* context, uint16_t address) {
     C64Drive1541* drive = context;
 
     if (address & 0x8000u) {
-        return drive->rom[address & (C64_DRIVE1541_ROM_SIZE - 1u)];
+        drive->data_bus = drive->rom[address & (C64_DRIVE1541_ROM_SIZE - 1u)];
+    } else if ((address & 0x1800u) == 0x0000u) {
+        drive->data_bus = drive->ram[address & (C64_DRIVE1541_RAM_SIZE - 1u)];
+    } else if ((address & 0x1800u) == 0x1800u) {
+        drive->data_bus = c64_via_read(&drive->via[(address >> 10) & 1u], address & 0x0Fu);
     }
-    switch (address & 0x1800u) {
-        case 0x0000u:
-            return drive->ram[address & (C64_DRIVE1541_RAM_SIZE - 1u)];
-        case 0x1800u:
-            return c64_via_read(&drive->via[(address >> 10) & 1u], address & 0x0Fu);
-        default:
-            return 0;
-    }
+    /* Nothing answers elsewhere: the bus still holds the last byte it carried. */
+    return drive->data_bus;
 }
 
 static void drive_write(void* context, uint16_t address, uint8_t value) {
     C64Drive1541* drive = context;
 
+    drive->data_bus = value;
     if (address & 0x8000u) {
         return; /* ROM */
     }
@@ -185,7 +184,7 @@ static void step_head(C64Drive1541* drive, unsigned phase) {
         drive->phase_offset = (phase - drive->half_track) & 3u; /* against a stop */
     }
     if (drive->disk != NULL && before != 0 && c64_drive_track(drive) != 0 &&
-        c64_drive_track(drive) <= drive->disk->tracks && before <= drive->disk->tracks) {
+        c64_drive_track(drive) <= C64_GCR_MAX_TRACKS && before <= C64_GCR_MAX_TRACKS) {
         /* The disk keeps turning under the head: stay at the same part of the circle. */
         const unsigned old_length = drive->disk->length[before - 1];
         const unsigned new_length = drive->disk->length[c64_drive_track(drive) - 1];
@@ -202,8 +201,15 @@ static bool next_byte(C64Drive1541* drive, unsigned zone, bool writing) {
     C64Via* const via = &drive->via[1];
     C64DriveDisk* const disk = drive->disk;
     const unsigned track = c64_drive_track(drive);
-    const bool over_data =
-        disk != NULL && track != 0 && track <= disk->tracks && zone == c64_gcr_zone(track);
+    /* A track holds bytes at one density: its length says which. Past the image the surface is
+     * blank, and takes whatever density it is written at. */
+    const unsigned turn_bytes = 200000u / c64_gcr_cycles_per_byte(zone);
+    const bool on_surface = disk != NULL && track != 0 && track <= C64_GCR_MAX_TRACKS;
+
+    if (on_surface && writing && track > disk->tracks && !disk->write_protected) {
+        disk->length[track - 1] = (uint16_t)turn_bytes;
+    }
+    const bool over_data = on_surface && disk->length[track - 1] == turn_bytes;
     C64Byte value = 0;
     bool ready = true;
 

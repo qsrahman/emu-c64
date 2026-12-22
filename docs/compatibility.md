@@ -24,7 +24,7 @@ pointing with a light pen (the VIC-II's latch works), user port and REU. The 656
 |---|---|
 | PRG | loaded and, for BASIC, run |
 | P00 to P99 | the same, as programs; `S00`, `U00` and `R00` are not opened |
-| D64 | 35 or 40 tracks, with or without error codes: listed, and one program at a time run from it, or put in the 1541 |
+| D64 | 35, or 40 to 42 tracks, with or without error codes: listed, and one program at a time run from it, or put in the 1541 |
 | T64 | listed, and one program at a time run from it |
 | TAP, CRT | not yet |
 
@@ -64,7 +64,7 @@ table, anything that writes (beyond `SAVE`, `SCRATCH` and `NEW`).
 
 ## Test results
 
-[Timing](timing.md#test-programs) has the VICE test suite results by group: 803 of 1000 applicable
+[Timing](timing.md#test-programs) has the VICE test suite results by group: 811 of 1000 applicable
 programs passed on 2026-12-21. [CPU](cpu-6510.md#validation) has the processor's test suites, and
 which undocumented opcodes are exact, approximate or unstable.
 

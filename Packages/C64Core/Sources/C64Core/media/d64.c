@@ -9,21 +9,22 @@
 #define TRACKS 35u /* the ones a 1541 formats, and the block map counts */
 #define SECTORS 683u
 #define IMAGE_SIZE (SECTORS * SECTOR_SIZE)
-#define EXTENDED_TRACKS 40u
-#define EXTENDED_SECTORS 768u /* five more tracks of 17 */
+#define EXTENDED_TRACKS 40u /* 41 and 42 are used too */
+#define MAX_TRACKS 42u
+#define MAX_SECTORS 802u /* seven more tracks of 17 */
 #define DIRECTORY_TRACK 18u
 #define ENTRY_SIZE 32u
 #define ENTRIES_PER_SECTOR (SECTOR_SIZE / ENTRY_SIZE)
 
 struct C64Disk {
-    unsigned tracks; /* 35 or 40 */
-    uint8_t data[EXTENDED_SECTORS * SECTOR_SIZE];
-    uint8_t errors[EXTENDED_SECTORS]; /* 1 is no error */
+    unsigned tracks; /* 35, or 40 to 42 */
+    uint8_t data[MAX_SECTORS * SECTOR_SIZE];
+    uint8_t errors[MAX_SECTORS]; /* 1 is no error */
     bool has_error_table;
     bool directory_broken;
     unsigned file_count;
     uint32_t
-        entries[EXTENDED_SECTORS * ENTRIES_PER_SECTOR]; /* where each file's entry starts in data */
+        entries[MAX_SECTORS * ENTRIES_PER_SECTOR]; /* where each file's entry starts in data */
 };
 
 static unsigned sectors_in(unsigned track) {
@@ -45,7 +46,7 @@ static int block_of(const C64Disk* disk, unsigned track, unsigned sector) {
 
 /* Walks the directory's chain from 18/1, noting every entry that is not deleted. */
 static void read_directory(C64Disk* disk) {
-    bool visited[EXTENDED_SECTORS] = { false };
+    bool visited[MAX_SECTORS] = { false };
     unsigned track = DIRECTORY_TRACK;
     unsigned sector = 1;
 
@@ -80,21 +81,28 @@ C64Result c64_disk_open(const void* bytes, size_t length, C64Disk** out, C64Erro
     if (bytes == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no disk image given");
     }
-    const bool extended =
-        length == EXTENDED_SECTORS * SECTOR_SIZE || length == EXTENDED_SECTORS * (SECTOR_SIZE + 1u);
-    if (!extended && length != IMAGE_SIZE && length != IMAGE_SIZE + SECTORS) {
+    unsigned tracks = 0;
+    size_t sectors = 0;
+    for (unsigned count = TRACKS; count <= MAX_TRACKS && tracks == 0; count++) {
+        const size_t held = SECTORS + 17u * (size_t)(count - TRACKS);
+
+        if ((count == TRACKS || count >= EXTENDED_TRACKS) &&
+            (length == held * SECTOR_SIZE || length == held * (SECTOR_SIZE + 1u))) {
+            tracks = count;
+            sectors = held;
+        }
+    }
+    if (tracks == 0) {
         return c64_error_set(error, C64_RESULT_UNSUPPORTED_FORMAT,
-                             "not a D64: it must be %u or %u bytes (35 or 40 tracks), or %u or %u "
-                             "with error codes, and is %zu",
-                             IMAGE_SIZE, EXTENDED_SECTORS * SECTOR_SIZE, IMAGE_SIZE + SECTORS,
-                             EXTENDED_SECTORS * (SECTOR_SIZE + 1u), length);
+                             "not a D64: it must have 35, or 40 to 42 tracks, with or without "
+                             "error codes, and is %zu bytes",
+                             length);
     }
     disk = calloc(1, sizeof *disk);
     if (disk == NULL) {
         return c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not allocate the disk");
     }
-    const size_t sectors = extended ? EXTENDED_SECTORS : SECTORS;
-    disk->tracks = extended ? EXTENDED_TRACKS : TRACKS;
+    disk->tracks = tracks;
     memcpy(disk->data, bytes, sectors * SECTOR_SIZE);
     disk->has_error_table = length != sectors * SECTOR_SIZE;
     if (disk->has_error_table) {
@@ -149,7 +157,7 @@ bool c64_disk_get_entry(const C64Disk* disk, unsigned index, C64DiskEntry* out) 
 
 C64Result c64_disk_read_file(const C64Disk* disk, unsigned index, void* buffer, size_t capacity,
                              size_t* length, C64Error* error) {
-    bool visited[EXTENDED_SECTORS] = { false };
+    bool visited[MAX_SECTORS] = { false };
     size_t total = 0;
     unsigned track;
     unsigned sector;

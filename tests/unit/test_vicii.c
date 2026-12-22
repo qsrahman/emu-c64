@@ -222,6 +222,68 @@ static void test_a_sprite_multicolor_write_shows_after_its_cycle(void) {
     TEST_ASSERT_EQUAL_UINT8(4, row[(72 + 8) * 4]);
 }
 
+/* Draws a second frame with one solid sprite of color 3 at Y 100, and returns the pixels of the
+ * sprite's color in the given raster line: their number, and the X of the first. */
+static unsigned sprite_pixels(unsigned n, unsigned x, unsigned line, unsigned* first) {
+    static uint8_t pixels[C64_VIC_FRAME_WIDTH * 4 * 286];
+    unsigned count = 0;
+
+    start(false);
+    for (uint32_t i = 0; i < 16; i++) {
+        vic.palette[i] = i;
+    }
+    vic.pixels = pixels;
+    memory_bytes[0x3F8 + n] = 1;
+    memset(memory_bytes + 0x40, 0xFF, 64);
+    c64_vicii_write(&vic, 2 * n, (C64Byte)x);
+    c64_vicii_write(&vic, 0x10, (C64Byte)((x >> 8) << n));
+    c64_vicii_write(&vic, 2 * n + 1, 100);
+    c64_vicii_write(&vic, 0x11, 0x1B);
+    c64_vicii_write(&vic, 0x15, (C64Byte)(1u << n));
+    c64_vicii_write(&vic, 0x27 + n, 0x03);
+    c64_vicii_write(&vic, 0x16, 0x08); /* 40 columns */
+    run_to(0, 1);
+    run_to(0, 2); /* into the second frame, with the sprite's last row still loaded */
+    run_to(311, 63);
+    run_to(line, 56);
+    c64_vicii_write(&vic, 0x16, 0x00); /* 38 columns just in time: the right border stays open */
+    run_to(line + 2, 1);
+    const uint8_t* row = pixels + (size_t)(line - vic.first_line) * C64_VIC_FRAME_WIDTH * 4;
+    for (unsigned column = 0; column < C64_VIC_FRAME_WIDTH; column++) {
+        if (row[column * 4] == 3) {
+            if (count++ == 0) {
+                *first = column - 24; /* sprite X 24 is framebuffer column 48 */
+            }
+        }
+    }
+    return count;
+}
+
+/* The chip cannot shift a sprite out, or start one, while it is fetching that sprite's data.
+ * Sprite 0's fetch starts at X 352. */
+static void test_a_sprite_stops_in_its_own_fetch(void) {
+    unsigned first = 0;
+
+    TEST_ASSERT_EQUAL_UINT(24, sprite_pixels(0, 200, 102, &first));
+    TEST_ASSERT_EQUAL_UINT(200, first);
+    TEST_ASSERT_EQUAL_UINT(17, sprite_pixels(0, 345, 102, &first)); /* up to X 361 */
+    TEST_ASSERT_EQUAL_UINT(345, first);
+    TEST_ASSERT_EQUAL_UINT(0, sprite_pixels(0, 356, 102, &first));
+    TEST_ASSERT_EQUAL_UINT(0, sprite_pixels(0, 362, 102, &first));
+    TEST_ASSERT_EQUAL_UINT(24, sprite_pixels(0, 367, 102, &first)); /* free again */
+}
+
+/* Display is turned on in cycle 58, too late for a sprite left of X 356 to show on the line its
+ * Y matches, and turned off too late to hide it on the line after its last. */
+static void test_sprite_display_changes_late_in_cycle_58(void) {
+    unsigned first = 0;
+
+    TEST_ASSERT_EQUAL_UINT(0, sprite_pixels(3, 355, 100, &first));
+    TEST_ASSERT_NOT_EQUAL(0, sprite_pixels(3, 356, 100, &first));
+    TEST_ASSERT_NOT_EQUAL(0, sprite_pixels(3, 355, 121, &first));
+    TEST_ASSERT_EQUAL_UINT(0, sprite_pixels(3, 356, 121, &first));
+}
+
 static void test_the_border_opens_before_a_write_in_line_51_can_clear_den(void) {
     start(false);
     c64_vicii_write(&vic, 0x11, 0x1B);
@@ -356,6 +418,8 @@ void run_vicii_tests(void) {
     RUN_TEST(test_the_border_opens_before_a_write_in_line_51_can_clear_den);
     RUN_TEST(test_a_bottom_line_match_closes_the_border_later);
     RUN_TEST(test_a_sprite_is_shown_only_if_still_enabled);
+    RUN_TEST(test_a_sprite_stops_in_its_own_fetch);
+    RUN_TEST(test_sprite_display_changes_late_in_cycle_58);
     RUN_TEST(test_a_sprite_multicolor_write_shows_after_its_cycle);
     RUN_TEST(test_the_light_pen_latches_once_per_frame);
     RUN_TEST(test_a_light_pen_held_low_latches_as_the_frame_starts);

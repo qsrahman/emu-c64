@@ -36,6 +36,7 @@ typedef struct C64Drive1541 {
     C64Byte ram[C64_DRIVE1541_RAM_SIZE];
     C64Byte rom[C64_DRIVE1541_ROM_SIZE];
     C64Via via[2];
+    C64Byte data_bus; /* the last byte on the drive CPU's bus */
 
     C64DriveDisk* disk; /* owned; NULL with no disk in */
     /* The mechanics. The head sits on a half track (0 is track 1, 2 is track 2) and stays there

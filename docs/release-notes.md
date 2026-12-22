@@ -5,6 +5,13 @@
 - Fix: the CIA serial port's interrupt timing follows the real chip, including what happens with a
   timer latch of zero and when the port is turned around in mid byte. The VICE CIA test programs
   now pass 121 of 124 (before, 88).
+- Fix: sprites around the far right, where the VIC-II is fetching their data, behave as on the
+  real chip, which affects some programs that reuse a sprite many times on a line or open the side
+  borders.
+- Fix: more of the chips' behaviour: graphics mode changes in the middle of a line, the value of
+  the undocumented `ANE` instruction, the unconnected bits of the processor port, and the drive's
+  unmapped addresses and tracks past the end of the disk image.
+- D64 images with 41 or 42 tracks are now accepted.
 - Save states from this version cannot be opened by older versions; older states still load.
 
 ## 0.7.14

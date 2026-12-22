@@ -4,11 +4,19 @@
 
 #include "core/error.h"
 
+/* Bits 6 and 7 lead nowhere on the 6510, and nothing pulls bit 3, the datasette write line, either
+ * way: as inputs they read what was last driven out of them, held by the pin's capacitance (which
+ * on the chip fades after a while; that is not modeled). Bit 5, the datasette motor, reads 0 as
+ * an input. */
+#define FLOATING_BITS 0xC8u
+#define MOTOR_BIT 0x20u
+
 struct C64Port {
     C64Bus downstream;
     C64Byte direction;
     C64Byte data;
     C64Byte inputs;
+    C64Byte held; /* the floating bits as last driven */
 };
 
 C64Port* c64_port_create(const C64Bus* downstream, C64Error* error) {
@@ -42,7 +50,15 @@ void c64_port_set_inputs(C64Port* port, C64Byte levels) {
 }
 
 C64Byte c64_port_pins(const C64Port* port) {
-    return (C64Byte)((port->data & port->direction) | (port->inputs & ~port->direction));
+    const unsigned levels = (port->inputs & (0xFFu ^ (FLOATING_BITS | MOTOR_BIT))) | port->held;
+
+    return (C64Byte)((port->data & port->direction) | (levels & (0xFFu ^ port->direction)));
+}
+
+static void drive_pins(C64Port* port) {
+    const unsigned driven = port->direction & FLOATING_BITS;
+
+    port->held = (C64Byte)((port->held & ~driven) | (port->data & driven));
 }
 
 C64Byte c64_port_read(const C64Port* port, C64Word address, C64BusSource source) {
@@ -55,8 +71,10 @@ C64Byte c64_port_read(const C64Port* port, C64Word address, C64BusSource source)
 void c64_port_write(C64Port* port, C64Word address, C64Byte value, C64BusSource source) {
     if (address == 0) {
         port->direction = value;
+        drive_pins(port);
     } else if (address == 1) {
         port->data = value;
+        drive_pins(port);
     } else {
         port->downstream.write(port->downstream.context, address, value, source);
     }
@@ -86,10 +104,13 @@ void c64_port_save_state(const C64Port* port, C64StateWriter* writer) {
     c64_state_put_u8(writer, port->direction);
     c64_state_put_u8(writer, port->data);
     c64_state_put_u8(writer, port->inputs);
+    c64_state_put_u8(writer, port->held); /* added in version 2 */
 }
 
-void c64_port_load_state(C64Port* port, C64StateReader* reader) {
+void c64_port_load_state(C64Port* port, C64StateReader* reader, uint16_t version) {
     port->direction = c64_state_get_u8(reader);
     port->data = c64_state_get_u8(reader);
     port->inputs = c64_state_get_u8(reader);
+    port->held = version > 1 ? (C64Byte)(c64_state_get_u8(reader) & FLOATING_BITS) : 0;
+    drive_pins(port);
 }

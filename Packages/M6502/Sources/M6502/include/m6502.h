@@ -79,6 +79,11 @@ typedef struct M6502Snapshot {
 /* Copies *bus. The new CPU has a reset sequence pending. The caller owns the result; returns
  * NULL if the bus lacks read or write, or memory runs out. */
 M6502* m6502_create(const M6502Bus* bus);
+
+/* The value ANE mixes into A, which differs between chips and systems: magic normally, and
+ * held_magic when RDY stopped the CPU just before the operand. Both are $EE after m6502_create.
+ * Not part of a snapshot. */
+void m6502_set_ane_magic(M6502* cpu, uint8_t magic, uint8_t held_magic);
 void m6502_destroy(M6502* cpu); /* NULL is allowed. */
 
 /* Abandons the current instruction and starts the 7-cycle reset sequence on the next tick.

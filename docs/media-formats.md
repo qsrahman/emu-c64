@@ -75,7 +75,7 @@ if a game keeps the motor on.
 headers and gaps. Reading, `SAVE`, `SCRATCH`, `VALIDATE` and `NEW` work; what the drive writes is decoded
 back onto the D64 and saved to the file, atomically, once the motor has stopped, and on eject, power
 off and quit. Write Protected in the Drive menu makes the drive refuse writes (`26, WRITE PROTECT ON`).
-The error table of a 35- or 40-track image is ignored, and a 40-track image is 40 tracks. The bytes
+The error table is ignored. Images of 35 tracks and of 40, 41 or 42 are accepted. The bytes
 on a track are modelled, not the bits: software that times flux changes, uses a fast loader, copies
 protected disks, or reads half tracks will not work. New Blank Disk writes a formatted D64 named for
 the file.

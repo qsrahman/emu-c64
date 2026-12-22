@@ -9,6 +9,19 @@
 #define BAM_TRACK 18u
 #define ID_OFFSET 0xA2u
 
+/* The surface goes on past the image's last track: blank, writable, and kept only in memory,
+ * neither saved to the image nor in a save state. */
+static void blank_past_the_image(C64DriveDisk* disk) {
+    for (unsigned track = disk->tracks + 1; track <= C64_GCR_MAX_TRACKS; track++) {
+        disk->length[track - 1] = (uint16_t)c64_gcr_track_bytes(track);
+    }
+}
+
+/* Tracks past the 35th have 17 sectors each. */
+static size_t image_sectors(unsigned tracks) {
+    return 683u + 17u * (tracks - 35u);
+}
+
 long c64_drive_disk_offset(unsigned tracks, unsigned track, unsigned sector) {
     unsigned block = 0;
 
@@ -41,13 +54,20 @@ C64DriveDisk* c64_drive_disk_create(const void* bytes, size_t length, bool write
         (void)c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no disk image");
         return NULL;
     }
-    if (length == 174848u || length == 175531u) {
-        tracks = 35;
-    } else if (length == 196608u || length == 197376u) {
-        tracks = 40;
-    } else {
+    tracks = 0;
+    for (unsigned count = 35; count <= C64_GCR_MAX_TRACKS && tracks == 0; count++) {
+        const size_t sectors = image_sectors(count);
+
+        if ((count == 35 || count >= 40) &&
+            (length == sectors * SECTOR_SIZE || length == sectors * (SECTOR_SIZE + 1u))) {
+            tracks = count;
+        }
+    }
+    if (tracks == 0) {
         (void)c64_error_set(error, C64_RESULT_UNSUPPORTED_FORMAT,
-                            "a D64 is 174848 bytes, or 196608 with 40 tracks, not %zu", length);
+                            "a D64 is 174848 bytes, or 196608 to 205312 with 40 to 42 tracks, "
+                            "not %zu",
+                            length);
         return NULL;
     }
     disk = calloc(1, sizeof *disk);
@@ -57,18 +77,19 @@ C64DriveDisk* c64_drive_disk_create(const void* bytes, size_t length, bool write
     }
     disk->tracks = tracks;
     disk->write_protected = write_protected;
-    memcpy(disk->image, bytes, (tracks == 35 ? 683u : 768u) * SECTOR_SIZE);
+    memcpy(disk->image, bytes, image_sectors(tracks) * SECTOR_SIZE);
     bam = c64_drive_disk_offset(tracks, BAM_TRACK, 0);
     disk->id1 = disk->image[bam + ID_OFFSET];
     disk->id2 = disk->image[bam + ID_OFFSET + 1];
     for (unsigned track = 1; track <= tracks; track++) {
         c64_drive_disk_rebuild_track(disk, track);
     }
+    blank_past_the_image(disk);
     return disk;
 }
 
 size_t c64_drive_disk_export(const C64DriveDisk* disk, uint8_t* out) {
-    const size_t size = (disk->tracks == 35 ? 683u : 768u) * SECTOR_SIZE;
+    const size_t size = image_sectors(disk->tracks) * SECTOR_SIZE;
 
     if (out != disk->image) {
         memcpy(out, disk->image, size);
@@ -100,7 +121,7 @@ void c64_drive_disk_save_state(const C64DriveDisk* disk, C64StateWriter* writer)
     c64_state_put_bool(writer, disk->modified);
     c64_state_put_u8(writer, disk->id1);
     c64_state_put_u8(writer, disk->id2);
-    c64_state_put_bytes(writer, disk->image, (disk->tracks == 35 ? 683u : 768u) * SECTOR_SIZE);
+    c64_state_put_bytes(writer, disk->image, image_sectors(disk->tracks) * SECTOR_SIZE);
     for (unsigned track = 1; track <= disk->tracks; track++) {
         c64_state_put_bool(writer, disk->dirty[track - 1]);
         if (disk->dirty[track - 1]) {
@@ -118,7 +139,7 @@ C64DriveDisk* c64_drive_disk_load_state(C64StateReader* reader) {
     const uint8_t id1 = c64_state_get_u8(reader);
     const uint8_t id2 = c64_state_get_u8(reader);
 
-    if (reader->error || (tracks != 35 && tracks != 40)) {
+    if (reader->error || (tracks != 35 && (tracks < 40 || tracks > C64_GCR_MAX_TRACKS))) {
         return NULL;
     }
     disk = calloc(1, sizeof *disk);
@@ -130,7 +151,8 @@ C64DriveDisk* c64_drive_disk_load_state(C64StateReader* reader) {
     disk->modified = modified;
     disk->id1 = id1;
     disk->id2 = id2;
-    c64_state_get_bytes(reader, disk->image, (tracks == 35 ? 683u : 768u) * SECTOR_SIZE);
+    c64_state_get_bytes(reader, disk->image, image_sectors(tracks) * SECTOR_SIZE);
+    blank_past_the_image(disk);
     for (unsigned track = 1; track <= tracks; track++) {
         c64_drive_disk_rebuild_track(disk, track);
         if (c64_state_get_bool(reader)) {

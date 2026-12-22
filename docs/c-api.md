@@ -20,7 +20,7 @@ These three are safe from any thread and allocate nothing.
 | `c64_machine_load_firmware` with `C64_FIRMWARE_DRIVE1541` | The 16 KiB 1541 ROM, which is optional |
 | `c64_machine_set_drive_attached` | Connects a 1541 as device 8, with a powered-off machine and the drive ROM loaded. A state saved with a drive attaches one on load; one without detaches it |
 | `c64_machine_get_drive_status` | Whether it is attached, its LED and motor lines, the drive CPU's PC and cycle count, whether a disk is in, write protected or modified, and the track under the head |
-| `c64_machine_insert_disk` | Copies a D64 (35 or 40 tracks, with or without the error table, which is ignored) into the drive. The drive sees the change after a short sensor flicker, as a real one does. Needs a drive |
+| `c64_machine_insert_disk` | Copies a D64 (35, or 40 to 42 tracks, with or without the error table, which is ignored) into the drive. The drive sees the change after a short sensor flicker, as a real one does. Needs a drive |
 | `c64_machine_eject_disk` / `_set_disk_write_protected` | Takes the disk out; sets the write-protect switch (a protected disk is never written) |
 | `c64_machine_disk_image_size` / `_read_disk_image` | The disk as a D64 with what the drive wrote, into a caller buffer. Does not change the machine |
 | `c64_machine_commit_disk` | The host has saved the image: the disk counts as unmodified |
@@ -60,7 +60,7 @@ thread at a time may use it without other care.
 
 | Function | |
 |---|---|
-| `c64_disk_open` | copies a 35- or 40-track D64; NULL on failure |
+| `c64_disk_open` | copies a D64 of 35, or 40 to 42 tracks; NULL on failure |
 | `c64_disk_close` | frees it; NULL is allowed |
 | `c64_disk_get_info` | name, ID, free blocks, number of files, damage |
 | `c64_disk_get_entry` | one directory entry, deleted ones skipped |

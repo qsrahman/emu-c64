@@ -17,7 +17,7 @@
  * bytes, their checksum (the XOR), $00, $00. The sectors are numbered in order around the track:
  * the interleave of a file's blocks is in how the disk's blocks are chained, not in the layout. */
 
-#define C64_GCR_MAX_TRACKS 40u
+#define C64_GCR_MAX_TRACKS 42u
 #define C64_GCR_MAX_TRACK_BYTES 7692u
 
 /* Tracks are numbered from 1. */

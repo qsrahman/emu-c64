@@ -15,7 +15,7 @@
  * the disk is exported. Tracks are laid out in the one regular way, with the disk ID from the BAM.
  * A D64 error table is read past and ignored: every sector reads as good. */
 
-#define C64_DRIVE_DISK_SECTORS 768u /* 40 tracks; a 35-track disk uses the first 683 */
+#define C64_DRIVE_DISK_SECTORS 802u /* 42 tracks; a 35-track disk uses the first 683 */
 
 typedef struct C64DriveDisk {
     unsigned tracks; /* 35 or 40 */
@@ -31,12 +31,12 @@ typedef struct C64DriveDisk {
 /* The sector's place in the image, in bytes, or -1 if the disk has no such one. */
 long c64_drive_disk_offset(unsigned tracks, unsigned track, unsigned sector);
 
-/* Builds a disk from a D64 (174848, 175531, 196608 or 197376 bytes). The caller owns it and frees
+/* Builds a disk from a D64 (35, or 40 to 42 tracks, with or without the error codes). The caller owns it and frees
  * it with free(). NULL with *error set if the image is not one. */
 C64DriveDisk* c64_drive_disk_create(const void* bytes, size_t length, bool write_protected,
                                     C64Error* error);
 
-/* The image as it is now, the written tracks decoded onto it: 174848 or 196608 bytes into out,
+/* The image as it is now, the written tracks decoded onto it: the sectors of all its tracks into out,
  * which must hold that (C64_DRIVE_DISK_SECTORS * 256 is always enough). Returns the length. */
 size_t c64_drive_disk_export(const C64DriveDisk* disk, uint8_t* out);
 

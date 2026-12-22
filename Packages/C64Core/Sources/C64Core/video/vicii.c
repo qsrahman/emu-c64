@@ -43,10 +43,6 @@ enum {
 /* The CPU may still write for this many cycles after BA falls, and keeps the bus until then. */
 #define BA_LEAD_CYCLES 3u
 
-/* A sprite's 24 data bits and one empty dot: after a multicolor change the last pair can still be
- * latched when the data has run out. */
-#define SPRITE_DOTS 25u
-
 /* The cycle whose write to $D017 reaches the sprite counters as they are being updated. */
 #define CRUNCH_CYCLE 15u
 
@@ -235,71 +231,114 @@ typedef struct Dot {
     bool foreground; /* for sprite priority and collisions */
 } Dot;
 
-/* The color of a graphics pixel in the display mode the control registers select. */
-static Dot mode_dot(C64Byte control1, C64Byte control2, unsigned cell, unsigned shift,
-                    unsigned pair) {
-    const bool extended = (control1 & 0x40u) != 0;
-    const bool bitmap = (control1 & 0x20u) != 0;
-    const bool multicolor = (control2 & 0x10u) != 0;
+/* The mode bits as one graphics pixel sees them. */
+typedef struct Mode {
+    bool extended;   /* ECM */
+    bool bitmap;     /* BMM */
+    bool multicolor; /* MCM, as the color lookup has it */
+    bool pairs;      /* MCM, as the shifter has it */
+} Mode;
+
+static Mode mode_of(C64Byte control1, C64Byte control2) {
+    const Mode mode = { (control1 & 0x40u) != 0, (control1 & 0x20u) != 0,
+                        (control2 & 0x10u) != 0, (control2 & 0x10u) != 0 };
+    return mode;
+}
+
+/* The next pixel from the shifter. In multicolor text, cells with a color below 8 stay single
+ * color. */
+static Dot graphics_dot(C64VicII* vic, Mode mode) {
+    const unsigned cell = vic->shift_matrix;
     const unsigned low = cell & 0x0Fu;
     const unsigned high = (cell >> 4) & 0x0Fu;
     const unsigned color = (cell >> 8) & 0x0Fu;
+    const bool wide = mode.bitmap || (color & 8u) != 0;
+    const bool top = (vic->shift & 0x80u) != 0;
     Dot dot = { FIXED, false }; /* black */
-    /* In multicolor text, cells with a color below 8 stay single color. */
-    const bool pairs = multicolor && (bitmap || (color & 8u) != 0);
-    const unsigned value = pairs ? pair : shift >> 7;
 
-    dot.foreground = pairs ? value >= 2 : value != 0;
-    if (extended && (bitmap || multicolor)) {
+    if (mode.pairs && wide) {
+        if ((vic->shift_phase & 1u) == 0) {
+            vic->shift_pair = vic->shift >> 6;
+        }
+    } else if (mode.pairs) {
+        vic->shift_pair = top ? 3u : 0u;
+    } else {
+        /* A single bit reads as 2 where the cell could be multicolor, which shows while MCM and
+         * the shifter disagree. */
+        vic->shift_pair = !top ? 0u : wide ? 2u : 3u;
+    }
+    const unsigned value = vic->shift_pair;
+    vic->shift = (C64Byte)(vic->shift << 1);
+    vic->shift_phase++;
+
+    dot.foreground = value >= 2;
+    if (mode.extended && (mode.bitmap || mode.multicolor)) {
         return dot; /* invalid modes show black */
     }
-    if (bitmap) {
-        if (!multicolor) {
-            dot.color = FIXED | (value ? high : low);
+    if (mode.bitmap) {
+        if (!mode.multicolor) {
+            dot.color = FIXED | (value >= 2 ? high : low);
         } else {
             dot.color = value == 0 ? REG_BACKGROUND0
                                    : FIXED | (value == 1   ? high
                                               : value == 2 ? low
                                                            : color);
         }
-    } else if (pairs) {
+    } else if (mode.multicolor) {
         dot.color = value == 3 ? FIXED | (color & 7u) : REG_BACKGROUND0 + value;
-    } else if (value) {
-        dot.color = FIXED | (multicolor ? color & 7u : color);
+    } else if (value >= 2) {
+        dot.color = FIXED | color;
     } else {
         /* Extended color mode picks the background with the top two bits of the code. */
-        dot.color = REG_BACKGROUND0 + (extended ? (cell >> 6) & 3u : 0);
+        dot.color = REG_BACKGROUND0 + (mode.extended ? (cell >> 6) & 3u : 0);
     }
     return dot;
 }
 
-/* The mode bits as pixel p sees them after a write in its cycle: each switches at its own pixel.
- * The pixels were measured against the VICE videomode programs' reference images. */
-static C64Byte switched(C64Byte old, C64Byte now, C64Byte bit, unsigned set, unsigned clear,
-                        unsigned p) {
-    return (C64Byte)((p >= ((now & bit) ? set : clear) ? now : old) & bit);
+/* The byte and cell fetched in the last cycle enter the shifter. */
+static void load_shifter(C64VicII* vic, C64Byte data, uint16_t matrix) {
+    vic->shift = data;
+    vic->shift_matrix = matrix;
+    vic->shift_phase = 0;
 }
 
-/* Called for a CPU write to a control register, with what the registers held before it: redoes the
- * color of the graphics pixels of this cycle that the new mode reaches. */
+/* Called for a CPU write to a control register, with what the registers held before it: draws the
+ * graphics pixels of this cycle that the write reaches again. ECM and BMM take both old and new
+ * bits for two pixels from the fifth, then the new ones; MCM reaches the colors at the fifth pixel
+ * and the shifter at the eighth. After the VICE project's VIC-II for the 6569. */
 static void apply_late_mode(C64VicII* vic, C64Byte old1, C64Byte old2) {
     const C64Byte now1 = vic->registers[REG_CONTROL1];
     const C64Byte now2 = vic->registers[REG_CONTROL2];
 
-    if ((((old1 ^ now1) & 0x60u) | ((old2 ^ now2) & 0x10u)) == 0) {
+    if (!vic->tail || (((old1 ^ now1) & 0x60u) | ((old2 ^ now2) & 0x10u)) == 0) {
         return;
     }
+    vic->shift = vic->late_shift;
+    vic->shift_matrix = vic->late_matrix;
+    vic->shift_phase = vic->late_phase;
+    vic->shift_pair = vic->late_pair;
+    vic->tail_foreground = 0;
     for (unsigned n = 0; n < C64_VIC_TAIL; n++) {
         const unsigned p = 8 - C64_VIC_TAIL + n;
-        if (!vic->tail) {
-            continue;
+        Mode mode = mode_of(p < 6 ? (C64Byte)(old1 | now1) : now1, now2);
+
+        if (p == 7) {
+            if (mode.multicolor && (old2 & 0x10u) == 0) {
+                vic->shift_phase |= 1u;
+            }
+        } else {
+            mode.pairs = (old2 & 0x10u) != 0;
         }
-        const C64Byte control1 =
-            (C64Byte)(switched(old1, now1, 0x40, 4, 6, p) | switched(old1, now1, 0x20, 4, 6, p));
-        const C64Byte control2 = switched(old2, now2, 0x10, 5, 4, p);
-        vic->tail_color[n] = (uint8_t)mode_dot(control1, control2, vic->late_cell[n],
-                                               vic->late_shift[n], vic->late_sample[n] >> 1u)
-                                 .color;
+        if (p == vic->late_scroll) {
+            load_shifter(vic, vic->late_data, vic->late_cell);
+        }
+        if (vic->vertical_border) {
+            vic->shift = 0;
+            vic->shift_pair = 0;
+        }
+        const Dot dot = graphics_dot(vic, mode);
+        vic->tail_color[n] = (uint8_t)dot.color;
+        vic->tail_foreground |= (uint8_t)((unsigned)dot.foreground << n);
     }
 }
 
@@ -370,7 +409,8 @@ static unsigned matrix_base(const C64VicII* vic) {
  * mid-line reaches the graphics fetch one cycle later. */
 static void graphics_access(C64VicII* vic, bool display) {
     const C64Byte control1 = vic->registers[REG_CONTROL1];
-    const bool bitmap = (control1 & 0x20u) != 0;
+    /* A bitmap fetch also follows the bit as it was a cycle earlier. */
+    const bool bitmap = ((control1 | vic->control1_before) & 0x20u) != 0;
     const bool extended = (control1 & 0x40u) != 0;
     unsigned address = 0x3FFF;
     uint16_t cell = 0;
@@ -488,6 +528,7 @@ static void sprite_logic(C64VicII* vic, unsigned actions) {
         }
         if (actions & C64_VIC_SPRITE_ON) {
             sprite->mc = sprite->mc_base;
+            sprite->was_displayed = sprite->display;
             if (!sprite->dma) {
                 sprite->display = false;
             } else if (on_line && (enable & bit)) {
@@ -520,50 +561,65 @@ static void video_matrix_logic(C64VicII* vic, unsigned actions) {
 
 /* ---- drawing ---- */
 
-/* The next graphics pixel, from the shifter. p is its place in the cycle. */
-static Dot graphics_dot(C64VicII* vic, unsigned p) {
-    /* Pairs are consumed one bit per pixel too, but sampled every other pixel. */
-    if ((vic->shift_phase & 1u) == 0) {
-        vic->shift_pair = vic->shift >> 6;
-    }
-    if (p >= 8 - C64_VIC_TAIL) {
-        const unsigned n = p - (8 - C64_VIC_TAIL);
-        vic->late_cell[n] = vic->shift_matrix;
-        vic->late_shift[n] = vic->shift;
-        vic->late_sample[n] = (uint8_t)((vic->shift_phase & 1u) | (vic->shift_pair << 1));
-    }
-    const Dot dot = mode_dot(vic->registers[REG_CONTROL1], vic->registers[REG_CONTROL2],
-                             vic->shift_matrix, vic->shift, vic->shift_pair);
-    vic->shift = (C64Byte)(vic->shift << 1);
-    vic->shift_phase++;
-    return dot;
-}
-
-/* The sprite's color source here: -1 if transparent. */
+/* The sprite's color source here: -1 if transparent.
+ *
+ * A sprite whose display is on starts when the beam matches its X, unless it is already running,
+ * and runs until its shift register and last dot are empty. While its own data is fetched it is
+ * held: from the fourth pixel of the first cycle to the seventh of the second it shows the dot it
+ * had and cannot start. It is stopped at the third pixel of the second cycle and reloaded at the
+ * fifth. These rules follow the behaviour of the VICE project's VIC-II; the single bit taken
+ * just before the hold is fitted to its "spritefetchbug" reference image. */
 static int sprite_dot(C64VicII* vic, unsigned n, unsigned x) {
     C64VicSprite* sprite = &vic->sprites[n];
     const unsigned bit = 1u << n;
     const unsigned position = vic->sprite_x[n] | ((vic->sprite_x_msb & bit) ? 0x100u : 0u);
     const bool multicolor = (vic->sprite_multicolor & bit) != 0;
     const bool expanded = (vic->sprite_expand_x & bit) != 0;
+    const C64VicCycle* cycle = &vic->table[vic->cycle - 1];
+    const unsigned pixel = x - cycle->x;
+    const bool first = cycle->sprite_ptr == (int)n;
+    const bool second = cycle->sprite_tail == (int)n;
+    const bool held = (first && pixel >= 3) || (second && pixel < 7);
     int color = -1;
 
-    if (sprite->armed && sprite->display && x == position) {
-        sprite->armed = false;
+    if (second && pixel == 2) {
+        sprite->active = false;
+    }
+    if (second && pixel == 4) {
         sprite->shift = sprite->data;
-        sprite->dots_left = SPRITE_DOTS;
+    }
+    /* The change of display made in cycle 58 reaches the comparison from its fifth pixel. */
+    const bool displayed = (cycle->actions & C64_VIC_SPRITE_ON) != 0 && pixel < 4
+                               ? sprite->was_displayed
+                               : sprite->display;
+
+    if (!sprite->active && displayed && !held && x == position) {
+        sprite->active = true;
         sprite->phase = 0;
     }
-    if (sprite->dots_left == 0) {
+    if (!sprite->active) {
+        return -1;
+    }
+    if (sprite->shift == 0 && sprite->pair == 0) {
+        sprite->active = false;
         return -1;
     }
     /* A dot's value is taken as it starts: an expanded dot's second pixel repeats it. */
-    if ((sprite->phase & 1u) == 0) {
-        if (!multicolor) {
+    const bool step = !held && (sprite->phase & 1u) == 0;
+    if (step) {
+        /* In the last pixel before it is held a multicolor sprite takes a single bit. */
+        if (!multicolor || (first && pixel == 2)) {
             sprite->pair = (sprite->shift & 0x800000u) ? 2u : 0u;
-        } else if ((sprite->phase & 2u) == 0) {
-            sprite->pair = (sprite->shift >> 22) & 3u;
+        } else {
+            if ((sprite->phase & 2u) == 0) {
+                sprite->pair = (sprite->shift >> 22) & 3u;
+            }
+            sprite->phase ^= 2u;
         }
+        sprite->shift <<= 1;
+    }
+    if (!held) {
+        sprite->phase = expanded ? sprite->phase ^ 1u : sprite->phase & ~1u;
     }
     if (sprite->pair == 1) {
         color = REG_SPRITE_MC0;
@@ -572,16 +628,9 @@ static int sprite_dot(C64VicII* vic, unsigned n, unsigned x) {
     } else if (sprite->pair == 3) {
         color = REG_SPRITE_MC1;
     }
-    sprite->phase = expanded ? sprite->phase ^ 1u : sprite->phase & ~1u;
-    if ((sprite->phase & 1u) == 0) {
-        sprite->shift = (sprite->shift << 1) & 0xFFFFFFu;
-        sprite->dots_left--;
-        sprite->phase = multicolor ? sprite->phase ^ 2u : 0u;
-    }
     return color;
 }
 
-/* Moves the collisions drawn up to the last cycle into the registers. */
 static void commit_collisions(C64VicII* vic) {
     if (vic->sprite_collisions_drawn != 0) {
         if (vic->sprite_collisions == 0) {
@@ -609,7 +658,10 @@ static unsigned add_sprites(C64VicII* vic, unsigned x, Dot graphics) {
         const C64VicSprite* sprite = &vic->sprites[n];
         int dot;
 
-        if (sprite->dots_left == 0 && !(sprite->armed && sprite->display)) {
+        /* Most sprites are neither running nor able to start: skip them, unless this is one of the
+         * cycles that reload them. */
+        if (!sprite->active && !sprite->display && !sprite->was_displayed &&
+            vic->table[vic->cycle - 1].sprite_tail != (int)n) {
             continue;
         }
         dot = sprite_dot(vic, n, x);
@@ -646,15 +698,14 @@ static void take_bits(C64Byte* held, C64Byte written, unsigned p, unsigned set, 
     }
 }
 
-/* A multicolor change also flips the flop that pairs the data bits, unless X expansion is holding
- * the dot. */
+/* A multicolor change also clears the flop that pairs the data bits. */
 static void take_multicolor(C64VicII* vic) {
     const C64Byte changed = vic->sprite_multicolor ^ vic->registers[REG_MULTICOLOR];
 
     vic->sprite_multicolor = vic->registers[REG_MULTICOLOR];
     for (unsigned n = 0; n < 8; n++) {
-        if ((changed & (1u << n)) != 0 && (vic->sprites[n].phase & 1u) == 0) {
-            vic->sprites[n].phase ^= 2u;
+        if ((changed & (1u << n)) != 0) {
+            vic->sprites[n].phase |= 2u;
         }
     }
 }
@@ -748,12 +799,19 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
         const unsigned x = cycle->x + p;
         Dot dot;
 
+        /* What a write in this cycle needs to draw the last pixels again. */
+        if (p == 8 - C64_VIC_TAIL) {
+            vic->late_shift = vic->shift;
+            vic->late_matrix = vic->shift_matrix;
+            vic->late_phase = vic->shift_phase;
+            vic->late_pair = vic->shift_pair;
+            vic->late_scroll = scroll;
+            vic->late_data = vic->g_data;
+            vic->late_cell = vic->vertical_border ? vic->shift_matrix : vic->g_matrix;
+        }
         if (p == scroll) {
-            vic->shift = vic->g_data;
-            if (!vic->vertical_border) {
-                vic->shift_matrix = vic->g_matrix;
-            }
-            vic->shift_phase = 0;
+            load_shifter(vic, vic->g_data,
+                         vic->vertical_border ? vic->shift_matrix : vic->g_matrix);
         }
         if (x == right) {
             vic->main_border = true;
@@ -777,7 +835,7 @@ static void draw_cycle(C64VicII* vic, const C64VicCycle* cycle) {
             vic->shift = 0;
             vic->shift_pair = 0;
         }
-        dot = graphics_dot(vic, p);
+        dot = graphics_dot(vic, mode_of(vic->registers[REG_CONTROL1], vic->registers[REG_CONTROL2]));
         if (p < 8 - C64_VIC_TAIL) {
             sprite_pixel(vic, p, dot, vic->main_border);
         } else {
@@ -852,13 +910,23 @@ void c64_vicii_tick(C64VicII* vic) {
     if (vic->bad_line && (actions & C64_VIC_C_ACCESS)) {
         matrix_access(vic);
     }
-    if (cycle->sprite_ptr >= 0 && vic->sprites[cycle->sprite_ptr].dma) {
-        load_sprite_byte(vic, &vic->sprites[cycle->sprite_ptr], true);
+    /* Without DMA the data registers still load, from whatever is on the bus. */
+    if (cycle->sprite_ptr >= 0) {
+        C64VicSprite* sprite = &vic->sprites[cycle->sprite_ptr];
+        if (sprite->dma) {
+            load_sprite_byte(vic, sprite, true);
+        } else {
+            sprite->data = (uint32_t)vic->memory.cpu_bus(vic->memory.context) << 16;
+        }
     }
-    if (cycle->sprite_tail >= 0 && vic->sprites[cycle->sprite_tail].dma) {
+    if (cycle->sprite_tail >= 0) {
         C64VicSprite* sprite = &vic->sprites[cycle->sprite_tail];
-        load_sprite_byte(vic, sprite, true);
-        sprite->armed = true;
+        if (sprite->dma) {
+            load_sprite_byte(vic, sprite, true);
+        } else {
+            sprite->data = (sprite->data & 0xFF0000u) | ((uint32_t)vic->data_bus << 8) |
+                           vic->memory.cpu_bus(vic->memory.context);
+        }
     }
 
     draw_cycle(vic, cycle);
@@ -866,6 +934,7 @@ void c64_vicii_tick(C64VicII* vic) {
     if (vic->cycle == vic->cycles_per_line) {
         vertical_border(vic);
     }
+    vic->control1_before = vic->registers[REG_CONTROL1];
     vic->g_data = vic->g_next_data;
     vic->g_matrix = vic->g_next_matrix;
     vic->g_next_data = 0;
@@ -939,9 +1008,9 @@ void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer) {
         c64_state_put_u8(writer, sprite->mc_base);
         c64_state_put_u8(writer, sprite->pointer);
         c64_state_put_u32(writer, sprite->data);
-        c64_state_put_bool(writer, sprite->armed);
+        c64_state_put_bool(writer, false); /* unused: kept so the layout does not change */
         c64_state_put_u32(writer, sprite->shift);
-        c64_state_put_u32(writer, sprite->dots_left);
+        c64_state_put_u32(writer, sprite->active ? 1u : 0u);
         c64_state_put_u32(writer, sprite->phase);
         c64_state_put_u32(writer, sprite->pair);
     }
@@ -962,6 +1031,7 @@ void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer) {
     c64_state_put_bool(writer, vic->vertical_set); /* version 2 had a tail flag here */
     c64_state_put_u8(writer, vic->sprite_collisions_drawn);
     c64_state_put_u8(writer, vic->background_collisions_drawn);
+    c64_state_put_u8(writer, vic->control1_before); /* added in version 5 */
 }
 
 /* Version 1 counted a sprite's pixels and read the sprite registers as they were written. */
@@ -1036,9 +1106,10 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
         sprite->mc_base = c64_state_get_u8_max(reader, 63);
         sprite->pointer = c64_state_get_u8(reader);
         sprite->data = c64_state_get_u32_max(reader, 0xFFFFFFu);
-        sprite->armed = c64_state_get_bool(reader);
+        (void)c64_state_get_bool(reader);
         sprite->shift = c64_state_get_u32(reader);
-        sprite->dots_left = c64_state_get_u32_max(reader, SPRITE_DOTS);
+        /* Older states count the dots left, at most 25. */
+        sprite->active = c64_state_get_u32_max(reader, 25) != 0;
         sprite->phase = c64_state_get_u32(reader);
         sprite->pair = c64_state_get_u32_max(reader, 3);
     }
@@ -1069,6 +1140,8 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
     }
     vic->sprite_collisions_drawn = version >= 4 ? c64_state_get_u8(reader) : 0;
     vic->background_collisions_drawn = version >= 4 ? c64_state_get_u8(reader) : 0;
+    vic->control1_before =
+        version >= 5 ? c64_state_get_u8(reader) : vic->registers[REG_CONTROL1];
     if (version < 2) {
         vic->vertical_set = vic->vertical_border;
     }

@@ -64,10 +64,11 @@ static void test_processor_port(void) {
     static const C64Byte read_direction[] = { 0xA5, 0x00 };
 
     start();
-    TEST_ASSERT_EQUAL_HEX8(0xFF, c64_port_pins(port)); /* all inputs after reset */
+    /* All inputs after reset: the motor bit reads low, and so do bits 3, 6 and 7, never driven. */
+    TEST_ASSERT_EQUAL_HEX8(0x17, c64_port_pins(port));
     run_at(PROGRAM, setup, sizeof setup, 5);
-    TEST_ASSERT_EQUAL_HEX8(0xF7, reg_a()); /* outputs from the latch, inputs high */
-    TEST_ASSERT_EQUAL_HEX8(0xF7, c64_port_pins(port));
+    TEST_ASSERT_EQUAL_HEX8(0x37, reg_a()); /* outputs from the latch */
+    TEST_ASSERT_EQUAL_HEX8(0x37, c64_port_pins(port));
     TEST_ASSERT_EQUAL_HEX8(0x00, c64_ram_read(ram, 0)); /* the port is not backed by RAM */
     TEST_ASSERT_EQUAL_HEX8(0x00, c64_ram_read(ram, 1));
 
@@ -79,6 +80,34 @@ static void test_processor_port(void) {
 
     c64_port_reset(port); /* all inputs again, which are low here */
     TEST_ASSERT_EQUAL_HEX8(0x00, c64_port_pins(port));
+    stop();
+}
+
+/* ANE mixes a chip-dependent value into A: with A and X all ones but for that, the result shows
+ * it. */
+static void test_ane_magic_can_be_set(void) {
+    static const C64Byte ane[] = { 0xA9, 0x00, 0xA2, 0xFF, 0x8B, 0xFF }; /* LDA, LDX, ANE #$FF */
+
+    start();
+    run_at(PROGRAM, ane, sizeof ane, 3);
+    TEST_ASSERT_EQUAL_HEX8(0xEE, reg_a());
+    m6502_set_ane_magic(cpu, 0xEF, 0xEE);
+    run_at(PROGRAM, ane, sizeof ane, 3);
+    TEST_ASSERT_EQUAL_HEX8(0xEF, reg_a());
+    stop();
+}
+
+/* Bits 6 and 7 are connected to nothing: as inputs they keep what was last driven out. */
+static void test_unconnected_port_bits_hold_their_level(void) {
+    start();
+    c64_port_write(port, 0, 0xC0, C64_BUS_CPU);
+    c64_port_write(port, 1, 0x80, C64_BUS_CPU);
+    c64_port_write(port, 0, 0x00, C64_BUS_CPU);
+    TEST_ASSERT_EQUAL_HEX8(0x80, c64_port_pins(port) & 0xC0);
+    c64_port_write(port, 1, 0x40, C64_BUS_CPU); /* the latch changes, the pins do not */
+    TEST_ASSERT_EQUAL_HEX8(0x80, c64_port_pins(port) & 0xC0);
+    c64_port_write(port, 0, 0xC0, C64_BUS_CPU);
+    TEST_ASSERT_EQUAL_HEX8(0x40, c64_port_pins(port) & 0xC0);
     stop();
 }
 
@@ -127,6 +156,8 @@ static void test_ram_boundaries(void) {
 void run_port6510_tests(void) {
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_processor_port);
+    RUN_TEST(test_ane_magic_can_be_set);
+    RUN_TEST(test_unconnected_port_bits_hold_their_level);
     RUN_TEST(test_port_forwards_other_addresses);
     RUN_TEST(test_ram_boundaries);
 }

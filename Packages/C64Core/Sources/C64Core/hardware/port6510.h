@@ -27,10 +27,14 @@ void c64_port_write(C64Port* port, C64Word address, C64Byte value, C64BusSource 
  * read. Valid while port lives. */
 M6502Bus c64_port_bus(C64Port* port);
 
-/* Save states: the direction register, the data latch and the external levels, three bytes. The
- * load cannot fail once the reader holds that many bytes. */
+/* The version c64_port_save_state writes; the load takes this or an older one. */
+#define C64_PORT_STATE_VERSION 2
+
+/* Save states: the direction register, the data latch, the external levels and, from version 2,
+ * the held levels of the unconnected pins. The load cannot fail once the reader holds that many
+ * bytes. */
 void c64_port_save_state(const C64Port* port, C64StateWriter* writer);
-void c64_port_load_state(C64Port* port, C64StateReader* reader);
+void c64_port_load_state(C64Port* port, C64StateReader* reader, uint16_t version);
 
 /* Levels driven onto the pins from outside. Pins configured as outputs ignore them. */
 void c64_port_set_inputs(C64Port* port, C64Byte levels);

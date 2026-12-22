@@ -296,7 +296,7 @@ static void put32(uint8_t* at, uint32_t value) {
 }
 
 /* Rewrites a saved state with the drive's section as version 1, which lacked the last byte of its
- * CPU and the seven bytes version 3 put at its end. Returns the new length. */
+ * CPU and the eight bytes versions 3 and 4 put at its end. Returns the new length. */
 static size_t make_drive_version_1(uint8_t* bytes, size_t length) {
     size_t cpu_length = 0;
 
@@ -307,7 +307,7 @@ static size_t make_drive_version_1(uint8_t* bytes, size_t length) {
             cpu_length = payload;
         } else if (memcmp(bytes + at, "DRVE", 4) == 0) {
             const size_t end = at + 16 + payload;
-            const size_t late = 7;
+            const size_t late = 8;
 
             memmove(bytes + end - late, bytes + end, length - end);
             length -= late;

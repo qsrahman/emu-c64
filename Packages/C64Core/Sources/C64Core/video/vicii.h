@@ -35,14 +35,14 @@ typedef struct C64VicCycle {
 typedef struct C64VicSprite {
     bool dma;
     bool display;
+    bool was_displayed; /* display before cycle 58 changed it, for that cycle's first pixels */
     bool expand_ff;
     C64Byte mc;
     C64Byte mc_base;
     C64Byte pointer;
     uint32_t data; /* the three bytes of the current row */
-    bool armed;    /* data is waiting for the beam to reach X */
+    bool active;   /* started at its X and not yet run out */
     uint32_t shift;
-    unsigned dots_left; /* bits still to be shifted out */
     unsigned phase;     /* bit 0: an expanded dot's second pixel; bit 1: a pair's second bit */
     unsigned pair;      /* the dot's value: 0 to 3, hires dots using 0 and 2 */
 } C64VicSprite;
@@ -86,6 +86,7 @@ typedef struct C64VicII {
     C64Byte g_data;
     uint16_t g_matrix;
     C64Byte g_next_data;
+    C64Byte control1_before; /* $D011 as the last cycle's fetches saw it */
     uint16_t g_next_matrix;
     C64Byte shift;
     uint16_t shift_matrix;
@@ -109,11 +110,15 @@ typedef struct C64VicII {
     uint8_t tail_color[C64_VIC_TAIL]; /* the graphics pixels' color sources */
     uint8_t tail_foreground;          /* bit n: pixel n is foreground */
     uint8_t tail_border;              /* bit n: pixel n is under the border */
-    /* A write to the mode bits reaches them too, so what made each graphics pixel is kept until
-     * then. Not saved: a state is taken after the CPU's turn. */
-    uint16_t late_cell[C64_VIC_TAIL];
-    uint8_t late_shift[C64_VIC_TAIL];
-    uint8_t late_sample[C64_VIC_TAIL]; /* bit 0: odd pixel; bits 1-2: the pair latched */
+    /* A write to the mode bits reaches them too, so the shifter as it was before them is kept
+     * until then. Not saved: a state is taken after the CPU's turn. */
+    C64Byte late_shift;
+    uint16_t late_matrix;
+    unsigned late_phase;
+    unsigned late_pair;
+    unsigned late_scroll; /* the pixel at which late_data and late_cell enter the shifter */
+    C64Byte late_data;
+    uint16_t late_cell;
 
     C64VicSprite sprites[8];
     /* The sprite registers as the sprite sequencers see them, which is later than written. */
@@ -155,7 +160,7 @@ void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value);
 void c64_vicii_set_light_pen(C64VicII* vic, bool level);
 
 /* The version the VIC-II writes; the load takes this or an older one. */
-#define C64_VICII_STATE_VERSION 4
+#define C64_VICII_STATE_VERSION 5
 
 /* Save states. The model (PAL or NTSC, the cycle table), the memory callbacks, the palette and the
  * framebuffer are not state. The load fills *vic, which must be a copy of the live chip: it

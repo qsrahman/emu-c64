@@ -39,8 +39,8 @@ struct MediaFile: Identifiable, Equatable {
 
 /// A D64 image held by the core, which has its own copy of the bytes. Never changes.
 final class Disk: MediaImage {
-    /// The largest image the core accepts: 40 tracks, 768 sectors, with their error codes.
-    static let largestImage = 768 * 256 + 768
+    /// The largest image the core accepts: 42 tracks, 802 sectors, with their error codes.
+    static let largestImage = 802 * 256 + 802
 
     let title: String
     let summary: String

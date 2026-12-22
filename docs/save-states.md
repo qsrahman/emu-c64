@@ -35,13 +35,14 @@ required), `u32` payload length, `u32` CRC-32 of the payload, then the payload.
 
 Sections: `PROF` (model, cycles, fingerprints), `CPU `, `PORT`, `RAM `, `CRAM`, `VIC `, `CIA1`,
 `CIA2`, `SID `, and the optional `THMB`, a thumbnail the host supplies (a PNG; the core does not
-look inside it), and `DRVE` (version 3), present when a drive was attached. Loading a state with
+look inside it), and `DRVE` (version 4), present when a drive was attached. Loading a state with
 `DRVE` needs the drive ROM it was saved with (same fingerprint); one without `DRVE` detaches the drive. An unknown optional section is skipped; an unknown required one, or a section
 version this build does not read, is refused. `CIA1` and `CIA2` are version 3 (2 added the serial
-register's state, 3 the rest of the serial port's), `VIC ` is version 4 (2 added the light pen's and the sprite sequencers'
-state, 3 the pending bottom border, 4 the collisions not yet in the registers), `CPU ` is version 2, which added the CPU's polled NMI, `DRVE`
-is version 3 (2 added that for the drive's CPU, 3 the VIA timers' delays and the computer's last
-serial lines), and `SID ` is version 2, which added the envelope's lag and the held waveform output; older
+register's state, 3 the rest of the serial port's), `VIC ` is version 5 (2 added the light pen's and the sprite sequencers'
+state, 3 the pending bottom border, 4 the collisions not yet in the registers, 5 the previous `$D011`), `PORT` is version 2 (which added
+the levels held on the unconnected pins), `CPU ` is version 2, which added the CPU's polled NMI, `DRVE`
+is version 4 (2 added that for the drive's CPU, 3 the VIA timers' delays and the computer's last
+serial lines, 4 the drive's data bus), and `SID ` is version 2, which added the envelope's lag and the held waveform output; older
 versions of each are still read.
 
 ## Loading

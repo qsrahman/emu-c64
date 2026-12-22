@@ -12,6 +12,11 @@
  * the cassette sense line with no key pressed. */
 #define PORT_INPUT_LEVELS 0x17u
 
+/* What ANE mixes into A on the C64, as the VICE project found it: bit 0 drops when the VIC-II
+ * stopped the CPU just before the operand. */
+#define ANE_MAGIC 0xEFu
+#define ANE_HELD_MAGIC 0xEEu
+
 _Static_assert(C64_VIC_FRAME_WIDTH == C64_FRAME_MAX_WIDTH, "the public frame width is the chip's");
 
 typedef struct Profile {
@@ -129,6 +134,8 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
         m->cpu = m6502_create(&cpu_bus);
         if (m->cpu == NULL) {
             (void)c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not allocate the CPU");
+        } else {
+            m6502_set_ane_magic(m->cpu, ANE_MAGIC, ANE_HELD_MAGIC);
         }
     }
     if (m->cpu != NULL && !c64_drive_init(&m->drive)) {

@@ -23,7 +23,12 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
 - all graphics modes, scrolling, both border flip-flops, sprite priority and collisions;
 - a match of the bottom border line in any cycle closing the border later, and the vertical border
   blanking the graphics bits while their colors still follow the mode and the last matrix data;
-- a sprite shown only if it is still enabled when its display is turned on;
+- a sprite shown only if it is still enabled when its display is turned on, the change reaching the
+  X comparison from the fifth pixel of cycle 58;
+- the sprite sequencers around their own fetches: held while the data is read, stopped and
+  reloaded in the second cycle, started again by any later X match, and loading idle bytes without
+  DMA. These follow the behaviour of VICE's VIC-II, whose source was read for it; no code was
+  copied;
 - the light pen latch (`$D013`, `$D014` and its interrupt), driven by CIA 1's port B bit 4: once per
   frame, not on the last line, and again as a frame starts if the line is still low;
 - the raster counter going back to 0 one cycle into the first line;
@@ -40,9 +45,11 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
 Not modelled or approximate:
 
 - scroll, priority and memory pointer writes take effect from the next cycle, later than on the
-  chip; a mode write's late pixels change color only, not sprite priority, collisions or the shifter,
-  and `videomode` still differs from the references by a few pixels;
-- FLD by late `$D011` writes, and sprite fetch and multiplexing corner cases;
+  chip. Mode writes change the pixels from the fifth of their cycle, after VICE's VIC-II, whose
+  source was read for it (no code was copied); `videomode`, `modesplit` and `vicii_reg_timing` still
+  differ from the references;
+- FLD by late `$D011` writes, and some sprite corner cases (`spritevssprite`, and two pixels of
+  `sb_sprite_fetch`);
 - refresh addresses (refresh cycles read `$3FFF`), the 6567R56A and the 8565/8562;
 - the palette is a fixed table, without PAL color blending.
 
@@ -159,18 +166,18 @@ The programs are not part of this repository. Results on 2026-12-22:
 | Interrupts | 28 / 29 |
 | Lorenz 2.15 | 292 / 294 |
 | SID | 34 / 167 |
-| VIC-II, exit code | 22 / 33 |
-| VIC-II, screenshot | 178 / 199 |
-| **Total** | **803 / 1000** |
+| VIC-II, exit code | 28 / 33 |
+| VIC-II, screenshot | 180 / 199 |
+| **Total** | **811 / 1000** |
 
 The largest known causes of failure:
 
 - the SID: 113 of its failures are programs that test how combined waveforms write back into the
   noise register, which is not modeled, and most of the rest read combined waveforms or noise;
-- the drive: unmapped drive addresses reading 0 rather than the open bus, 42-track images, which
-  are not loaded, and `rpm3`, which times out;
+- the drive: `drive-emu-check`, which needs the inertia of the read head to be modeled;
 - the VIC-II items listed above;
-- the `cpujam` programs, which time out.
+- two interrupt tests: Lorenz `cia1tab`, and `ackraster`, which appears to depend on the CIA timer's
+  phase when it starts.
 
 ## Speed
 
