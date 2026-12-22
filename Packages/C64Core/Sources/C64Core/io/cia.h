@@ -41,9 +41,14 @@ typedef struct C64Cia {
     C64CiaTimer a, b;
     C64CiaClock clock;
     C64Byte serial;
-    unsigned serial_left; /* timer A underflows until the byte has been shifted out */
+    unsigned serial_left; /* half cycles of CNT the byte still needs; 17 with one loaded behind */
     bool serial_pending;  /* a byte written and not yet taken into the shift register */
-    unsigned serial_pipe; /* the last bit is out and the flag is on its way */
+    unsigned serial_pipe; /* the serial flag is on its way */
+    bool serial_write;    /* a byte was written in the last cycle */
+    unsigned serial_edge; /* what the last timer A underflow asks of CNT in the next cycle */
+    bool cnt;             /* the level the chip drives CNT to */
+    unsigned cnt_history; /* bit n is that level n cycles ago */
+    bool serial_cut;      /* turned to input in mid bit: the flag rises on turning back */
     C64Byte flags;        /* ICR data */
     C64Byte mask;         /* ICR mask */
     unsigned irq_pipe;
@@ -67,7 +72,7 @@ C64Byte c64_cia_peek(const C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pi
 C64Byte c64_cia_read(C64Cia* cia, unsigned reg, C64Byte pins_a, C64Byte pins_b);
 void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value);
 
-#define C64_CIA_STATE_VERSION 2
+#define C64_CIA_STATE_VERSION 3
 
 /* Save states. Only the chip's state is written: the mains tick length belongs to the machine
  * model. The load fills *cia, which must be a copy of the live chip, and returns false if the

@@ -209,6 +209,42 @@ static void test_serial_byte_written_while_shifting_follows_without_a_gap(void) 
     TEST_ASSERT_EQUAL_HEX8(0x08, read(13) & 0x08);
 }
 
+static void test_serial_byte_written_after_the_flag_follows_the_last_half_cycle(void) {
+    start();
+    load_a(19); /* 20 cycles an underflow, so the writes fall well between two */
+    write(14, 0x41);
+    write(12, 0xAA);
+    ticks(20 * 15 + 10); /* past the fifteenth, which raises the flag */
+    TEST_ASSERT_EQUAL_HEX8(0x08, read(13) & 0x08);
+    write(12, 0x55);
+    ticks(20 * 15);
+    TEST_ASSERT_EQUAL_HEX8(0x00, read(13) & 0x08);
+    ticks(20);
+    TEST_ASSERT_EQUAL_HEX8(0x08, read(13) & 0x08);
+}
+
+/* CNT cannot follow underflows in back-to-back cycles, so a latch of zero never ends a byte. */
+static void test_serial_clock_from_a_latch_of_zero_stops(void) {
+    start();
+    load_a(0);
+    write(14, 0x41);
+    write(12, 0xAA);
+    ticks(1000);
+    TEST_ASSERT_EQUAL_HEX8(0x00, read(13) & 0x08);
+}
+
+static void test_turning_the_serial_port_around_in_mid_byte_raises_the_flag(void) {
+    start();
+    load_a(19);
+    write(14, 0x41);
+    write(12, 0xAA);
+    ticks(20 * 6);
+    TEST_ASSERT_EQUAL_HEX8(0x00, read(13) & 0x08);
+    write(14, 0x01);
+    ticks(8);
+    TEST_ASSERT_EQUAL_HEX8(0x08, read(13) & 0x08);
+}
+
 static void test_latch_written_in_the_cycle_of_a_reload_reaches_the_counter(void) {
     start();
     load_a(0);
@@ -248,6 +284,9 @@ void run_cia_tests(void) {
     RUN_TEST(test_writing_twelve_flips_am_and_pm);
     RUN_TEST(test_writing_the_time_to_the_alarm_raises_it_once);
     RUN_TEST(test_serial_byte_written_while_shifting_follows_without_a_gap);
+    RUN_TEST(test_serial_byte_written_after_the_flag_follows_the_last_half_cycle);
+    RUN_TEST(test_serial_clock_from_a_latch_of_zero_stops);
+    RUN_TEST(test_turning_the_serial_port_around_in_mid_byte_raises_the_flag);
     RUN_TEST(test_latch_written_in_the_cycle_of_a_reload_reaches_the_counter);
     RUN_TEST(test_reading_the_flags_loses_a_timer_b_flag_but_not_its_interrupt);
 }

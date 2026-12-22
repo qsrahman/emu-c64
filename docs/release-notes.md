@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- Fix: the CIA serial port's interrupt timing follows the real chip, including what happens with a
+  timer latch of zero and when the port is turned around in mid byte. The VICE CIA test programs
+  now pass 121 of 124 (before, 88).
+- Save states from this version cannot be opened by older versions; older states still load.
+
 ## 0.7.14
 
 A frame-pacing fix.

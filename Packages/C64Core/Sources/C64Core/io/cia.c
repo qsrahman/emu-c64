@@ -43,8 +43,13 @@ enum {
 #define COUNT_STAGES 0x0Fu
 
 /* serial_pipe stages, and the one at which the serial flag is set. */
-#define SERIAL_STAGES 0x1Fu
-#define SERIAL_FLAG_STAGE 0x10u
+#define SERIAL_STAGES 0x07u
+#define SERIAL_FLAG_STAGE 0x04u
+
+/* serial_edge values. */
+enum { EDGE_NONE, EDGE_TOGGLE, EDGE_SKIP };
+
+#define CNT_HISTORY 0x07u
 
 void c64_cia_init(C64Cia* cia, unsigned cycles_per_mains_tick) {
     memset(cia, 0, sizeof *cia);
@@ -62,6 +67,8 @@ void c64_cia_reset(C64Cia* cia) {
     cia->clock.cycles = cycles_per_tick;
     cia->clock.time[3] = 0x01; /* 1:00:00.0 */
     cia->clock.stopped = true;
+    cia->cnt = true;
+    cia->cnt_history = CNT_HISTORY;
 }
 
 /* Whether a timer counts CPU cycles, as opposed to timer A or the CNT pin. */
@@ -179,21 +186,74 @@ static void clock_tick(C64Cia* cia) {
     check_alarm(cia, matched);
 }
 
-/* Serial output. Timer A clocks CNT, and a bit leaves on every second underflow. A written byte
- * waits for the next underflow to enter the shift register, and one more can wait behind it, so
- * bytes follow each other without a gap. The SP pin is not connected to anything here, so only the
- * timing is kept, which ends with the flag as the eighth bit goes out, a few cycles late. */
-static void serial_underflow(C64Cia* cia) {
-    if ((cia->a.control & CRA_SERIAL_OUT) == 0) {
-        return;
+/* Serial output. Timer A clocks CNT, which changes two cycles after an underflow; a byte takes
+ * sixteen changes and raises the flag at the fifteenth, as its last bit goes out. An underflow in
+ * the cycle after another is lost, and so are all that follow without a gap, so a latch of zero
+ * moves CNT once. The SP pin is not connected to anything here, so no data is kept. The rules
+ * were checked against the VICE project's cia-sdr test programs and the behaviour of its CIA. */
+static void serial_tick(C64Cia* cia, bool underflow) {
+    /* serial_edge holds the last two cycles' requests, two bits each. */
+    const unsigned last = cia->serial_edge & 3u;
+    const unsigned edge = cia->serial_edge >> 2;
+    unsigned next = EDGE_NONE;
+    if (underflow && (cia->a.control & CRA_SERIAL_OUT) != 0 &&
+        (cia->serial_left != 0 || cia->serial_pending)) {
+        next = last == EDGE_NONE ? EDGE_TOGGLE : EDGE_SKIP;
     }
-    if (cia->serial_left == 0 && cia->serial_pending) {
-        cia->serial_left = 16;
-        cia->serial_pending = false;
+    cia->serial_edge = (last << 2) | next;
+    /* A written byte reaches an idle shift register a cycle later. One written after the flag
+     * goes in behind the last half cycle; any other waits for the flag. */
+    if (cia->serial_write) {
+        cia->serial_write = false;
+        if (cia->serial_left == 0) {
+            cia->serial_left = 16;
+        } else if (cia->serial_left == 1) {
+            cia->serial_left = 17;
+        } else {
+            cia->serial_pending = true;
+        }
     }
-    if (cia->serial_left != 0 && --cia->serial_left == 1) {
-        cia->serial_pipe |= 1u;
+    if (edge == EDGE_TOGGLE) {
+        cia->cnt = true;
+        if (cia->serial_left != 0 && (--cia->serial_left & 1u) != 0) {
+            cia->cnt = false;
+            if (cia->serial_left == 1) {
+                cia->serial_pipe |= 1u;
+                if (cia->serial_pending) {
+                    cia->serial_pending = false;
+                    cia->serial_left = 17;
+                }
+            }
+        }
     }
+    cia->cnt_history = ((cia->cnt_history << 1) | (cia->cnt ? 1u : 0u)) & CNT_HISTORY;
+    if (cia->serial_pipe & SERIAL_FLAG_STAGE) {
+        cia->flags |= FLAG_SERIAL;
+    }
+    cia->serial_pipe = (cia->serial_pipe << 1) & SERIAL_STAGES;
+}
+
+/* Turning the port around drops what was being shifted, and can raise the flag: in mid byte, or
+ * on the way back after CNT was caught low or about to change. */
+static void turn_serial_port(C64Cia* cia, bool to_output) {
+    const bool mid_byte = (cia->serial_left > 1 && cia->serial_left < 15) ||
+                          (cia->serial_left == 15 && (cia->cnt_history & 4u) == 0);
+    bool raise = mid_byte;
+
+    if (!to_output) {
+        cia->serial_cut = (cia->cnt_history & 6u) != 6u ||
+                          (cia->serial_left != 2 && (cia->serial_edge >> 2) == EDGE_TOGGLE);
+    } else if (cia->serial_cut) {
+        cia->serial_cut = false;
+        raise = true;
+    }
+    if (raise) {
+        cia->serial_pipe |= 2u; /* as far along as a flag raised in this cycle */
+    }
+    cia->serial_left = 0;
+    cia->serial_pending = false;
+    cia->serial_edge = EDGE_NONE;
+    cia->cnt = true;
 }
 
 void c64_cia_tick(C64Cia* cia) {
@@ -204,7 +264,6 @@ void c64_cia_tick(C64Cia* cia) {
         if ((cia->b.control & (CRB_FROM_TA | CR_START)) == (CRB_FROM_TA | CR_START)) {
             cia->b.count_pipe |= 2u;
         }
-        serial_underflow(cia);
     }
     /* The 6526 loses a timer B flag that would be set in the cycle after the interrupt register
      * was read. The interrupt it causes still happens. */
@@ -218,11 +277,7 @@ void c64_cia_tick(C64Cia* cia) {
     }
     cia->icr_read = false;
     clock_tick(cia);
-
-    if (cia->serial_pipe & SERIAL_FLAG_STAGE) {
-        cia->flags |= FLAG_SERIAL;
-    }
-    cia->serial_pipe = (cia->serial_pipe << 1) & SERIAL_STAGES;
+    serial_tick(cia, a);
 
     if (cia->irq_pipe & 2u) {
         cia->irq = true;
@@ -403,7 +458,7 @@ void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value) {
         case REG_SERIAL:
             cia->serial = value;
             if (cia->a.control & CRA_SERIAL_OUT) {
-                cia->serial_pending = true;
+                cia->serial_write = true;
             }
             break;
         case REG_ICR:
@@ -414,10 +469,8 @@ void c64_cia_write(C64Cia* cia, unsigned reg, C64Byte value) {
             }
             break;
         case REG_CRA:
-            /* Turning the port around drops what was being shifted. */
             if ((value ^ cia->a.control) & CRA_SERIAL_OUT) {
-                cia->serial_left = 0;
-                cia->serial_pending = false;
+                turn_serial_port(cia, (value & CRA_SERIAL_OUT) != 0);
             }
             write_control(&cia->a, false, value);
             break;
@@ -474,6 +527,11 @@ void c64_cia_save_state(const C64Cia* cia, C64StateWriter* writer) {
     c64_state_put_bool(writer, cia->serial_pending);
     c64_state_put_u32(writer, cia->serial_pipe);
     c64_state_put_bool(writer, cia->icr_read);
+    c64_state_put_bool(writer, cia->serial_write);
+    c64_state_put_u32(writer, cia->serial_edge);
+    c64_state_put_bool(writer, cia->cnt);
+    c64_state_put_u32(writer, cia->cnt_history);
+    c64_state_put_bool(writer, cia->serial_cut);
 }
 
 bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader, uint16_t version) {
@@ -491,14 +549,35 @@ bool c64_cia_load_state(C64Cia* cia, C64StateReader* reader, uint16_t version) {
     cia->clock.cycles = c64_state_get_u32_max(reader, cia->clock.cycles_per_tick);
     cia->clock.mains_ticks = c64_state_get_u32_max(reader, 6);
     cia->serial = c64_state_get_u8(reader);
-    cia->serial_left = c64_state_get_u32_max(reader, 16);
+    cia->serial_left = c64_state_get_u32_max(reader, 17);
     cia->flags = c64_state_get_u8(reader);
     cia->mask = c64_state_get_u8(reader);
     cia->irq_pipe = c64_state_get_u32_max(reader, 3);
     cia->irq = c64_state_get_bool(reader);
     /* Version 1 ends here: no byte could be waiting behind the one being shifted. */
     cia->serial_pending = version > 1 && c64_state_get_bool(reader);
-    cia->serial_pipe = version > 1 ? c64_state_get_u32_max(reader, SERIAL_STAGES) : 0;
+    /* Version 2's flag pipeline was two stages longer. */
+    cia->serial_pipe =
+        version > 1 ? c64_state_get_u32_max(reader, version > 2 ? SERIAL_STAGES : 0x1F) : 0;
     cia->icr_read = version > 1 && c64_state_get_bool(reader);
+    /* A version 2 flag further along than the pipeline now reaches is brought forward. */
+    if (version < 3 && cia->serial_pipe > SERIAL_STAGES) {
+        cia->serial_pipe = SERIAL_FLAG_STAGE;
+    }
+    cia->serial_write = version > 2 && c64_state_get_bool(reader);
+    cia->serial_edge = version > 2 ? c64_state_get_u32_max(reader, 0x0F) : EDGE_NONE;
+    cia->cnt = version > 2 ? c64_state_get_bool(reader) : true;
+    cia->cnt_history = version > 2 ? c64_state_get_u32_max(reader, CNT_HISTORY) : CNT_HISTORY;
+    cia->serial_cut = version > 2 && c64_state_get_bool(reader);
+    if (version < 3) {
+        /* An odd count is a low half cycle, and a byte waiting for an idle register has not
+         * been loaded yet. */
+        cia->cnt = (cia->serial_left & 1u) == 0;
+        cia->cnt_history = cia->cnt ? CNT_HISTORY : 0;
+        if (cia->serial_pending && cia->serial_left == 0) {
+            cia->serial_pending = false;
+            cia->serial_write = true;
+        }
+    }
     return !reader->error;
 }

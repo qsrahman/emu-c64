@@ -61,16 +61,21 @@ Modelled: both timers with their start, reload and underflow delays (after Wolfg
 Software Model of the CIA6526"), one-shot, force load, a latch written in the cycle of a reload, timer B counting timer A, the 6526
 losing a timer B flag when the interrupt register was read a cycle before, output on port B,
 the interrupt registers with the line falling a cycle after the flag, the time-of-day clock and
-alarm (digits that are not BCD, AM and PM, the mains divider), serial output's timing with a
-second byte waiting, the ports with the keyboard matrix (including ghosting) and joysticks, the VIC bank and the
-serial bus lines.
+alarm (digits that are not BCD, AM and PM, the mains divider), serial output (below), the ports
+with the keyboard matrix (including ghosting) and joysticks, the VIC bank and the serial bus
+lines.
 
 The serial lines are now shared with the 1541 when one is attached (see below).
 
-Approximate or missing: the CNT and FLAG pins (nothing drives them), serial input, what the serial
-register does when a transfer is interrupted, and the 6526A. The serial flag is set four cycles
-after the fifteenth timer A underflow, which `cia-sdr-init` and `cia-sdr-delay` expect; the
-`cia-sdr-icr` programs expect it at the sixteenth with other latch values, and fail.
+Serial output: CNT changes two cycles after a timer A underflow, the flag rises with the fifteenth
+change, an underflow right after another is lost (so a latch of zero moves CNT once), and turning
+the port around in mid byte raises the flag. These follow the `cia-sdr` programs, all of which pass,
+and the behaviour of VICE's CIA, whose source was read for it; no code was copied.
+
+Approximate or missing: the CNT and FLAG pins (nothing outside drives them), the SP pin and serial
+input, and the 6526A. Three test programs still fail: `dd0dtest`, not diagnosed, and the two
+`cia-sp-test` programs for the older chip, where one read of the interrupt register differs by a
+cycle or so.
 
 ## VIA 6522 and the 1541's clock
 
@@ -144,11 +149,11 @@ a fixed pattern keeps runs repeatable.
 [VICE test suite](https://github.com/libsidplayfp/VICE-testprogs) (checkout `e7aa2aa`) that apply
 to a 6569 or 6567R8, a 6526, a 6581 or 8580 and a 1541 with a D64 disk. Screenshot tests compare
 every pixel with VICE's reference image.
-The programs are not part of this repository. Results on 2026-12-21:
+The programs are not part of this repository. Results on 2026-12-22:
 
 | Group | Passing |
 |---|---|
-| CIA | 88 / 124 |
+| CIA | 121 / 124 |
 | CPU | 94 / 114 |
 | Drive | 34 / 40 |
 | Interrupts | 28 / 29 |
@@ -156,13 +161,12 @@ The programs are not part of this repository. Results on 2026-12-21:
 | SID | 34 / 167 |
 | VIC-II, exit code | 22 / 33 |
 | VIC-II, screenshot | 178 / 199 |
-| **Total** | **770 / 1000** |
+| **Total** | **803 / 1000** |
 
 The largest known causes of failure:
 
 - the SID: 113 of its failures are programs that test how combined waveforms write back into the
   noise register, which is not modeled, and most of the rest read combined waveforms or noise;
-- the CIA serial shift register;
 - the drive: unmapped drive addresses reading 0 rather than the open bus, 42-track images, which
   are not loaded, and `rpm3`, which times out;
 - the VIC-II items listed above;
