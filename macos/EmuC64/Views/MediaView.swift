@@ -89,19 +89,25 @@ struct MediaView: View {
                     Button("Insert in Drive") { Task { await model.insertDisk(url) } }
                         .help("Put this disk in the 1541, so programs can load from it")
                 }
+                Button("Run") { run(selected, on: media) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!isProgram(selected, on: media))
+                    .help("Restart the machine and load the selected program")
                 Button("Eject") { model.ejectMedia() }
             }
             if let state = driveState {
                 Label(state, systemImage: "opticaldiscdrive")
                     .font(.caption)
             }
-            Text("Double-click a program to run it from here. A program that loads more files "
+            Text("Double-click a program, or select it and press Return, to run it from here. A program that loads more files "
                 + "needs the disk in the drive.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .padding(10)
     }
+
+    private var selected: Set<Int> { selection.map { [$0] } ?? [] }
 
     /// The mounted file is the disk in the drive.
     private var inDrive: Bool {

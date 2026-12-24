@@ -34,6 +34,13 @@ In both:
 clicked again. **Machine > Type Clipboard Text** (⇧⌘V) types pasted text through the KERNAL's
 keyboard buffer, so it works with BASIC and programs that read the keyboard through the KERNAL.
 
+## Your own keys
+
+**Settings > Input > Your own keys** sets any Mac key to press any C64 key, in both mappings: click
+**Choose a Mac key**, press it, pick the C64 key and click **Add**. Shift on the Mac still shifts.
+Modifier keys (Shift, Control, Option) and ⌘ combinations cannot be remapped, and while the keyboard
+is a joystick its five keys stay the joystick.
+
 ## Joysticks
 
 Each control port takes nothing, the keyboard (arrows and Space, or W, A, S, D and Space) or a game controller, set in
@@ -90,7 +97,8 @@ The `input` object of `config.json`:
   "button_map": { "a": "fire", "b": "fire", "x": "fire", "y": "none" },
   "autofire": false,
   "autofire_rate": 10,
-  "paddles_reversed": false
+  "paddles_reversed": false,
+  "key_map": [{ "mac_key": 48, "mac_name": "Tab", "c64_key": "run-stop" }]
 }
 ```
 
@@ -108,5 +116,4 @@ while keys are held can type something else. Port 1 also types on its own.
 
 ## Not supported
 
-Light pens and a full key-by-key editor for the C64 keyboard (only the keyboard joystick's keys and the
-controller's buttons can be changed).
+Light pens, saved sets of key mappings to switch between, and remapping the modifier keys.

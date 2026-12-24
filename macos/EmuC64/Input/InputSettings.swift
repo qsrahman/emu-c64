@@ -41,6 +41,8 @@ struct InputSettings: Equatable, Sendable {
     var autofireRate = 10
     /// Moving the pointer to the right turns the paddles the other way.
     var paddlesReversed = false
+    /// Mac keys the user has set, at most one entry for each.
+    var keyMap: [KeyOverride] = []
     static let autofireRates = 1...25
 
     init() {}
@@ -66,6 +68,13 @@ struct InputSettings: Equatable, Sendable {
             // Before the buttons could be set, B could push up.
             buttonMap[.b] = .up
         }
+        // An unknown C64 key is dropped; the last entry for a Mac key wins.
+        for entry in configuration?.keyMap ?? [] {
+            if let found = C64KeyID.named.first(where: { $0.name == entry.key }) {
+                setOverride(
+                    KeyOverride(keyCode: entry.macKey, macName: entry.macName, key: found.key))
+            }
+        }
         autofire = configuration?.autofire ?? false
         paddlesReversed = configuration?.paddlesReversed ?? false
         autofireRate = min(
@@ -82,7 +91,19 @@ struct InputSettings: Equatable, Sendable {
                 uniqueKeysWithValues: PadButton.allCases.map {
                     ($0.rawValue, (buttonMap[$0] ?? .none).rawValue)
                 }),
-            keyboardJoystick: keyboardJoystick.rawValue)
+            keyboardJoystick: keyboardJoystick.rawValue,
+            keyMap: keyMap.compactMap { entry in
+                C64KeyID.named.first { $0.key == entry.key }.map {
+                    Configuration.KeyMapping(
+                        macKey: entry.keyCode, macName: entry.macName, key: $0.name)
+                }
+            })
+    }
+
+    /// Adds an override in place of any the Mac key already had.
+    mutating func setOverride(_ override: KeyOverride) {
+        keyMap.removeAll { $0.keyCode == override.keyCode }
+        keyMap.append(override)
     }
 
     mutating func swapPorts() {

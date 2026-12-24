@@ -8,6 +8,9 @@
   (before, 34).
 - Fix: the VIC-II's memory refresh reads count down as on the chip, which a program can see on the
   data bus.
+- Keyboard: **Settings > Input > Your own keys** sets any Mac key to press any C64 key.
+- The Media window has a Run button, and Return runs the selected program.
+- An error message over the picture can be dismissed.
 - Save states from this version cannot be opened by older versions; older states still load.
 
 ## 0.7.15

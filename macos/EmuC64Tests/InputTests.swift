@@ -335,3 +335,44 @@ final class KeyPacerTests: XCTestCase {
         XCTAssertEqual(presses, 200)
     }
 }
+
+final class KeyOverrideTests: XCTestCase {
+    func testAnOverrideComesBeforeBothProfilesAndKeepsTheMacsShift() {
+        var mapper = KeyboardMapper()
+        mapper.overrides = [48: .runStop]  // Tab, which means nothing by itself in symbolic
+        for profile in KeyboardProfile.allCases {
+            mapper.releaseAll()
+            mapper.profile = profile
+            mapper.modifiers.leftShift = true
+            XCTAssertTrue(mapper.keyDown(48, characters: "\t"))
+            XCTAssertEqual(mapper.pressed, [.runStop, .leftShift])
+            mapper.keyUp(48)
+            XCTAssertEqual(mapper.pressed, [.leftShift])
+        }
+    }
+
+    func testTheKeyMapIsKeptAndUnknownKeysAreDropped() {
+        var settings = InputSettings()
+        settings.setOverride(KeyOverride(keyCode: 48, macName: "Tab", key: .runStop))
+        settings.setOverride(KeyOverride(keyCode: 48, macName: "Tab", key: .commodore))
+        XCTAssertEqual(settings.keyMap.map(\.key), [.commodore])
+        XCTAssertEqual(InputSettings(settings.configuration), settings)
+
+        var configuration = settings.configuration
+        configuration.keyMap?.append(
+            Configuration.KeyMapping(macKey: 50, macName: "`", key: "no-such-key"))
+        XCTAssertEqual(InputSettings(configuration), settings)
+    }
+
+    func testEveryC64KeyHasOneName() {
+        XCTAssertEqual(Set(C64KeyID.named.map(\.key)), Set(C64KeyID.all))
+        XCTAssertEqual(C64KeyID.named.count, C64KeyID.all.count)
+        XCTAssertEqual(Set(C64KeyID.named.map(\.name)).count, C64KeyID.named.count)
+    }
+
+    func testMacKeysAreNamed() {
+        XCTAssertEqual(KeyName.name(keyCode: 48, characters: "\t"), "Tab")
+        XCTAssertEqual(KeyName.name(keyCode: 0, characters: "a"), "A")
+        XCTAssertEqual(KeyName.name(keyCode: 83, characters: "1"), "Keypad 1")
+    }
+}

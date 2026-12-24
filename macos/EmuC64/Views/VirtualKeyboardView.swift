@@ -73,6 +73,7 @@ struct VirtualKeyboardView: View {
                         }
                         .tint(latched.contains(key.code) ? .accentColor : nil)
                         .accessibilityLabel(key.label)
+                        .accessibilityAddTraits(latched.contains(key.code) ? .isSelected : [])
                     }
                 }
             }

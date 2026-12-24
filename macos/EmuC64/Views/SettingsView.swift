@@ -187,6 +187,7 @@ private struct InputSettingsView: View {
                     + "Page Up or F9 is RESTORE."
             )
             .foregroundStyle(.secondary)
+            KeyMapSection(model: model)
             Picker("Control port 1", selection: binding(\.port1)) {
                 ForEach(PortDevice.allCases, id: \.self) { Text($0.title).tag($0) }
             }

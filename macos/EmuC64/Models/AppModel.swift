@@ -293,6 +293,10 @@ final class AppModel {
         }
     }
 
+    func dismissActionError() {
+        actionError = nil
+    }
+
     func setInputSettings(_ new: InputSettings) {
         inputSettings = new
         configuration.input = new.configuration

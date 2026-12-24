@@ -37,11 +37,13 @@ final class InputController {
 
     func apply(_ new: InputSettings) {
         // A key held across a profile change could otherwise never be released.
-        if new.profile != settings.profile {
+        if new.profile != settings.profile || new.keyMap != settings.keyMap {
             mapper.releaseAll()
         }
         settings = new
         mapper.profile = new.profile
+        mapper.overrides = Dictionary(
+            new.keyMap.map { ($0.keyCode, $0.key) }, uniquingKeysWith: { _, last in last })
         joystickKeys = [:]
         if mouseCaptured && mousePort == nil {
             setMouseCaptured(false)

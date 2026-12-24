@@ -145,8 +145,18 @@ private struct ProblemList: View {
         if !problems.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(problems, id: \.self) { problem in
-                    Label(problem, systemImage: "exclamationmark.triangle")
-                        .textSelection(.enabled)
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(problem, systemImage: "exclamationmark.triangle")
+                            .textSelection(.enabled)
+                        // What an action reported can be put away; the rest lasts while it is true.
+                        if problem == model.actionError {
+                            Spacer()
+                            Button("Dismiss", systemImage: "xmark") { model.dismissActionError() }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .help("Dismiss")
+                        }
+                    }
                 }
                 if !model.missingFirmware.isEmpty {
                     Button("Set Up Firmware…") { model.showingSetup = true }

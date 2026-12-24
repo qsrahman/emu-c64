@@ -18,6 +18,8 @@ struct KeyboardMapper {
 
     var profile = KeyboardProfile.symbolic
     var modifiers = Modifiers()
+    /// The user's own keys, which come before both profiles. Shift stays as the Mac has it.
+    var overrides: [UInt16: C64KeyID] = [:]
     private var held: [Binding] = []
 
     /// `characters` is what the key types with Shift applied and other modifiers ignored. Returns
@@ -57,6 +59,9 @@ struct KeyboardMapper {
     }
 
     private func binding(for keyCode: UInt16, characters: String) -> Binding? {
+        if let key = overrides[keyCode] {
+            return Binding(keyCode: keyCode, key: key, shift: nil)
+        }
         if let (key, shift) = Self.special[keyCode] {
             return Binding(keyCode: keyCode, key: key, shift: shift)
         }

@@ -422,7 +422,7 @@ Generate SID PCM in C based on emulated time and play it through a safe native m
 
 ## 10. Phase 6 — CPU/VIC-II timing and compatibility ✅ Done
 
-**Status (2026-12-14): ✅ done.** 603 of 793 applicable VICE test programs passed then (770 of 1000 on 2026-12-21); the emulator is not cycle-accurate ([docs/timing.md](docs/timing.md)). Mode and pointer write delays, FLD, interrupt timing around DMA and the CIA serial port and time of day remain open. Phase 8 made mid-instruction state restorable.
+**Status (2026-12-14): ✅ done.** 603 of 793 applicable VICE test programs passed then (952 of 1000 on 2026-12-25); the emulator is not cycle-accurate ([docs/timing.md](docs/timing.md)). Pointer write delays, FLD by late writes and some mode-change pixels remain open ([docs/timing.md](docs/timing.md)). Phase 8 made mid-instruction state restorable.
 
 ### Objective
 
@@ -583,7 +583,7 @@ Implement portable state serialization and a useful native debugger without expo
 
 ## 13. Phase 9 — Full 1541 drive emulation ✅ Done
 
-**Status (2026-12-20): ✅ done.** 34 of 40 applicable VICE drive test programs pass, the VIA ones among them ([docs/timing.md](docs/timing.md#test-programs)). The disk is byte-accurate, not bit-accurate. Open: unmapped addresses read 0 rather than the open bus, 42-track images are not loaded, and `rpm3` and `drive-emu-check` fail.
+**Status (2026-12-20): ✅ done.** 39 of 40 applicable VICE drive test programs pass (2026-12-25) ([docs/timing.md](docs/timing.md#test-programs)). The disk is byte-accurate, not bit-accurate. Open: `drive-emu-check` fails, as the read head's inertia is not modelled.
 
 ### Objective
 
@@ -632,7 +632,7 @@ Emulate the disk drive as a separate computer and communicate with the C64 throu
 
 ## 14. Phase 10 — Accuracy, polish, and release hardening
 
-**Status (2026-12-22): partly done.** Releases are published up to 0.7.14, ad hoc signed. Open: Developer ID signing and notarization, measurements on named hardware, and the items in [docs/release.md](docs/release.md#not-done).
+**Status (2026-12-25): partly done.** Releases are published up to 0.7.15, ad hoc signed. Open: Developer ID signing and notarization, measurements on named hardware, and the items in [docs/release.md](docs/release.md#not-done).
 
 ### Objective
 
@@ -640,14 +640,24 @@ Improve accuracy where evidence justifies it, finish the macOS experience, and m
 
 ### Work packages
 
-**10.1 Hardware accuracy**
+**10.1 Hardware accuracy** ⚠️ Partly done
 
-- Improve VIC-II revision differences and undocumented behavior.
-- Improve SID model differences, filters, combined waveforms, and nonlinear behavior.
-- Expand cartridge profiles and drive GCR behavior where required.
-- Add regressions before behavior changes and update test evidence.
+- Improve VIC-II revision differences and undocumented behavior. (Undocumented behavior is improved
+  as the VICE tests showed it wrong; the 6567R56A and 8565/8562 revisions are not modelled.)
+- Improve SID model differences, filters, combined waveforms, and nonlinear behavior. (Noise
+  writeback, the noise timing and the 8580's waveform delay are done, 147 of 167 SID programs;
+  filters, combined waveforms and nonlinear behavior are open.)
+- Expand cartridge profiles and drive GCR behavior where required. (Cartridges are postponed with
+  CRT support; no tested software has needed more of the drive.)
+- ✅ Add regressions before behavior changes and update test evidence.
 
 **10.2 macOS application polish**
+
+⚠️ Partly done. Done: the debugger's Step Out, editing while paused, and conditional and event
+breakpoints (0.7.15); a key-by-key mapping editor, a keyboard-usable Run in the Media window,
+dismissable errors and the on-screen keyboard's held state for VoiceOver. Open: saved keyboard
+profiles, choosing among several game controllers, and a full VoiceOver and keyboard-only pass,
+which has not been done.
 
 - Refine native menus, commands, toolbar, settings, media/ROM managers, debugger, and save-state UI.
 - Improve keyboard mappings/profile editor and controller preferences.

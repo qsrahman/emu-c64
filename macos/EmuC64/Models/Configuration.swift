@@ -52,6 +52,18 @@ struct Configuration: Codable, Equatable {
         }
     }
 
+    struct KeyMapping: Codable, Equatable {
+        var macKey: UInt16
+        var macName: String
+        var key: String
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case macKey = "mac_key"
+            case macName = "mac_name"
+            case key = "c64_key"
+        }
+    }
+
     struct Input: Codable, Equatable {
         var keyboardProfile: String?
         var port1: String?
@@ -63,6 +75,7 @@ struct Configuration: Codable, Equatable {
         var paddlesReversed: Bool?
         var buttonMap: [String: String]?
         var keyboardJoystick: String?
+        var keyMap: [KeyMapping]?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case keyboardProfile = "keyboard_profile"
@@ -75,6 +88,7 @@ struct Configuration: Codable, Equatable {
             case paddlesReversed = "paddles_reversed"
             case buttonMap = "button_map"
             case keyboardJoystick = "keyboard_joystick"
+            case keyMap = "key_map"
         }
     }
 
