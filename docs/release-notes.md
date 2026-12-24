@@ -1,6 +1,8 @@
 # Release notes
 
-## Unreleased
+## 0.7.16
+
+More accurate sound, and your own keyboard mappings.
 
 - Sound: the SID's noise generator now behaves much more like the chip: other waveforms combined with
   it wear it away, the test bit refills it slowly, and it shifts two cycles late. The 8580's sawtooth
