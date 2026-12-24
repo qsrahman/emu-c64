@@ -649,15 +649,15 @@ static void test_mutated_states_are_refused_or_run_safely(void) {
 }
 
 /* Version 1 of the CPU section ended one byte earlier, of the CIA sections seventeen, and of the VIC-II
- * section 25. A state saved then must still load. */
+ * section 26. A state saved then must still load. */
 static void test_version_1_chip_sections_still_load(void) {
     enum {
         HEADER = 24,
         SECTION = 16,
         CPU_ADDED = 1,
         CIA_ADDED = 17,
-        VIC_ADDED = 25,
-        SID_ADDED = 27
+        VIC_ADDED = 26,
+        SID_ADDED = 27 + 27 /* versions 2 and 3 */
     };
     Rig rig;
     size_t length;

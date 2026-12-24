@@ -1,5 +1,15 @@
 # Release notes
 
+## Unreleased
+
+- Sound: the SID's noise generator now behaves much more like the chip: other waveforms combined with
+  it wear it away, the test bit refills it slowly, and it shifts two cycles late. The 8580's sawtooth
+  and triangle are a cycle late, as on the chip. The VICE SID test programs now pass 147 of 167
+  (before, 34).
+- Fix: the VIC-II's memory refresh reads count down as on the chip, which a program can see on the
+  data bus.
+- Save states from this version cannot be opened by older versions; older states still load.
+
 ## 0.7.15
 
 More debugger features, and more accurate chips and drive.

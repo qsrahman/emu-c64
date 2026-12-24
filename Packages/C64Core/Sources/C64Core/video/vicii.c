@@ -13,6 +13,7 @@ enum {
     C64_VIC_EXPAND = 1 << 6,    /* toggle the Y expansion flip-flops */
     C64_VIC_SPRITE_ON = 1 << 7, /* turn sprite display on or off */
     C64_VIC_UPDATE_RC = 1 << 8, /* end of the character row */
+    C64_VIC_REFRESH = 1 << 9,   /* one of the line's five DRAM refresh reads */
 };
 
 enum {
@@ -69,6 +70,9 @@ static void build_table(C64VicII* vic, bool ntsc) {
         cycle->sprite_tail = -1;
         /* X is 0 at cycle 14. Before it the values continue from the end of the line. */
         cycle->x = (uint16_t)(c >= 14 ? 8 * (c - 14) : (ntsc ? 512u : 504u) - 8 * (14 - c));
+        if (c >= 11 && c <= 15) {
+            cycle->actions |= C64_VIC_REFRESH;
+        }
         if (c >= 12 && c <= 54) {
             cycle->actions |= C64_VIC_BA_LINE;
         }
@@ -114,6 +118,7 @@ void c64_vicii_init(C64VicII* vic, bool ntsc, const C64VicMemory* memory) {
 void c64_vicii_reset(C64VicII* vic) {
     vic->cycle = 0;
     vic->line = 0;
+    vic->refresh = 0xFF;
     memset(vic->registers, 0, sizeof vic->registers);
     memset(vic->matrix, 0, sizeof vic->matrix);
     memset(vic->sprites, 0, sizeof vic->sprites);
@@ -472,6 +477,7 @@ static void advance_position(C64VicII* vic) {
     vic->cycle = 1;
     if (++vic->line == vic->lines) {
         vic->line = 0;
+        vic->refresh = 0xFF;
         vic->vc_base = 0;
         vic->den_seen = false;
         vic->lp_triggered = false;
@@ -902,8 +908,11 @@ void c64_vicii_tick(C64VicII* vic) {
         vic->data_bus = (C64Byte)sprite->data;
     } else if (actions & C64_VIC_G_ACCESS) {
         graphics_access(vic, display);
+    } else if (actions & C64_VIC_REFRESH) {
+        /* DRAM refresh counts down through page $3F, starting over each frame. */
+        vic->data_bus = fetch(vic, 0x3F00u | vic->refresh--);
     } else {
-        vic->data_bus = fetch(vic, 0x3FFF); /* idle and refresh */
+        vic->data_bus = fetch(vic, 0x3FFF); /* idle */
     }
 
     /* Second half. */
@@ -1033,6 +1042,7 @@ void c64_vicii_save_state(const C64VicII* vic, C64StateWriter* writer) {
     c64_state_put_u8(writer, vic->sprite_collisions_drawn);
     c64_state_put_u8(writer, vic->background_collisions_drawn);
     c64_state_put_u8(writer, vic->control1_before); /* added in version 5 */
+    c64_state_put_u8(writer, vic->refresh);         /* added in version 6 */
 }
 
 /* Version 1 counted a sprite's pixels and read the sprite registers as they were written. */
@@ -1142,6 +1152,7 @@ bool c64_vicii_load_state(C64VicII* vic, C64StateReader* reader, uint16_t versio
     vic->sprite_collisions_drawn = version >= 4 ? c64_state_get_u8(reader) : 0;
     vic->background_collisions_drawn = version >= 4 ? c64_state_get_u8(reader) : 0;
     vic->control1_before = version >= 5 ? c64_state_get_u8(reader) : vic->registers[REG_CONTROL1];
+    vic->refresh = version >= 6 ? c64_state_get_u8(reader) : 0xFF;
     if (version < 2) {
         vic->vertical_set = vic->vertical_border;
     }

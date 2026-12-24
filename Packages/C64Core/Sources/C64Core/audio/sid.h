@@ -17,11 +17,14 @@ typedef enum C64SidEnvelope {
 } C64SidEnvelope;
 
 typedef struct C64SidVoice {
-    uint32_t phase; /* 24 bits */
-    uint32_t noise; /* 23-bit shift register */
-    bool msb_rose;  /* the accumulator's top bit went 0 to 1 this cycle */
-    uint16_t held;  /* 12 bits: the output while no waveform is selected */
-    uint32_t fade;  /* cycles until that drains to zero */
+    uint32_t phase;      /* 24 bits */
+    uint32_t wave_phase; /* the accumulator a cycle ago */
+    uint32_t noise;      /* 23-bit shift register */
+    uint32_t noise_fade; /* cycles of test left until the register has filled with ones */
+    C64Byte shift_wait;  /* cycles until the noise register shifts */
+    bool msb_rose;       /* the accumulator's top bit went 0 to 1 this cycle */
+    uint16_t held;       /* 12 bits: the output while no waveform is selected */
+    uint32_t fade;       /* cycles until that drains to zero */
     uint16_t frequency;
     uint16_t pulse_width; /* 12 bits */
     C64Byte control;
@@ -76,12 +79,15 @@ void c64_sid_set_sample_rate(C64Sid* sid, uint32_t sample_rate);
 /* One CPU cycle. Returns true and stores a sample when one is due. */
 bool c64_sid_tick(C64Sid* sid, int16_t* sample);
 
-/* reg is mirrored every 32 bytes. Reading has no side effects. */
+/* reg is mirrored every 32 bytes. Reading has no side effects; a read by the CPU is reported
+ * separately, as what a readable register drives onto the bus stays there. */
 C64Byte c64_sid_read(const C64Sid* sid, unsigned reg);
+void c64_sid_note_read(C64Sid* sid, unsigned reg, C64Byte value);
 void c64_sid_write(C64Sid* sid, unsigned reg, C64Byte value);
 
-/* Version 2 added what lags in the envelope and the held waveform output. */
-#define C64_SID_STATE_VERSION 2u
+/* Version 2 added what lags in the envelope and the held waveform output, version 3 the noise
+ * register's fade under the test bit. */
+#define C64_SID_STATE_VERSION 3u
 
 /* Save states. What the host chooses (sample rate, muted voices) and the model (6581 or 8580,
  * clock) are not state. The load fills *sid, which must be a copy of the live chip, and returns

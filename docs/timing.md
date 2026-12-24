@@ -40,6 +40,7 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
   pixel of that cycle, at offsets fitted to the VICE `videomode` reference images;
 - collisions reaching `$D01E`, `$D01F` and their interrupts a cycle after their pixels;
 - the Y expansion flip-flops toggling after a `$D017` write in cycle 55 is made;
+- the five DRAM refresh reads of each line, counting down from `$3FFF` at the start of a frame;
 - raster and collision interrupts, and the last fetch left on the data bus.
 
 Not modelled or approximate:
@@ -50,7 +51,7 @@ Not modelled or approximate:
   differ from the references;
 - FLD by late `$D011` writes, and some sprite corner cases (`spritevssprite`, and two pixels of
   `sb_sprite_fetch`);
-- refresh addresses (refresh cycles read `$3FFF`), the 6567R56A and the 8565/8562;
+- the 6567R56A and the 8565/8562;
 - the palette is a fixed table, without PAL color blending.
 
 ## CPU stalls
@@ -121,6 +122,9 @@ Modelled: the three oscillators with triangle, sawtooth, pulse and noise, sync a
 the test bit, the envelopes with their exponential fall, the rate-counter delay bug and the cycle or
 two by which gate writes and steps lag, the oscillators' power-on value, the output a voice with no
 waveform holds until it drains, the
+noise register's two-cycle shift, its slow fill under the test bit and the wear that other waveforms
+combined with it write back, the 8580's one-cycle delay on sawtooth and triangle, what a readable
+register leaves on the bus, the
 low/band/high-pass filter with resonance and routing, voice 3 off, volume (audible as samples on the
 6581), and reading voice 3's oscillator and envelope.
 
@@ -129,8 +133,10 @@ Approximate or missing:
 - **Filter:** a digital state-variable filter. The 6581 cutoff curve is a smooth stand-in; real chips
   differ from each other and distort.
 - **Combined waveforms** are the AND of the selected ones.
-- **Noise:** the test bit resets the register at once, and combined waveforms do not write back into
-  it, so it does not decay or lock up as the real one can.
+- **Noise writeback:** what is written back is the AND above, so with a moving accumulator it can
+  differ from a real chip. Whether letting go of the test bit writes back first follows a rule fitted
+  to the readings in VICE's `wb_testsuite`; it matches 121 of the 128 cases, and the rest vary on
+  real chips too.
 - **Drain time** of a voice with no waveform: about 0.1 s on the 6581 and 1 s on the 8580, where real
   chips vary widely.
 - No external input or paddles.
@@ -156,26 +162,27 @@ a fixed pattern keeps runs repeatable.
 [VICE test suite](https://github.com/libsidplayfp/VICE-testprogs) (checkout `e7aa2aa`) that apply
 to a 6569 or 6567R8, a 6526, a 6581 or 8580 and a 1541 with a D64 disk. Screenshot tests compare
 every pixel with VICE's reference image.
-The programs are not part of this repository. Results on 2026-12-22:
+The programs are not part of this repository. Results on 2026-12-25:
 
 | Group | Passing |
 |---|---|
 | CIA | 121 / 124 |
-| CPU | 94 / 114 |
-| Drive | 34 / 40 |
+| CPU | 114 / 114 |
+| Drive | 39 / 40 |
 | Interrupts | 28 / 29 |
-| Lorenz 2.15 | 292 / 294 |
-| SID | 34 / 167 |
-| VIC-II, exit code | 28 / 33 |
+| Lorenz 2.15 | 293 / 294 |
+| SID | 147 / 167 |
+| VIC-II, exit code | 30 / 33 |
 | VIC-II, screenshot | 180 / 199 |
-| **Total** | **811 / 1000** |
+| **Total** | **952 / 1000** |
 
 The largest known causes of failure:
 
-- the SID: 113 of its failures are programs that test how combined waveforms write back into the
-  noise register, which is not modeled, and most of the rest read combined waveforms or noise;
+- the SID: programs that compare combined waveforms with readings from real chips, which the AND
+  does not reproduce, and a few noise and envelope timing details;
+- the VIC-II items listed above (the `videomode1` and `videomode2` screenshots are marked unsafe
+  references in the test list);
 - the drive: `drive-emu-check`, which needs the inertia of the read head to be modeled;
-- the VIC-II items listed above;
 - two interrupt tests: Lorenz `cia1tab`, and `ackraster`, which appears to depend on the CIA timer's
   phase when it starts.
 

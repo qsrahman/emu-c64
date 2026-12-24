@@ -17,7 +17,14 @@ enum {
 enum { MODE_LOW = 0x10, MODE_BAND = 0x20, MODE_HIGH = 0x40, MODE_VOICE3_OFF = 0x80 };
 
 #define PHASE_MASK 0xFFFFFFu
+/* The noise register after the reset line: all ones, then the shift that letting go makes. */
 #define NOISE_RESET 0x7FFFFEu
+#define NOISE_MASK 0x7FFFFFu
+#define SHIFT_WAIT 2u
+/* Roughly how long the test bit must be held before the noise register has filled with ones: from
+ * published measurements, and it varies with the chip and its temperature. */
+#define NOISE_FADE_6581 35000u
+#define NOISE_FADE_8580 2500000u
 #define PHASE_POWER_ON 0x555555u
 /* Cycles from a gate write to the envelope acting on it. An attack selects the decay rate for the
  * cycle before it starts, and a release waits longer while a step is on its way. */
@@ -135,21 +142,36 @@ static void oscillator_tick(C64SidVoice* voice) {
     const uint32_t previous = voice->phase;
 
     voice->msb_rose = false;
+    voice->wave_phase = previous;
     if (voice->control & CTRL_TEST) {
         voice->phase = 0;
+        voice->shift_wait = 0; /* the release makes the shift */
+        if (voice->noise_fade != 0 && --voice->noise_fade == 0) {
+            voice->noise = NOISE_MASK;
+        }
         return;
+    }
+    if (voice->shift_wait != 0 && --voice->shift_wait == 0) {
+        const uint32_t bit = ((voice->noise >> 22) ^ (voice->noise >> 17)) & 1u;
+        voice->noise = ((voice->noise << 1) | bit) & NOISE_MASK;
     }
     voice->phase = (previous + voice->frequency) & PHASE_MASK;
     voice->msb_rose = !(previous & 0x800000u) && (voice->phase & 0x800000u);
-    /* The noise register shifts when accumulator bit 19 rises. */
+    /* The noise register shifts two cycles after accumulator bit 19 rises. */
     if (!(previous & 0x080000u) && (voice->phase & 0x080000u)) {
-        const uint32_t bit = ((voice->noise >> 22) ^ (voice->noise >> 17)) & 1u;
-        voice->noise = ((voice->noise << 1) | bit) & 0x7FFFFFu;
+        voice->shift_wait = SHIFT_WAIT;
     }
 }
 
+/* The register bits that drive the noise waveform's bits 11 down to 4. */
+static const uint8_t noise_taps[8] = { 20, 18, 14, 11, 9, 5, 2, 0 };
+
 /* The voice's 12-bit waveform. source is the voice that syncs and ring-modulates this one. */
-static unsigned waveform(const C64SidVoice* voice, const C64SidVoice* source) {
+static unsigned waveform(const C64Sid* sid, unsigned v) {
+    const C64SidVoice* voice = &sid->voices[v];
+    const C64SidVoice* source = &sid->voices[(v + 2) % 3];
+    /* On the 8580 the accumulator reaches the sawtooth and triangle a cycle late. */
+    const uint32_t phase = sid->is_8580 ? voice->wave_phase : voice->phase;
     unsigned output = 0xFFF;
 
     if ((voice->control & (CTRL_TRIANGLE | CTRL_SAWTOOTH | CTRL_PULSE | CTRL_NOISE)) == 0) {
@@ -158,13 +180,12 @@ static unsigned waveform(const C64SidVoice* voice, const C64SidVoice* source) {
     /* Selecting several waveforms roughly ANDs them; the real chip is analog and messier. */
     if (voice->control & CTRL_TRIANGLE) {
         /* The top bit folds the ramp back down; ring modulation flips it with the source's. */
-        const uint32_t top =
-            (voice->control & CTRL_RING) ? voice->phase ^ ~source->phase : voice->phase;
-        const uint32_t folded = (top & 0x800000u) ? ~voice->phase : voice->phase;
+        const uint32_t top = (voice->control & CTRL_RING) ? phase ^ ~source->phase : phase;
+        const uint32_t folded = (top & 0x800000u) ? ~phase : phase;
         output &= (folded >> 11) & 0xFFFu;
     }
     if (voice->control & CTRL_SAWTOOTH) {
-        output &= voice->phase >> 12;
+        output &= phase >> 12;
     }
     if (voice->control & CTRL_PULSE) {
         const bool high =
@@ -172,13 +193,48 @@ static unsigned waveform(const C64SidVoice* voice, const C64SidVoice* source) {
         output &= high ? 0xFFFu : 0u;
     }
     if (voice->control & CTRL_NOISE) {
-        const uint32_t n = voice->noise;
-        const unsigned byte = ((n >> 13) & 0x80u) | ((n >> 12) & 0x40u) | ((n >> 9) & 0x20u) |
-                              ((n >> 7) & 0x10u) | ((n >> 6) & 0x08u) | ((n >> 3) & 0x04u) |
-                              ((n >> 1) & 0x02u) | (n & 0x01u);
+        unsigned byte = 0;
+
+        for (unsigned i = 0; i < 8; i++) {
+            byte = (byte << 1) | ((voice->noise >> noise_taps[i]) & 1u);
+        }
         output &= byte << 4;
     }
     return output;
+}
+
+/* Noise selected with another waveform: an output bit the other pulls low also clears the register
+ * bit that drives it, so the noise wears away. */
+static void noise_writeback(C64Sid* sid, unsigned v) {
+    C64SidVoice* voice = &sid->voices[v];
+
+    if ((voice->control & CTRL_NOISE) == 0 ||
+        (voice->control & (CTRL_TRIANGLE | CTRL_SAWTOOTH | CTRL_PULSE)) == 0) {
+        return;
+    }
+    const unsigned output = waveform(sid, v);
+
+    for (unsigned i = 0; i < 8; i++) {
+        if ((output & (0x800u >> i)) == 0) {
+            voice->noise &= ~(1u << noise_taps[i]);
+        }
+    }
+}
+
+/* Letting go of the test bit shifts the noise register once. Whether the waveform selected until
+ * now still writes back into it first depends on what replaces it: the rule fitted to the chip
+ * readings in VICE's wb_testsuite. */
+static void release_test(C64Sid* sid, unsigned v, C64Byte value) {
+    C64SidVoice* voice = &sid->voices[v];
+    const unsigned old = voice->control >> 4;
+    const unsigned next = value >> 4;
+    const bool writes_back =
+        sid->is_8580 && (old & 2u) ? (next & 3u) != 0 : (old & next & 3u) != 0 || (old & 7u) == 4u;
+
+    if (writes_back && (next & 8u)) {
+        noise_writeback(sid, v);
+    }
+    voice->noise = ((voice->noise << 1) | ((~voice->noise >> 17) & 1u)) & NOISE_MASK;
 }
 
 /* The cutoff frequency for the 11-bit register. The 8580 is close to linear. The 6581 barely
@@ -258,7 +314,7 @@ static float mix(C64Sid* sid) {
         float value = 0.0f;
 
         if ((sid->muted & (1u << i)) == 0) {
-            const int wave = (int)waveform(voice, &sid->voices[(i + 2) % 3]) - 0x800;
+            const int wave = (int)waveform(sid, i) - 0x800;
             value = (float)wave * (float)voice->level / (2048.0f * 255.0f);
         }
         value += offset;
@@ -298,6 +354,12 @@ bool c64_sid_tick(C64Sid* sid, int16_t* sample) {
             sid->voices[i].phase = 0;
         }
     }
+    /* While the test bit is held the register is being reloaded and keeps what it had. */
+    for (unsigned i = 0; i < 3; i++) {
+        if (!(sid->voices[i].control & CTRL_TEST)) {
+            noise_writeback(sid, i);
+        }
+    }
     const float output = mix(sid);
 
     if (sid->sample_rate == 0) {
@@ -330,7 +392,7 @@ C64Byte c64_sid_read(const C64Sid* sid, unsigned reg) {
         case 0x1A:
             return 0xFF; /* no paddles */
         case 0x1B:
-            return (C64Byte)(waveform(&sid->voices[2], &sid->voices[1]) >> 4);
+            return (C64Byte)(waveform(sid, 2) >> 4);
         case 0x1C:
             return sid->voices[2].level_read;
         default:
@@ -338,7 +400,16 @@ C64Byte c64_sid_read(const C64Sid* sid, unsigned reg) {
     }
 }
 
-static void write_voice(C64SidVoice* voice, unsigned reg, C64Byte value) {
+void c64_sid_note_read(C64Sid* sid, unsigned reg, C64Byte value) {
+    reg &= 0x1Fu;
+    if (reg >= 0x19 && reg <= 0x1C) {
+        sid->bus = value;
+    }
+}
+
+static void write_voice(C64Sid* sid, unsigned v, unsigned reg, C64Byte value) {
+    C64SidVoice* voice = &sid->voices[v];
+
     switch (reg) {
         case 0:
             voice->frequency = (uint16_t)((voice->frequency & 0xFF00u) | value);
@@ -359,8 +430,10 @@ static void write_voice(C64SidVoice* voice, unsigned reg, C64Byte value) {
             } else if (!(value & CTRL_GATE) && (voice->control & CTRL_GATE)) {
                 voice->gate_wait = (C64Byte)(RELEASE_WAIT + (voice->step_wait != 0 ? 1u : 0u));
             }
-            if (value & CTRL_TEST) {
-                voice->noise = NOISE_RESET;
+            if ((value & CTRL_TEST) && !(voice->control & CTRL_TEST)) {
+                voice->noise_fade = sid->is_8580 ? NOISE_FADE_8580 : NOISE_FADE_6581;
+            } else if (!(value & CTRL_TEST) && (voice->control & CTRL_TEST)) {
+                release_test(sid, v, value);
             }
             voice->control = value;
             break;
@@ -379,12 +452,12 @@ void c64_sid_write(C64Sid* sid, unsigned reg, C64Byte value) {
     if (reg < 21 && reg % 7 == 4 && (value & 0xF0u) == 0) {
         C64SidVoice* voice = &sid->voices[reg / 7];
         if (voice->control & 0xF0u) {
-            voice->held = (uint16_t)waveform(voice, &sid->voices[(reg / 7 + 2) % 3]);
+            voice->held = (uint16_t)waveform(sid, reg / 7);
             voice->fade = sid->is_8580 ? FADE_8580 : FADE_6581;
         }
     }
     if (reg < 21) {
-        write_voice(&sid->voices[reg / 7], reg % 7, value);
+        write_voice(sid, reg / 7, reg % 7, value);
         return;
     }
     switch (reg) {
@@ -453,6 +526,11 @@ void c64_sid_save_state(const C64Sid* sid, C64StateWriter* writer) {
         c64_state_put_u16(writer, voice->held);
         c64_state_put_u32(writer, voice->fade);
     }
+    for (unsigned i = 0; i < 3; i++) {
+        c64_state_put_u32(writer, sid->voices[i].noise_fade);
+        c64_state_put_u8(writer, sid->voices[i].shift_wait);
+        c64_state_put_u32(writer, sid->voices[i].wave_phase);
+    }
 }
 
 bool c64_sid_load_state(C64Sid* sid, C64StateReader* reader, uint16_t version) {
@@ -504,6 +582,14 @@ bool c64_sid_load_state(C64Sid* sid, C64StateReader* reader, uint16_t version) {
             voice->held = 0x800;
             voice->fade = 0;
         }
+    }
+    for (unsigned i = 0; i < 3; i++) {
+        /* Older states reset the register as soon as the test bit was set, so none is due. */
+        sid->voices[i].noise_fade =
+            version >= 3 ? c64_state_get_u32_max(reader, NOISE_FADE_8580) : 0;
+        sid->voices[i].shift_wait = version >= 3 ? c64_state_get_u8_max(reader, SHIFT_WAIT) : 0;
+        sid->voices[i].wave_phase =
+            version >= 3 ? c64_state_get_u32_max(reader, PHASE_MASK) : sid->voices[i].phase;
     }
     if (sid->sample_phase >= sid->clock_hz) {
         reader->error = true; /* a sample is due before it can build up this much */

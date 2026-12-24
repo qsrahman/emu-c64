@@ -131,6 +131,7 @@ typedef struct C64VicII {
     bool lp_line;      /* the level of the light pen input, which idles high */
     bool lp_triggered; /* it has latched a position in this frame */
 
+    C64Byte refresh;  /* the DRAM refresh counter */
     C64Byte data_bus; /* the last first-half fetch: what an undriven read returns */
     bool ba;          /* true while the chip holds BA low */
     unsigned ba_age;  /* cycles BA has been low for, before this one */
@@ -160,7 +161,7 @@ void c64_vicii_write(C64VicII* vic, unsigned reg, C64Byte value);
 void c64_vicii_set_light_pen(C64VicII* vic, bool level);
 
 /* The version the VIC-II writes; the load takes this or an older one. */
-#define C64_VICII_STATE_VERSION 5
+#define C64_VICII_STATE_VERSION 6
 
 /* Save states. The model (PAL or NTSC, the cycle table), the memory callbacks, the palette and the
  * framebuffer are not state. The load fills *vic, which must be a copy of the live chip: it

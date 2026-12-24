@@ -154,6 +154,8 @@ C64Byte machine_bus_read(void* context, C64Word address, C64BusSource source) {
             (void)c64_vicii_read(&m->vic, address);
         } else if (address >= 0xDC00 && address < 0xDE00) {
             (void)c64_cia_read(&m->cia[(address >> 8) - 0xDC], address, 0, 0);
+        } else if (address < 0xD800) {
+            c64_sid_note_read(&m->sid, address, value);
         }
     }
     return value;

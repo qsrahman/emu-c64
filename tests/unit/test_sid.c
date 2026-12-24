@@ -106,6 +106,35 @@ static void test_noise_changes_and_repeats_from_reset(void) {
     TEST_ASSERT_TRUE(varied);
 }
 
+/* Noise combined with sawtooth at an accumulator of zero pulls every output bit low. Letting go of
+ * the test bit shifts the register, so the cleared bits leave the outputs and come back one bit
+ * higher the next time round. */
+static void test_combined_noise_wears_the_register_away(void) {
+    start();
+    write(18, 0x88);
+    TEST_ASSERT_EQUAL_HEX8(0xFE, osc3()); /* as the reset line leaves it */
+    write(18, 0xA8);
+    write(18, 0x80); /* to noise alone: nothing is written back first */
+    run(8);
+    TEST_ASSERT_EQUAL_HEX8(0xFE, osc3());
+    write(18, 0xA0); /* combined: clears the bits driving the outputs */
+    run(8);
+    write(18, 0x80);
+    run(8);
+    TEST_ASSERT_EQUAL_HEX8(0x00, osc3());
+}
+
+static void test_test_bit_fills_the_noise_register_slowly(void) {
+    start();
+    write(18, 0xA0);
+    run(8); /* wears it */
+    write(18, 0x88);
+    run(1000);
+    TEST_ASSERT_EQUAL_HEX8(0x00, osc3());
+    run(40000);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, osc3());
+}
+
 static void test_sync_and_ring_use_the_previous_voice(void) {
     start();
     write(7, 0x00); /* voice 2 drives voice 3 */
@@ -325,6 +354,8 @@ void run_sid_tests(void) {
     RUN_TEST(test_sawtooth_and_triangle_shapes);
     RUN_TEST(test_pulse_width);
     RUN_TEST(test_noise_changes_and_repeats_from_reset);
+    RUN_TEST(test_combined_noise_wears_the_register_away);
+    RUN_TEST(test_test_bit_fills_the_noise_register_slowly);
     RUN_TEST(test_sync_and_ring_use_the_previous_voice);
     RUN_TEST(test_reset_leaves_the_oscillators_where_they_were);
     RUN_TEST(test_no_waveform_holds_the_output_until_it_drains);
