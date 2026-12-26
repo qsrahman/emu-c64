@@ -91,6 +91,8 @@ struct MainWindowView: View {
     @ToolbarContentBuilder
     private func toolbar(for status: MachineMode) -> some ToolbarContent {
         ToolbarItemGroup {
+            Button("Open…", systemImage: "folder") { model.showingOpenProgram = true }
+                .help("Open a program, disk, tape archive or save state")
             Button(status.powered ? "Power Off" : "Power On", systemImage: "power") {
                 Task { status.powered ? await model.powerOff() : await model.powerOn() }
             }
