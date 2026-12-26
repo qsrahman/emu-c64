@@ -24,7 +24,7 @@ This document contains executable, phase-by-phase prompts for implementing the p
 - CMake + Unity: independent C17 build and tests.
 - Xcode + local Swift package `Packages/C64Core`: macOS application integration.
 
-No C++, Objective-C++, `.mm`, raylib, raygui, SDL, Dear ImGui, or rlImGui.
+No C++, Objective-C++, `.mm`, raylib, raygui, SDL, Dear ImGui, or rlImGui. The one exception is C++ in the wxWidgets frontend under `frontends/wx/` (`SPECS.md` §33).
 
 ---
 
@@ -47,7 +47,7 @@ The architecture is fixed:
 - CMake + Unity for the independent C core build/tests.
 - Xcode + local Swift package Packages/C64Core to expose the C API to Swift.
 
-Do not use C++, Objective-C++, .mm, raylib, raygui, SDL, Dear ImGui, or rlImGui. Do not put C64 hardware behavior in Swift or Apple framework dependencies in C. The C core must not perform filesystem access; the Swift app reads bytes and passes them to C APIs. Do not bundle/download/create placeholder ROMs.
+Do not use C++ (except under frontends/wx/, SPECS.md §33), Objective-C++, .mm, raylib, raygui, SDL, Dear ImGui, or rlImGui. Do not put C64 hardware behavior in Swift or Apple framework dependencies in C. The C core must not perform filesystem access; the Swift app reads bytes and passes them to C APIs. Do not bundle/download/create placeholder ROMs.
 
 Work only on the phase explicitly requested. First inspect git status, repository structure, existing implementation, build presets, and tests. Preserve user changes. State a concise plan, implement incrementally, add tests with each behavior, run focused and full relevant tests, and update documentation. Do not fabricate build/test results or claim compatibility without evidence.
 
@@ -621,10 +621,26 @@ Use this checklist at the end of every phase:
 - [ ] Unity tests pass.
 - [ ] XCTest/UI tests pass when frontend code changed.
 - [ ] Relevant sanitizers/static analysis/formatters were run or limitations recorded.
-- [ ] No C++/Objective-C++/raylib/raygui/SDL/ImGui was introduced.
+- [ ] No C++ outside `frontends/wx/`, and no Objective-C++/raylib/raygui/SDL/ImGui, was introduced.
 - [ ] No Apple framework or filesystem dependency entered the C core.
 - [ ] Ownership, pointer lifetime, and threading contracts are documented.
 - [ ] ROM/media/state data paths comply with `SPECS.md`.
 - [ ] Documentation and acceptance checklist are updated.
 - [ ] Completion report includes actual commands/results and known limitations.
 - [ ] No subsequent phase was started without authorization.
+
+---
+
+# 15. Phase 11 — wxWidgets frontend
+
+Run one step at a time.
+
+```text
+Read AGENTS.md, SPECS.md §33 and PLAN.md Phase 11. Implement only step 11.<N>.
+
+First inspect git status, the public C headers, and the Swift code and XCTest cases that already do what this step needs (under macos/). Match that behavior; report any difference you find necessary before making it. State the files you will add and the dependencies with their pinned versions and licenses, and ask before downloading any.
+
+Keep all C++ under frontends/wx/. Change the core only for something both frontends need, in C17 with tests. One worker thread owns the machine; the audio callback only reads the ring.
+
+Meet the step's gate with evidence: build with C64_BUILD_WX on and off, run the C tests and the new C++ tests, and run the application. Record what you could not check on each platform. Update the documentation and do not start the next step.
+```

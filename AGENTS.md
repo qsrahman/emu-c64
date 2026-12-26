@@ -14,11 +14,11 @@ Build a Commodore 64 emulator with:
 - **GameController** for physical gamepad support.
 - **CMake + Unity** for the independent C17 build and tests; **Xcode + the local Swift package `Packages/C64Core`** for the macOS app.
 
-The current product target is macOS. Keep the C core portable so other frontends can be added later. Do not implement another frontend unless specifically requested.
+The current product target is macOS. Keep the C core portable so other frontends can be added later. The wxWidgets frontend for Linux and Windows is planned (`PLAN.md` Phase 11). Do not implement it, or any other frontend, unless specifically requested.
 
 ### Architectural prohibitions
 
-- Do not use C++, Objective-C++, `.mm`, C++ wrappers, templates, exceptions, or the C++ runtime.
+- Do not use C++, Objective-C++, `.mm`, C++ wrappers, templates, exceptions, or the C++ runtime. The one exception is the wxWidgets frontend under `frontends/wx/` (`SPECS.md` §33), which is C++17.
 - Do not add raylib, raygui, SDL, Dear ImGui, or rlImGui.
 - Do not include Apple framework headers in the C core or link Apple frameworks to the C core target.
 - Do not put C64 hardware behavior in Swift. Swift owns host integration and presentation only.

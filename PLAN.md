@@ -63,7 +63,7 @@ Some work can be developed in parallel only when interfaces are already agreed a
 Every phase must preserve these properties:
 
 1. C17 is enforced for every first-party C compilation.
-2. No C++ or Objective-C++ enters the repository.
+2. No C++ or Objective-C++ enters the repository, except C++ under `frontends/wx/` (Phase 11).
 3. No raylib, raygui, SDL, Dear ImGui, or rlImGui dependency is introduced.
 4. Apple frameworks remain in the Swift frontend; the C core is framework-independent.
 5. The C core does not access the filesystem. Swift reads bytes and passes them to C APIs.
@@ -751,3 +751,32 @@ Checked on 2026-12-16 against version 0.6.9 on Apple silicon, the only claimed a
 - [x] Third-party licenses are included.
 - [x] No proprietary firmware or software is bundled without documented permission.
 - [x] Release notes state tested macOS versions, architectures, and compatibility limitations.
+
+## 17. Phase 11 — wxWidgets frontend
+
+**Status (2026-12-26): not started.** Specification: SPECS.md §33. It depends on Phases 0 to 10 only through the public C API, and does not hold up macOS releases.
+
+### Objective
+
+A Linux and Windows application that behaves like the SwiftUI app, without changing how the core emulates.
+
+### Steps
+
+Each step ends in a working application and can be its own session.
+
+| Step | Work | Gate |
+|---|---|---|
+| 11.1 Skeleton and picture | `frontends/wx/`, the `C64_BUILD_WX` option, pinned dependencies, data directory, ROM loading, worker thread, OpenGL picture | Boots to the BASIC screen on macOS and Linux; core builds with the option off are unchanged |
+| 11.2 Timing and sound | Pacing port, miniaudio output, pause, reset, warp and speed | PAL and NTSC run at their rate; underruns measured over 10 minutes; ported pacing tests pass |
+| 11.3 Keyboard | Raw key mapping per platform, both keyboard profiles, the user's own keys, RESTORE, focus loss | Ported keyboard and PETSCII tests pass; no stuck keys after switching windows |
+| 11.4 Files and media | PRG, P00, D64, T64, drag and drop, recent files, drive, Media window, save states | A state saved by either app loads in the other; bad files are refused with a message |
+| 11.5 Input devices and settings | Joystick ports, gamepad evaluation and support, paddles and mouse, on-screen keyboard, settings, firmware setup, screenshots | Settings written by one app are read by the other with no keys lost |
+| 11.6 Debugger | Disassembly, registers, memory, breakpoints, watchpoints, stepping, editing, labels | The behaviors in `docs/debugger_use.md` work |
+| 11.7 Windows and packaging | MSVC build, CI on Linux and Windows, packages, third-party notices | CI green on both; a clean machine can install and boot with user ROMs |
+
+### Exit risks
+
+- The two apps drift apart, because each feature is built twice. Port tests with behavior; when logic is pure and shared, consider moving it into a C library.
+- MSVC support for C17 atomics is unproven for this core. Check it early in 11.1 if a Windows machine or CI is available.
+- OpenGL is deprecated on macOS; it matters only for development there.
+- `wxJoystick` may not be good enough.

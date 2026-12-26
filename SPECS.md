@@ -26,7 +26,7 @@ The Swift frontend must not reimplement C64 hardware. The C core must not depend
 
 The emulator will reproduce the principal C64 hardware: MOS 6510 CPU, memory and PLA banking, VIC-II video controller, SID sound chip, two CIA interface adapters, keyboard and joystick interfaces, cartridges, and common media peripherals. The 1541 disk drive will be developed as a separate emulated computer subsystem.
 
-The initial product is a macOS application. The C17 core must remain portable so that additional frontends can be developed later, but Windows and Linux frontends are not part of the initial deliverable.
+The initial product is a macOS application. The C17 core must remain portable so that additional frontends can be developed later, but Windows and Linux frontends are not part of the initial deliverable. A second frontend, using wxWidgets, is specified in §33 and built after the initial release.
 
 ## 2. Product goals
 
@@ -55,7 +55,7 @@ The initial release is not required to provide:
 - Full emulation of every third-party expansion device.
 - Network play, online services, achievements, or cloud synchronization.
 - A BASIC editor or development IDE for writing C64 programs.
-- A Windows or Linux graphical frontend.
+- A Windows or Linux graphical frontend (§33 adds one afterwards).
 - Bundled copyrighted Commodore ROM images or commercial games.
 - A compatibility claim broader than the test evidence supports.
 
@@ -103,7 +103,7 @@ The implementation must not label a functional or frame-based implementation as 
 
 - All first-party emulator and hardware implementation files must be ISO C17 (`.c` and `.h`).
 - First-party macOS frontend files must be Swift (`.swift`) and Metal shader files (`.metal`).
-- Do not introduce C++, Objective-C++, `.mm` files, C++ wrappers, templates, exceptions, the C++ standard library, or a C++ runtime.
+- Do not introduce C++, Objective-C++, `.mm` files, C++ wrappers, templates, exceptions, the C++ standard library, or a C++ runtime. The one exception is the wxWidgets frontend under `frontends/wx/` (§33).
 - Objective-C source files are not required. Swift may import and use Apple frameworks such as AppKit through their Swift interfaces.
 - Do not add raylib, raygui, SDL, Dear ImGui, or rlImGui. They are not part of this architecture.
 - The C core must not import or link Apple frameworks. Its public headers must be valid C and consumable by Swift's Clang importer.
@@ -1504,3 +1504,47 @@ Do not reopen the primary architecture decisions: C17 core, SwiftUI macOS fronte
 - [Klaus 6502 functional tests](https://github.com/Klaus2m5/6502_65C02_functional_tests).
 - [SingleStepTests 65x02](https://github.com/SingleStepTests/65x02).
 - [VICE source mirror](https://github.com/VICE-Team/svn-mirror) — behavioral reference only.
+
+## 33. wxWidgets frontend
+
+A second desktop application for Linux and Windows that behaves like the SwiftUI app, using the same C core. macOS is a supported development host, but the SwiftUI app stays the macOS product. It is not built yet; PLAN.md Phase 11 sequences it.
+
+### 33.1 Boundaries
+
+- All of its code lives in `frontends/wx/`. It is the only place where C++ (C++17) and a C++ runtime are allowed.
+- It uses only the public C headers, included inside `extern "C"`. A change it needs in the core is a normal core change: C17, tested, and available to both frontends.
+- It does not emulate hardware. Neither the core build nor the macOS app may depend on it: CMake builds it only with `-DC64_BUILD_WX=ON` (off by default) and enables C++ only then.
+- Behavior that must match the SwiftUI app (pacing, key mapping, PETSCII typing, label files, settings) is ported with the matching XCTest cases as C++ tests, so that drift shows up as a test failure.
+
+### 33.2 Technology
+
+| Need | Choice |
+|---|---|
+| Windows, menus, toolbar, dialogs | wxWidgets 3.2 or later, one pinned release |
+| Video | `wxGLCanvas` with OpenGL 3.3 core; GLSL versions of the scaling and CRT shaders |
+| Audio output | miniaudio, pinned |
+| Keyboard | `wxEVT_KEY_DOWN` / `wxEVT_KEY_UP` with raw key codes, one mapping table per platform |
+| Gamepad | `wxJoystick` if it passes the 11.5 evaluation; another library needs a recorded decision. SDL stays excluded |
+| Settings | the same `config.json` schema, read with a pinned JSON library |
+| ROM fingerprints | SHA-256 from a small, pinned, permissively licensed implementation |
+| Tests | Unity is for C; C++ tests use a pinned test framework chosen in 11.1 |
+
+Every dependency is pinned and listed with its license. The build must not download anything without saying so.
+
+### 33.3 Threading and ownership
+
+The rules of §5.2 and §19.3 apply unchanged:
+
+- One worker thread owns the `C64Machine`. The UI sends it typed commands through a queue; no window calls a mutating C function.
+- The worker never calls wxWidgets. It reports to the UI by posting events.
+- The audio callback only reads the core's audio ring, fills gaps with silence and updates lock-free counters.
+- The renderer acquires a frame, copies it to its own memory and releases it at once.
+- Keys and joystick switches are released when the window loses focus.
+
+### 33.4 Data directory and files
+
+`EMU_C64_HOME` follows the rules of §28.1. The default is `$XDG_DATA_HOME/emu-c64` (else `~/.local/share/emu-c64`) on Linux, `%APPDATA%\emu-c64` on Windows and the SwiftUI app's directory on macOS. The layout and ROM rules of §28 are the same. Save states come from the core and work in both apps. Saving settings keeps keys the frontend does not know, so the two apps can share one `config.json`.
+
+### 33.5 Parity
+
+The goal is the SwiftUI app's features: the main window with menus, toolbar and status bar; firmware setup; open, drag and drop and recent files; disks, the drive and the Media window; save states; keyboard, on-screen keyboard, joystick, paddles and mouse; display and sound settings; screenshots; and the debugger. Layout follows the SwiftUI app but uses the platform's own controls. Anything left out is listed in `docs/compatibility.md`.
