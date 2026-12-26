@@ -32,6 +32,7 @@ Modelled, from a per-cycle table for each chip (`video/vicii.c`), after Christia
 - the light pen latch (`$D013`, `$D014` and its interrupt), driven by CIA 1's port B bit 4: once per
   frame, not on the last line, and again as a frame starts if the line is still low;
 - the raster counter going back to 0 one cycle into the first line;
+- a CPU write to `$00` or `$01` storing the VIC-II's fetch of that cycle in the RAM underneath;
 - color register writes showing from the second pixel of the cycle they are made in;
 - sprite priority and X expansion writes reaching the sprite sequencers from the seventh pixel of
   that cycle, and multicolor writes from the eighth, flipping the flop that pairs the data bits

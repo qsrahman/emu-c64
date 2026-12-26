@@ -88,11 +88,13 @@ private struct SlotView: View {
     }
 
     @ViewBuilder private var picture: some View {
-        if let data = entry?.info?.thumbnail, let image = NSImage(data: data) {
+        if let info = entry?.info, let data = info.thumbnail, let image = NSImage(data: data) {
+            // The stored pixels are the VIC-II's, which are not square.
+            let width = image.size.width * DisplayGeometry.pixelAspect(isNTSC: info.model.isNTSC)
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.none)
-                .scaledToFit()
+                .aspectRatio(width / image.size.height, contentMode: .fit)
         } else {
             Text(entry == nil ? "Empty" : "No picture")
                 .foregroundStyle(.secondary)

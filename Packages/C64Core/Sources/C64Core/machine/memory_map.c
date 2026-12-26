@@ -166,6 +166,11 @@ void machine_bus_write(void* context, C64Word address, C64Byte value, C64BusSour
 
     if (source == C64_BUS_CPU) {
         note_access(m, C64_BUS_WRITE, address, value);
+        /* Nothing drives the data lines for a write to the processor port, so RAM takes the byte
+         * the VIC-II fetched earlier in the cycle. */
+        if (address < 2) {
+            value = m->vic.data_bus;
+        }
     }
     switch (c64_pla_cpu_write(&m->lines, address)) {
         case C64_MAP_RAM:

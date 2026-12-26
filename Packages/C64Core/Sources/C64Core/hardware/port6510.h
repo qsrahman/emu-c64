@@ -7,8 +7,10 @@
 #include "m6502.h"
 
 /* The 6510's on-chip I/O port, as a layer between a CPU and the rest of the bus: $0000 (data
- * direction, 1 is output) and $0001 (data) are handled here and never reach the downstream bus;
- * every other access passes through. An M6502 with this in front of its bus is a 6510. */
+ * direction, 1 is output) and $0001 (data) are answered here, so their reads never reach the
+ * downstream bus. A CPU write to them does, as on the chip, where the data lines are then not
+ * driven: the bus decides what gets stored. Every other access passes through. An M6502 with this
+ * in front of its bus is a 6510. */
 typedef struct C64Port C64Port;
 
 /* Copies *downstream. All pins start as inputs, with external levels $FF. The caller owns the

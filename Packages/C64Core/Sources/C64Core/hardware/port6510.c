@@ -75,7 +75,10 @@ void c64_port_write(C64Port* port, C64Word address, C64Byte value, C64BusSource 
     } else if (address == 1) {
         port->data = value;
         drive_pins(port);
-    } else {
+    }
+    /* The CPU's write to the port is a write cycle on the bus too, though the chip does not drive
+     * the data lines: what that stores is for the bus to say. A debugger's write is no cycle. */
+    if (address >= 2 || source == C64_BUS_CPU) {
         port->downstream.write(port->downstream.context, address, value, source);
     }
 }

@@ -69,8 +69,10 @@ static void test_processor_port(void) {
     run_at(PROGRAM, setup, sizeof setup, 5);
     TEST_ASSERT_EQUAL_HEX8(0x37, reg_a()); /* outputs from the latch */
     TEST_ASSERT_EQUAL_HEX8(0x37, c64_port_pins(port));
-    TEST_ASSERT_EQUAL_HEX8(0x00, c64_ram_read(ram, 0)); /* the port is not backed by RAM */
-    TEST_ASSERT_EQUAL_HEX8(0x00, c64_ram_read(ram, 1));
+    /* The writes reach the bus too. This one has nothing but RAM, which takes the CPU's byte; in
+     * the machine it takes the VIC-II's. */
+    TEST_ASSERT_EQUAL_HEX8(0x2F, c64_ram_read(ram, 0));
+    TEST_ASSERT_EQUAL_HEX8(0x37, c64_ram_read(ram, 1));
 
     c64_port_set_inputs(port, 0x00);
     run_at(PROGRAM, read_port, sizeof read_port, 1);
@@ -128,7 +130,10 @@ static void test_port_forwards_other_addresses(void) {
     bus.write(bus.context, 0x0000, 0xFF);
     bus.write(bus.context, 0x0001, 0x35);
     TEST_ASSERT_EQUAL_HEX8(0x42, c64_ram_read(ram, 2));
-    TEST_ASSERT_EQUAL_HEX8(0x00, c64_ram_read(ram, 1));
+    TEST_ASSERT_EQUAL_HEX8(0x35, c64_ram_read(ram, 1)); /* a CPU write reaches the bus */
+    c64_port_write(alone, 0x0001, 0x36, C64_BUS_DEBUG);
+    TEST_ASSERT_EQUAL_HEX8(0x35, c64_ram_read(ram, 1)); /* a debugger's does not */
+    c64_port_write(alone, 0x0001, 0x35, C64_BUS_DEBUG);
     TEST_ASSERT_EQUAL_HEX8(0x42, bus.peek(bus.context, 0x0002));
     TEST_ASSERT_EQUAL_HEX8(0x35, bus.peek(bus.context, 0x0001));
     c64_port_destroy(alone);

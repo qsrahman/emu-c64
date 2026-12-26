@@ -234,6 +234,40 @@ static void test_a_program_switches_banks(void) {
     TEST_ASSERT_EQUAL_HEX8(0x5A, c64_machine_peek(machine, 0x0400));
 }
 
+/* A write to the processor port reaches RAM too, but with nothing driving the data lines: it stores
+ * the byte the VIC-II fetched in that cycle. */
+static void test_a_port_write_stores_the_video_byte_in_ram(void) {
+    /* LDA #$2F : STA $00 : LDA #$37 : STA $01 : JMP self */
+    static const C64Byte program[] = { 0xA9, 0x2F, 0x85, 0x00, 0xA9, 0x37,
+                                       0x85, 0x01, 0x4C, 0x08, 0xC0 };
+    C64Byte stored[2];
+
+    start(C64_VIDEO_PAL);
+    kernal[0] = 0x4C; /* JMP $C000 */
+    kernal[1] = 0x00;
+    kernal[2] = 0xC0;
+    load(C64_FIRMWARE_KERNAL, kernal, sizeof kernal);
+    power_on();
+    for (unsigned i = 0; i < sizeof program; i++) {
+        c64_machine_poke(machine, (C64Word)(0xC000 + i), program[i]);
+    }
+    /* Whatever the chip fetches from its bank, it is this. The screen is off after power on. */
+    for (unsigned address = 2; address < 0x4000; address++) {
+        c64_machine_poke(machine, (C64Word)address, 0x5A);
+    }
+    run(100);
+    c64_machine_read_memory(machine, C64_VIEW_RAM, 0x0000, stored, sizeof stored);
+    TEST_ASSERT_EQUAL_HEX8(0x5A, stored[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x5A, stored[1]);
+    TEST_ASSERT_EQUAL_HEX8(0x2F, c64_machine_peek(machine, 0x0000));
+    TEST_ASSERT_EQUAL_HEX8(0x37, c64_machine_peek(machine, 0x0001));
+
+    /* The debugger's writes are not the CPU's. */
+    c64_machine_poke(machine, 0x0001, 0x35);
+    c64_machine_read_memory(machine, C64_VIEW_RAM, 0x0001, stored, 1);
+    TEST_ASSERT_EQUAL_HEX8(0x5A, stored[0]);
+}
+
 static void test_io_area(void) {
     start(C64_VIDEO_PAL);
     power_on();
@@ -601,5 +635,6 @@ void run_machine_tests(void) {
     RUN_TEST(test_raster_compare_line_311_exists_only_on_pal);
     RUN_TEST(test_the_trace_shows_the_video_chip_taking_the_bus);
     RUN_TEST(test_ram_powers_on_in_a_fixed_pattern);
+    RUN_TEST(test_a_port_write_stores_the_video_byte_in_ram);
     stop();
 }
