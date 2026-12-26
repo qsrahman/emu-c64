@@ -577,6 +577,7 @@ static void run_store(uint8_t opcode, uint16_t operand, const M6502State* before
     poke(PROGRAM + 1, (uint8_t)operand);
     poke(PROGRAM + 2, (uint8_t)(operand >> 8));
     set_regs(before);
+    bus_log_count = 0;
     for (unsigned i = 0; i < 3; i++) {
         m6502_tick(cpu);
     }
@@ -610,6 +611,19 @@ static void test_high_byte_stores(void) {
     /* Stopped by DMA just before the write, the mask is gone. */
     run_store(0x9E, 0x3000, &before, 3);
     TEST_ASSERT_EQUAL_HEX8(0x5F, peek_ram(0x3010));
+
+    /* Stopped there when the index crosses a page, the chip already has the replaced high byte, so
+     * the read that gets through uses it (checked against perfect6502). */
+    static const struct {
+        uint8_t opcode;
+        uint16_t address;
+    } crossing[] = { { 0x9F, 0x1108 }, { 0x9E, 0x1108 }, { 0x9C, 0x1057 }, { 0x9B, 0x1108 } };
+
+    for (size_t i = 0; i < sizeof crossing / sizeof crossing[0]; i++) {
+        run_store(crossing[i].opcode, 0x30F8, &before, 3);
+        TEST_ASSERT_EQUAL_HEX16(crossing[i].address, bus_log[3].address);
+        TEST_ASSERT_EQUAL_HEX16(crossing[i].address, bus_log[4].address);
+    }
 }
 
 static void test_ane_and_lxa(void) {

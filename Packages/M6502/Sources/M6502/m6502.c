@@ -331,17 +331,40 @@ static uint8_t execute_modify(M6502* cpu, uint8_t value) {
     return result;
 }
 
+/* SHA, SHX, SHY and TAS: the register value they store, before the AND with the high byte. */
+static uint8_t high_byte_operand(const M6502* cpu) {
+    switch (cpu->opcode.mnemonic) {
+        case M6502_OP_SHX:
+            return cpu->r.x;
+        case M6502_OP_SHY:
+            return cpu->r.y;
+        default:
+            return (uint8_t)(cpu->r.a & cpu->r.x); /* SHA and TAS */
+    }
+}
+
+static uint8_t high_byte_mask(const M6502* cpu) {
+    return (uint8_t)(high_byte_operand(cpu) & ((cpu->base >> 8) + 1u));
+}
+
+/* Where they write: after a page crossing the masked value replaces the high byte. */
+static uint16_t high_byte_address(const M6502* cpu) {
+    if (((cpu->address ^ cpu->base) & 0xFF00u) == 0) {
+        return cpu->address;
+    }
+    return (uint16_t)((cpu->address & 0x00FFu) | ((unsigned)high_byte_mask(cpu) << 8));
+}
+
 /* SHA, SHX, SHY and TAS store a register ANDed with one more than the high byte of the address
  * before indexing, because the chip is still adding to it when it drives the bus. A crossed page
  * takes the result as its high byte too. A DMA just before the write lets the addition settle, and
  * the value goes out whole. */
-static uint8_t high_byte_store(M6502* cpu, uint8_t value) {
-    const uint8_t masked = (uint8_t)(value & ((cpu->base >> 8) + 1u));
+static uint8_t high_byte_store(M6502* cpu) {
+    const uint8_t value = high_byte_operand(cpu);
+    const uint8_t masked = high_byte_mask(cpu);
     const bool delayed = cpu->data != 0; /* noted by indexed_cycle */
 
-    if (((cpu->address ^ cpu->base) & 0xFF00u) != 0) {
-        cpu->address = (uint16_t)((cpu->address & 0x00FFu) | ((unsigned)masked << 8));
-    }
+    cpu->address = high_byte_address(cpu);
     return delayed ? value : masked;
 }
 
@@ -354,14 +377,12 @@ static uint8_t store_value(M6502* cpu) {
         case M6502_OP_SAX:
             return (uint8_t)(cpu->r.a & cpu->r.x);
         case M6502_OP_SHA:
-            return high_byte_store(cpu, (uint8_t)(cpu->r.a & cpu->r.x));
         case M6502_OP_SHX:
-            return high_byte_store(cpu, cpu->r.x);
         case M6502_OP_SHY:
-            return high_byte_store(cpu, cpu->r.y);
+            return high_byte_store(cpu);
         case M6502_OP_TAS:
             cpu->r.sp = (uint8_t)(cpu->r.a & cpu->r.x);
-            return high_byte_store(cpu, cpu->r.sp);
+            return high_byte_store(cpu);
         default:
             return cpu->r.a;
     }
@@ -516,8 +537,15 @@ static bool indexed_cycle(M6502* cpu) {
         return access_cycle(cpu);
     }
     cpu->data = cpu->held;
-    /* The high byte is fixed even while RDY holds this read, so the read that gets through has it. */
-    (void)read_byte(cpu, cpu->held ? cpu->address : partial);
+    uint16_t address = partial;
+    if (cpu->held) {
+        /* The high byte is fixed even while RDY holds this read, so the read that gets through has
+         * it: for SHA, SHX, SHY and TAS already the replaced one. */
+        const bool high_byte_write = access_of(cpu->opcode.mnemonic) == ACCESS_WRITE &&
+                                     m6502_opcode_is_unstable(cpu->opcode_value);
+        address = high_byte_write ? high_byte_address(cpu) : cpu->address;
+    }
+    (void)read_byte(cpu, address);
     return false;
 }
 
