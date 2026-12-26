@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.7.17
+
+A toolbar button to open files, and a small CPU fix.
+
+- The toolbar has an Open button, which does the same as **File > Open…**.
+- Fix: when the video chip stops the CPU just before an SHA, SHX, SHY or TAS write that crosses a
+  page, the read before the write now uses the same address as on the chip.
+
 ## 0.7.16
 
 More accurate sound, and your own keyboard mappings.
