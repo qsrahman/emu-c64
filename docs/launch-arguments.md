@@ -29,6 +29,7 @@ app during the run is saved, the others keep the file's value.
 | `--no-run` | with a file: load a program without running it; a disk is only mounted |
 | `--disk FILE` | put a D64 in the drive (may be repeated; the first goes in). Turns the drive on |
 | `--state FILE` | load a save state. Not with a file or `--disk` |
+| `--labels FILE` | names for the debugger (VICE `al` lines or `name = $addr`), for this run only: the file is not remembered, and the one chosen with Load Labels… comes back next time |
 | `--pal`, `--ntsc` | video standard |
 | `--sid-model 6581\|8580` | SID model |
 | `--drive`, `--no-drive` | connect the 1541, or not |
@@ -37,7 +38,7 @@ app during the run is saved, the others keep the file's value.
 | `--mute` | start muted |
 | `--help`, `--version` | print and exit |
 
-`--disk`, then `--state` or the file, are done once the window is up. A file that cannot be opened
+`--labels`, then `--disk`, then `--state` or the file, are done once the window is up. A file that cannot be opened
 is reported in the window like any other failed open.
 
 ## Limits

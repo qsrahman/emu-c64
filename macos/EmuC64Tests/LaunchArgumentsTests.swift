@@ -61,6 +61,21 @@ final class LaunchArgumentsTests: XCTestCase {
         XCTAssertEqual(request.state, URL(filePath: "/work/dir/s.state"))
     }
 
+    func testLabels() {
+        let request = parse(["--labels", "build/main.lbl"])
+        XCTAssertEqual(request.problems, [])
+        XCTAssertEqual(request.labels, URL(filePath: "/work/dir/build/main.lbl"))
+        XCTAssertTrue(request.hasActions)
+        XCTAssertEqual(parse(["--labels=/abs/x.vs"]).labels, URL(filePath: "/abs/x.vs"))
+        XCTAssertEqual(problems(["--labels"]), ["--labels needs a value."])
+        XCTAssertEqual(
+            problems(["--labels", "a", "--labels", "b"]), ["--labels was given twice."])
+        // It goes with a file, a disk or a state.
+        XCTAssertEqual(problems(["--labels", "a.lbl", "game.prg"]), [])
+        XCTAssertEqual(problems(["--labels", "a.lbl", "--state", "s.state"]), [])
+        XCTAssertTrue(LaunchArguments.helpText.contains("--labels FILE"))
+    }
+
     func testDoubleDashEndsOptions() {
         let request = parse(["--ntsc", "--", "--odd name.prg"])
         XCTAssertEqual(request.problems, [])

@@ -158,6 +158,11 @@ final class DebuggerModel {
         }
     }
 
+    /// Names for this run only: unlike `loadLabels`, the file is not kept for the next launch.
+    func useLabels(from url: URL) -> Bool {
+        readLabels(from: url)
+    }
+
     @discardableResult
     private func readLabels(from url: URL) -> Bool {
         let scoped = url.startAccessingSecurityScopedResource()

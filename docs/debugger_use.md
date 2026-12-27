@@ -133,7 +133,7 @@ Turn recording off when you don't need it.
 
 **Load Labels…** reads a symbol file so addresses show as names in the listing. It reads VICE
 `al C:c000 .name` lines and `name = $c000` lines, up to 1 MiB. The path of the last file is
-remembered.
+remembered. `--labels FILE` at launch loads one for that run only ([launch-arguments.md](launch-arguments.md)).
 
 ## Bus overlay
 

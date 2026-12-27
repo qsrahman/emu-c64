@@ -10,13 +10,15 @@ struct LaunchRequest: Equatable {
     var noRun = false
     var disks: [URL] = []
     var state: URL?
+    /// Names for addresses in the debugger, for this run only.
+    var labels: URL?
     var showHelp = false
     var showVersion = false
     /// Mistakes in the arguments. With any, nothing else in the request is used.
     var problems: [String] = []
 
     /// Whether anything is to be done once the machine can be used.
-    var hasActions: Bool { file != nil || !disks.isEmpty || state != nil }
+    var hasActions: Bool { file != nil || !disks.isEmpty || state != nil || labels != nil }
 
     var isEmpty: Bool { self == LaunchRequest() }
 }
@@ -118,6 +120,12 @@ enum LaunchArguments {
             name: "--state", value: "FILE", help: "load a save state",
             apply: { request, value, directory in
                 request.state = URL(filePath: path(value, in: directory))
+            }),
+        Option(
+            name: "--labels", value: "FILE",
+            help: "debugger labels (VICE or name = $addr lines); not remembered",
+            apply: { request, value, directory in
+                request.labels = URL(filePath: path(value, in: directory))
             }),
         Option(
             name: "--no-run", value: nil, help: "with a file: load a program without running it",

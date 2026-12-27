@@ -168,11 +168,15 @@ final class AppModel {
         launchProblems = []
     }
 
-    /// Does what the launch arguments asked, once. Disks go in first, so that a program opened
-    /// with them finds the drive.
+    /// Does what the launch arguments asked, once. Labels come first, so that they are there when
+    /// a program stops; disks go in before the program, so that it finds the drive.
     func performStartup() async {
         guard let request = startup else { return }
         startup = nil
+        if let labels = request.labels, !debugger.useLabels(from: labels) {
+            programNotice =
+                "--labels \(labels.lastPathComponent): \(debugger.message ?? "could not be read")"
+        }
         if !request.disks.isEmpty {
             await insertDisks(request.disks)
         }

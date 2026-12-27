@@ -85,6 +85,37 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         next.emulator.shutdown()
     }
 
+    func testLabelsFromTheLaunchAreForThisRunOnly() async throws {
+        let remembered = temporary.appending(path: "kept.lbl")
+        try Data("kept = $c000\n".utf8).write(to: remembered)
+        let mine = temporary.appending(path: "main.lbl")
+        try Data("al 00C100 .start\n".utf8).write(to: mine)
+        let first = makeModel()
+        first.debugger.loadLabels(from: remembered)
+        first.emulator.shutdown()
+
+        let model = makeModel(["--labels", mine.path])
+        XCTAssertEqual(model.debugger.labels, [0xC000: "kept"])
+        await model.performStartup()
+        XCTAssertEqual(model.debugger.labels, [0xC100: "start"])
+        XCTAssertNil(model.programNotice)
+        // Saving the debugger's other settings keeps the file that was remembered.
+        model.debugger.toggleBreakpoint(0xC100)
+        model.emulator.shutdown()
+
+        let next = makeModel()
+        XCTAssertEqual(next.debugger.labels, [0xC000: "kept"])
+        XCTAssertEqual(next.emulator.breakpoints, [0xC100])
+        next.emulator.shutdown()
+    }
+
+    func testALabelFileThatCannotBeReadIsReported() async {
+        let model = makeModel(["--labels", temporary.appending(path: "gone.lbl").path])
+        await model.performStartup()
+        XCTAssertTrue(model.programNotice?.contains("gone.lbl") == true, "\(model.programNotice ?? "")")
+        model.emulator.shutdown()
+    }
+
     func testAMistakeInTheArgumentsIsReportedAndNothingIsApplied() async throws {
         try writeROMs(under: data.appending(path: "roms"))
         let program = try writeProgram("basic.prg", [0x01, 0x08, 0x00, 0x00])

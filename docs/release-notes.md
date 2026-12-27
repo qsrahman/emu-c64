@@ -7,6 +7,8 @@ Launch arguments.
 - The app can be started from a terminal with a file and settings for that run, such as
   `--ntsc`, `--disk` and `--mute`. See [launch-arguments.md](launch-arguments.md). They are not
   saved to `config.json`.
+- `--labels FILE` loads debugger labels (from KickAssembler's `-vicesymbols`, ld65's `-Ln`, …) at
+  launch, for that run only.
 
 ## 0.7.17
 
