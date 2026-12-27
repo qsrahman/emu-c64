@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-Launch arguments.
+Launch arguments, and a Debugger button.
 
+- The toolbar has a Debugger button, which does the same as **Debug > Show Debugger**.
 - The app can be started from a terminal with a file and settings for that run, such as
   `--ntsc`, `--disk` and `--mute`. See [launch-arguments.md](launch-arguments.md). They are not
   saved to `config.json`.

@@ -5,7 +5,7 @@ and watchpoints, see [debugger.md](debugger.md).
 
 ## Open it
 
-**Debug > Show Debugger** (⌥⌘D). The window needs the machine powered on; with it off you see
+**Debug > Show Debugger** (⌥⌘D), or the Debugger button in the toolbar. The window needs the machine powered on; with it off you see
 "The machine is off". Power it on from the main window and the debugger fills in. It refreshes
 about ten times a second, and the machine keeps running while it is open.
 

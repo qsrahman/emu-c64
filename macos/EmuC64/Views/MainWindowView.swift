@@ -145,6 +145,8 @@ struct MainWindowView: View {
             }
             .help("Save a screenshot")
             .disabled(!status.powered)
+            Button("Debugger", systemImage: "ladybug") { openWindow(id: "debugger") }
+                .help("Show the debugger")
             SettingsLink {
                 Label("Settings", systemImage: "gearshape")
             }

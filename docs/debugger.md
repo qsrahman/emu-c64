@@ -2,7 +2,7 @@
 
 A step-by-step guide is in [debugger_use.md](debugger_use.md).
 
-Debug > Show Debugger (⌥⌘D). It shows copies of the machine that the emulator worker sends about ten
+Debug > Show Debugger (⌥⌘D) or the Debugger button in the toolbar. It shows copies of the machine that the emulator worker sends about ten
 times a second, and everything it does is a command to the worker.
 
 ## What it does
