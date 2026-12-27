@@ -6,6 +6,10 @@ struct EmuC64App: App {
     @State private var placer = WindowPlacer()
 
     init() {
+        // AppKit would take a file on the command line for a document to open, and with one the
+        // window does not appear unless the user started the app, as from a script or a task. The
+        // file is opened from the launch arguments instead.
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
         _model = State(initialValue: AppModel(launch: LaunchArguments.fromProcess()))
     }
 
