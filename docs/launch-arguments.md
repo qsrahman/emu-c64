@@ -46,6 +46,8 @@ is reported in the window like any other failed open.
 - The app turns off AppKit's own handling of a file on the command line
   (`NSTreatUnknownArgumentsAsOpen`), because with it the window does not appear when the app is
   started in the background, as from a script. The file is opened from the arguments instead.
+- With a file, `--disk`, `--state` or `--labels`, the app brings itself to the front. Started in the
+  background (from an editor's task, say) macOS would otherwise leave the window behind it.
 - A running app does not see the arguments of a second launch. To hand it a file, use
   `open -a "Emu C64" game.prg`.
 - The data directory is chosen with `EMU_C64_HOME` ([roms.md](roms.md)), not an option.

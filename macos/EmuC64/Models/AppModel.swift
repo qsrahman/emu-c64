@@ -173,6 +173,9 @@ final class AppModel {
     func performStartup() async {
         guard let request = startup else { return }
         startup = nil
+        // Started from a script or another app's task, macOS leaves the window behind the app that
+        // started it. What was asked for on the command line is wanted in front.
+        NSApp.activate()
         if let labels = request.labels, !debugger.useLabels(from: labels) {
             programNotice =
                 "--labels \(labels.lastPathComponent): \(debugger.message ?? "could not be read")"

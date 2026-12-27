@@ -10,6 +10,8 @@ Launch arguments.
 - Fix: started with a file on the command line by a script or another app, the window did not
   appear until the app was clicked in the Dock. AppKit took the file for a document to open; the
   app now opens it from its own launch arguments.
+- Started with a file, disk, state or labels on the command line, the app now comes to the front,
+  where macOS left it behind the program that started it, such as an editor.
 - `--labels FILE` loads debugger labels (from KickAssembler's `-vicesymbols`, ld65's `-Ln`, …) at
   launch, for that run only.
 
