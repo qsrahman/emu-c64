@@ -34,6 +34,19 @@ struct MainWindowView: View {
             if let notice { AccessibilityNotification.Announcement(notice).post() }
         }
         .frame(minWidth: 560, minHeight: 420)
+        .task { await model.performStartup() }
+        .alert(
+            "Launch arguments",
+            isPresented: Binding(
+                get: { !model.launchProblems.isEmpty },
+                set: { if !$0 { model.dismissLaunchProblems() } })
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(
+                model.launchProblems.joined(separator: "\n")
+                    + "\n\nThe app started without them. Run it with --help for the options.")
+        }
         .fileDrop { url, mode in
             Task { await model.openFile(url, mode: mode) }
         }

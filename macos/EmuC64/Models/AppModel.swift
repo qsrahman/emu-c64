@@ -43,6 +43,12 @@ final class AppModel {
     private(set) var firmware: [FirmwareReport] = []
     /// Problems found at startup.
     private(set) var diagnostics: [String] = []
+    /// Mistakes in the launch arguments, shown once in an alert.
+    private(set) var launchProblems: [String] = []
+    /// What the launch arguments set for this run only; see `LaunchOverrides`.
+    @ObservationIgnored private var launchOverrides: LaunchOverrides
+    /// What the launch arguments ask to be done, once the window is up.
+    @ObservationIgnored private var startup: LaunchRequest?
     /// Why the last action failed.
     private(set) var actionError: String?
     var showingSetup = false
@@ -83,9 +89,11 @@ final class AppModel {
     init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         applicationSupport: URL = .applicationSupportDirectory,
-        playsAudio: Bool = true
+        playsAudio: Bool = true,
+        launch: LaunchRequest = LaunchRequest()
     ) {
         self.playsAudio = playsAudio
+        launchOverrides = LaunchOverrides(file: .default, overrides: launch.overrides)
         let frames: FrameExchange
         let samples: AudioBuffer
         do {
@@ -115,9 +123,19 @@ final class AppModel {
         } catch {
             diagnostics = ["Could not prepare the data directory: \(error.localizedDescription)"]
         }
+        if launch.problems.isEmpty {
+            launchOverrides = LaunchOverrides(file: configuration, overrides: launch.overrides)
+            configuration = configuration.applying(launch.overrides)
+            startup = launch.hasActions ? launch : nil
+        } else {
+            launchProblems = launch.problems
+            for problem in launch.problems {
+                FileHandle.standardError.write(Data("EmuC64: \(problem)\n".utf8))
+            }
+        }
         restoreDisks()
         // The window shows these; the log is for reports from users.
-        for diagnostic in diagnostics {
+        for diagnostic in diagnostics + launchProblems {
             Log.app.warning("\(diagnostic, privacy: .public)")
         }
         settings = DisplaySettings(configuration.video)
@@ -146,6 +164,26 @@ final class AppModel {
         refreshStates()
     }
 
+    func dismissLaunchProblems() {
+        launchProblems = []
+    }
+
+    /// Does what the launch arguments asked, once. Disks go in first, so that a program opened
+    /// with them finds the drive.
+    func performStartup() async {
+        guard let request = startup else { return }
+        startup = nil
+        if !request.disks.isEmpty {
+            await insertDisks(request.disks)
+        }
+        if let state = request.state {
+            await loadStateFile(state)
+        }
+        if let file = request.file {
+            await openFile(file, mode: request.noRun ? .load : .open)
+        }
+    }
+
     var missingFirmware: [FirmwareReport] {
         firmware.filter { $0.role.isRequired && !$0.isUsable }
     }
@@ -159,7 +197,8 @@ final class AppModel {
         var machine = configuration.machine ?? Configuration.Machine()
         machine.videoStandard = model.isNTSC ? "NTSC" : "PAL"
         machine.sidModel = model.is8580 ? "8580" : "6581"
-        save { try ConfigurationStore.save(machine: machine, to: $0) }
+        let persistable = launchOverrides.persistable(machine, was: configuration.machine)
+        save { try ConfigurationStore.save(machine: persistable, to: $0) }
         configuration.machine = machine
     }
 
@@ -172,8 +211,9 @@ final class AppModel {
     func setDriveEnabled(_ enabled: Bool) {
         var machine = configuration.machine ?? Configuration.Machine()
         machine.drive = enabled
+        let persistable = launchOverrides.persistable(machine, was: configuration.machine)
         configuration.machine = machine
-        save { try ConfigurationStore.save(machine: machine, to: $0) }
+        save { try ConfigurationStore.save(machine: persistable, to: $0) }
         emulator.setDriveEnabled(enabled && driveROMUsable)
     }
 
@@ -186,10 +226,12 @@ final class AppModel {
     }
 
     func setAudioSettings(_ new: AudioSettings) {
+        let persistable = launchOverrides.persistable(
+            new.configuration, was: configuration.audio)
         audioSettings = new
         configuration.audio = new.configuration
         applyAudio()
-        save { try ConfigurationStore.save(audio: new.configuration, to: $0) }
+        save { try ConfigurationStore.save(audio: persistable, to: $0) }
     }
 
     func toggleMute() {
@@ -399,7 +441,9 @@ final class AppModel {
         var paths = configuration.paths ?? Configuration.Paths()
         change(&paths)
         do {
-            try ConfigurationStore.save(paths: paths, to: dataDirectory)
+            try ConfigurationStore.save(
+                paths: launchOverrides.persistable(paths, was: configuration.paths),
+                to: dataDirectory)
             configuration.paths = paths
             actionError = nil
         } catch {

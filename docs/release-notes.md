@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+Launch arguments.
+
+- The app can be started from a terminal with a file and settings for that run, such as
+  `--ntsc`, `--disk` and `--mute`. See [launch-arguments.md](launch-arguments.md). They are not
+  saved to `config.json`.
+
 ## 0.7.17
 
 A toolbar button to open files, and a small CPU fix.

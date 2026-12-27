@@ -29,6 +29,95 @@ final class AppModelTests: TemporaryDirectoryTestCase {
         XCTAssertTrue(condition(model.emulator.status), "\(model.emulator.status)")
     }
 
+    private func makeModel(_ arguments: [String]) -> AppModel {
+        AppModel(
+            environment: [:], applicationSupport: temporary, playsAudio: false,
+            launch: LaunchArguments.parse(arguments, workingDirectory: temporary))
+    }
+
+    private func savedMachine() throws -> [String: Any] {
+        let bytes = try Data(contentsOf: data.appending(path: "config.json"))
+        let object = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+        return try XCTUnwrap(object?["machine"] as? [String: Any])
+    }
+
+    func testLaunchArgumentsApplyToThisRunOnly() throws {
+        // The file says NTSC and the 6581.
+        let first = makeModel()
+        first.setMachineModel(MachineModel(isNTSC: true, is8580: false))
+        first.emulator.shutdown()
+
+        let model = makeModel(["--pal", "--sid-model", "8580", "--drive", "--mute"])
+        XCTAssertEqual(model.machineModel, MachineModel(isNTSC: false, is8580: true))
+        XCTAssertTrue(model.driveEnabled)
+        XCTAssertTrue(model.audioSettings.muted)
+
+        // Saving another part of a section must not carry the overrides into the file.
+        model.setDriveEnabled(false)
+        var machine = try savedMachine()
+        XCTAssertEqual(machine["video_standard"] as? String, "NTSC")
+        XCTAssertEqual(machine["sid_model"] as? String, "6581")
+        XCTAssertEqual(machine["drive"] as? Bool, false)
+        var louder = model.audioSettings
+        louder.volume = 0.5
+        model.setAudioSettings(louder)
+        let saved = try Data(contentsOf: data.appending(path: "config.json"))
+        let audio = try XCTUnwrap(
+            (try JSONSerialization.jsonObject(with: saved) as? [String: Any])?["audio"]
+                as? [String: Any])
+        XCTAssertEqual(audio["volume"] as? Double, 0.5)
+        XCTAssertNotEqual(audio["muted"] as? Bool, true)
+
+        // What the user changes is theirs from then on: the standard, not the SID model.
+        model.setMachineModel(MachineModel(isNTSC: true, is8580: true))
+        machine = try savedMachine()
+        XCTAssertEqual(machine["video_standard"] as? String, "NTSC")
+        XCTAssertEqual(machine["sid_model"] as? String, "6581")
+        model.setMachineModel(MachineModel(isNTSC: false, is8580: true))
+        machine = try savedMachine()
+        XCTAssertEqual(machine["video_standard"] as? String, "PAL")
+        model.emulator.shutdown()
+
+        // The next launch, without arguments, finds what the file says.
+        let next = makeModel()
+        XCTAssertEqual(next.machineModel, MachineModel(isNTSC: false, is8580: false))
+        XCTAssertFalse(next.audioSettings.muted)
+        next.emulator.shutdown()
+    }
+
+    func testAMistakeInTheArgumentsIsReportedAndNothingIsApplied() async throws {
+        try writeROMs(under: data.appending(path: "roms"))
+        let program = try writeProgram("basic.prg", [0x01, 0x08, 0x00, 0x00])
+        let model = makeModel(["--ntsc", "--bogus", program.path])
+        XCTAssertEqual(model.launchProblems, ["Unknown option --bogus."])
+        XCTAssertEqual(model.machineModel, MachineModel())
+        await model.performStartup()
+        XCTAssertFalse(model.emulator.mode.powered)
+        model.dismissLaunchProblems()
+        XCTAssertEqual(model.launchProblems, [])
+        model.emulator.shutdown()
+    }
+
+    func testStartupOpensTheFileOnce() async throws {
+        try writeROMs(under: data.appending(path: "roms"))
+        let program = try writeProgram("basic.prg", [0x01, 0x08, 0x00, 0x00])
+        let model = makeModel(["--ntsc", program.path])
+        XCTAssertEqual(model.launchProblems, [])
+        XCTAssertFalse(model.emulator.mode.powered)
+
+        await model.performStartup()
+        try await waitFor(model) { $0.powered }
+        XCTAssertNil(model.programNotice)
+        XCTAssertEqual(model.recentPrograms.map(\.lastPathComponent), ["basic.prg"])
+        XCTAssertTrue(model.emulator.status.powered)
+
+        // A second call does nothing.
+        await model.powerOff()
+        await model.performStartup()
+        XCTAssertFalse(model.emulator.mode.powered)
+        model.emulator.shutdown()
+    }
+
     func testStartsWithoutFirmwareAndSaysWhatIsMissing() async {
         let model = makeModel()
         XCTAssertEqual(model.diagnostics, [])

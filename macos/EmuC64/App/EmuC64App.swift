@@ -2,8 +2,12 @@ import SwiftUI
 
 @main
 struct EmuC64App: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
     @State private var placer = WindowPlacer()
+
+    init() {
+        _model = State(initialValue: AppModel(launch: LaunchArguments.fromProcess()))
+    }
 
     var body: some Scene {
         Window("Emu C64", id: "main") {
