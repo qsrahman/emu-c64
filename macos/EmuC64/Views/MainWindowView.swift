@@ -50,8 +50,10 @@ struct MainWindowView: View {
         .fileDrop { url, mode in
             Task { await model.openFile(url, mode: mode) }
         }
-        // A file opened from Finder, or dropped on the Dock icon.
+        // A file opened from Finder, or dropped on the Dock icon. Handed over by a script or an
+        // editor's task, macOS may not bring the app forward, so it does that itself.
         .onOpenURL { url in
+            NSApp.activate()
             Task { await model.openFile(url) }
         }
         .onChange(of: model.mediaMounts) { openWindow(id: "media") }
