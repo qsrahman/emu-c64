@@ -40,11 +40,12 @@ look inside it), and `DRVE` (version 4), present when a drive was attached. Load
 version this build does not read, is refused. `CIA1` and `CIA2` are version 3 (2 added the serial
 register's state, 3 the rest of the serial port's), `VIC ` is version 6 (2 added the light pen's and the sprite sequencers'
 state, 3 the pending bottom border, 4 the collisions not yet in the registers, 5 the previous `$D011`, 6 the refresh counter), `PORT` is version 2 (which added
-the levels held on the unconnected pins), `CPU ` is version 2, which added the CPU's polled NMI, `DRVE`
-is version 4 (2 added that for the drive's CPU, 3 the VIA timers' delays and the computer's last
-serial lines, 4 the drive's data bus), and `SID ` is version 3 (2 added the envelope's lag and the held waveform output, 3 the noise register's
+the levels held on the unconnected pins), `CPU ` is version 3, the layout of mos65xx's snapshot, `DRVE`
+is version 5 (the drive's CPU in the same layout, the VIA timers' delays, the computer's last
+serial lines and the drive's data bus), and `SID ` is version 3 (2 added the envelope's lag and the held waveform output, 3 the noise register's
 shift and fade and the accumulator's delay); older
-versions of each are still read.
+versions of the other sections are still read. A `CPU ` or `DRVE` section of an older version is
+refused: it is from before the CPU library changed, no such states are kept, and nothing converts them.
 
 ## Loading
 

@@ -1,5 +1,19 @@
 # Release notes
 
+## Unreleased
+
+The CPU is now [mos65xx](https://github.com/qsrahman/mos65xx).
+
+- The C64's and the drive's 6502 come from mos65xx, copied into `Packages/M6502`. Pictures, sound
+  and the drive behave as before in every comparison run.
+- **Save states made by earlier versions cannot be loaded.** The CPU's saved state has a new layout.
+- ANE (`$8B`) uses `$EE`, as LXA did. The result differs from before only in bit 0 of A, and only when
+  A bit 0 is 0 and X bit 0 and the operand's are 1.
+- The debugger's **Jump**, **Set Registers** and the PRG start run the instruction under way to its end first (a few
+  cycles), because the CPU cannot drop an instruction half done.
+- The disassembler's text for some undocumented opcodes changed: `KIL`, `XAA`, `AHX`, `AXS` and `USBC`
+  replace `JAM`, `ANE`, `SHA`, `SBX` and `SBC`, and unstable ones carry a note such as ` ; unstable`.
+
 ## 0.7.18
 
 Launch arguments, and a Debugger button.

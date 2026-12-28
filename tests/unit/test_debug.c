@@ -73,7 +73,7 @@ static void test_step_out_runs_to_the_caller(void) {
     stop();
 }
 
-static void test_registers_can_be_set_between_instructions(void) {
+static void test_registers_can_be_set_at_any_time(void) {
     start();
     run_debug(8);
     step();
@@ -84,9 +84,11 @@ static void test_registers_can_be_set_between_instructions(void) {
     TEST_ASSERT_EQUAL_HEX8(3, state().cpu.y);
     TEST_ASSERT_EQUAL_HEX8(0x80, state().cpu.sp);
     TEST_ASSERT_EQUAL_HEX8(0xE3, state().cpu.p); /* U is always set */
-    run_debug(1);                                /* into the next instruction */
-    TEST_ASSERT_EQUAL_INT(C64_RESULT_INVALID_STATE,
-                          c64_machine_set_registers(machine, 0, 0, 0, 0, 0, &error));
+    run_debug(1); /* into the next instruction: it is run to its end first */
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_OK,
+                          c64_machine_set_registers(machine, 9, 8, 7, 0x70, 0, &error));
+    TEST_ASSERT_EQUAL_HEX8(9, state().cpu.a);
+    TEST_ASSERT_EQUAL_HEX8(0x20, state().cpu.p); /* U is always set */
     stop();
 }
 
@@ -387,7 +389,7 @@ static void test_overlay_tints_published_frames(void) {
 void run_debug_tests(void) {
     RUN_TEST(test_jump_sets_where_the_cpu_goes_next);
     RUN_TEST(test_step_out_runs_to_the_caller);
-    RUN_TEST(test_registers_can_be_set_between_instructions);
+    RUN_TEST(test_registers_can_be_set_at_any_time);
     RUN_TEST(test_a_condition_decides_whether_a_breakpoint_stops);
     RUN_TEST(test_events_stop_at_handlers_and_a_raster_line);
     RUN_TEST(test_step_runs_one_instruction);

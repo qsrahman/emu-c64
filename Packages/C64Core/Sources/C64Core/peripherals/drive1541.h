@@ -32,7 +32,7 @@
 #define C64_DRIVE1541_SENSOR_HOLD_CYCLES 300000u
 
 typedef struct C64Drive1541 {
-    M6502* cpu; /* owned */
+    m6502_t cpu;
     C64Byte ram[C64_DRIVE1541_RAM_SIZE];
     C64Byte rom[C64_DRIVE1541_ROM_SIZE];
     C64Via via[2];

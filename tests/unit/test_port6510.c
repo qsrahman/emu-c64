@@ -7,16 +7,17 @@
 
 #define PROGRAM 0x0200u
 
-/* An M6502 whose bus is the port, in front of 64 KiB of RAM: the C64's arrangement without the PLA. */
+/* An m6502_t whose bus is the port, in front of 64 KiB of RAM: the C64's arrangement without the PLA. */
 static C64Ram* ram;
 static C64Port* port;
-static M6502* cpu;
+static m6502_t cpu;
 
 static void start(void) {
     C64Error error = { 0 };
     C64Bus system;
-    M6502Bus cpu_bus;
-    const M6502State initial = { .pc = PROGRAM, .sp = 0xFD, .p = M6502_FLAG_U };
+    m6502_bus_t cpu_bus;
+    m6502_step_result_t step;
+    const m6502_registers_t initial = { .pc = PROGRAM, .sp = 0xFD };
 
     ram = c64_ram_create(&error);
     TEST_ASSERT_NOT_NULL(ram);
@@ -24,36 +25,35 @@ static void start(void) {
     port = c64_port_create(&system, &error);
     TEST_ASSERT_NOT_NULL(port);
     cpu_bus = c64_port_bus(port);
-    cpu = m6502_create(&cpu_bus);
-    TEST_ASSERT_NOT_NULL(cpu);
-    (void)m6502_step(cpu); /* reset */
-    m6502_set_state(cpu, &initial);
+    TEST_ASSERT_EQUAL_INT(M6502_OK, m6502_init(&cpu, &cpu_bus, NULL));
+    TEST_ASSERT_EQUAL_INT(M6502_OK, m6502_reset(&cpu));
+    TEST_ASSERT_EQUAL_INT(M6502_OK, m6502_step_instruction(&cpu, &step)); /* the reset */
+    TEST_ASSERT_EQUAL_INT(M6502_OK, m6502_set_registers(&cpu, &initial));
 }
 
 static void stop(void) {
-    m6502_destroy(cpu);
     c64_port_destroy(port);
     c64_ram_destroy(ram);
-    cpu = NULL;
     port = NULL;
     ram = NULL;
 }
 
 static void run_at(unsigned pc, const C64Byte* program, unsigned length, int instructions) {
-    M6502State state;
+    m6502_registers_t state;
+    m6502_step_result_t step;
 
     TEST_ASSERT_EQUAL_INT(C64_RESULT_OK, c64_ram_load(ram, (C64Word)pc, program, length, NULL));
-    m6502_get_state(cpu, &state);
+    (void)m6502_get_registers(&cpu, &state);
     state.pc = (C64Word)pc;
-    m6502_set_state(cpu, &state);
+    TEST_ASSERT_EQUAL_INT(M6502_OK, m6502_set_registers(&cpu, &state));
     for (int i = 0; i < instructions; i++) {
-        (void)m6502_step(cpu);
+        (void)m6502_step_instruction(&cpu, &step);
     }
 }
 
 static C64Byte reg_a(void) {
-    M6502State state;
-    m6502_get_state(cpu, &state);
+    m6502_registers_t state;
+    (void)m6502_get_registers(&cpu, &state);
     return state.a;
 }
 
@@ -86,16 +86,45 @@ static void test_processor_port(void) {
 }
 
 /* ANE mixes a chip-dependent value into A: with A and X all ones but for that, the result shows
- * it. */
-static void test_ane_magic_can_be_set(void) {
+ * it. The CPU's default is $EE. */
+static void test_ane_uses_the_default_magic(void) {
     static const C64Byte ane[] = { 0xA9, 0x00, 0xA2, 0xFF, 0x8B, 0xFF }; /* LDA, LDX, ANE #$FF */
 
     start();
     run_at(PROGRAM, ane, sizeof ane, 3);
     TEST_ASSERT_EQUAL_HEX8(0xEE, reg_a());
-    m6502_set_ane_magic(cpu, 0xEF, 0xEE);
-    run_at(PROGRAM, ane, sizeof ane, 3);
-    TEST_ASSERT_EQUAL_HEX8(0xEF, reg_a());
+    stop();
+}
+
+static C64Byte reg_x(void) {
+    m6502_registers_t state;
+    (void)m6502_get_registers(&cpu, &state);
+    return state.x;
+}
+
+/* LXA takes the same constant, and neither it nor ANE changes when RDY holds the cycle that
+ * fetches the operand: the VIC-II does that in a C64. */
+static void test_unstable_opcodes_give_the_same_result_with_a_held_cycle(void) {
+    static const C64Byte lxa[] = { 0xA9, 0x00, 0xA2, 0xFF, 0xAB, 0xFF }; /* LDA, LDX, LXA #$FF */
+    static const C64Byte ane[] = { 0xA9, 0x00, 0xA2, 0xFF, 0x8B, 0xFF };
+    m6502_tick_result_t result;
+
+    start();
+    run_at(PROGRAM, lxa, sizeof lxa, 3);
+    TEST_ASSERT_EQUAL_HEX8(0xEE, reg_a());
+    TEST_ASSERT_EQUAL_HEX8(0xEE, reg_x());
+
+    run_at(PROGRAM, ane, sizeof ane, 2);
+    (void)m6502_tick(&cpu, NULL, &result); /* the opcode fetch */
+    (void)m6502_set_rdy_line(&cpu, false);
+    for (int i = 0; i < 3; i++) {
+        (void)m6502_tick(&cpu, NULL, &result); /* the operand fetch, held */
+        TEST_ASSERT_EQUAL_INT(M6502_TICK_PROGRESS, result);
+    }
+    (void)m6502_set_rdy_line(&cpu, true);
+    (void)m6502_tick(&cpu, NULL, &result);
+    TEST_ASSERT_EQUAL_INT(M6502_TICK_INSTRUCTION_COMPLETE, result);
+    TEST_ASSERT_EQUAL_HEX8(0xEE, reg_a());
     stop();
 }
 
@@ -117,7 +146,7 @@ static void test_unconnected_port_bits_hold_their_level(void) {
 static void test_port_forwards_other_addresses(void) {
     C64Error error = { 0 };
     C64Bus ram_bus;
-    M6502Bus bus;
+    m6502_bus_t bus;
     C64Port* alone;
 
     start();
@@ -126,9 +155,9 @@ static void test_port_forwards_other_addresses(void) {
     TEST_ASSERT_NOT_NULL(alone);
     bus = c64_port_bus(alone);
 
-    bus.write(bus.context, 0x0002, 0x42);
-    bus.write(bus.context, 0x0000, 0xFF);
-    bus.write(bus.context, 0x0001, 0x35);
+    bus.write(bus.context, 0x0002, 0x42, M6502_ACCESS_DATA);
+    bus.write(bus.context, 0x0000, 0xFF, M6502_ACCESS_DATA);
+    bus.write(bus.context, 0x0001, 0x35, M6502_ACCESS_DATA);
     TEST_ASSERT_EQUAL_HEX8(0x42, c64_ram_read(ram, 2));
     TEST_ASSERT_EQUAL_HEX8(0x35, c64_ram_read(ram, 1)); /* a CPU write reaches the bus */
     c64_port_write(alone, 0x0001, 0x36, C64_BUS_DEBUG);
@@ -161,7 +190,8 @@ static void test_ram_boundaries(void) {
 void run_port6510_tests(void) {
     UnitySetTestFile(__FILE__);
     RUN_TEST(test_processor_port);
-    RUN_TEST(test_ane_magic_can_be_set);
+    RUN_TEST(test_ane_uses_the_default_magic);
+    RUN_TEST(test_unstable_opcodes_give_the_same_result_with_a_held_cycle);
     RUN_TEST(test_unconnected_port_bits_hold_their_level);
     RUN_TEST(test_port_forwards_other_addresses);
     RUN_TEST(test_ram_boundaries);

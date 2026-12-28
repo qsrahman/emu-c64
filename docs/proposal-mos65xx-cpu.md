@@ -1,7 +1,10 @@
 # Proposal: use mos65xx as the CPU, and follow its API
 
-Status: **decided, not built** (2026-12-28; the decisions are in §6). A standalone task outside the
-phases of `PLAN.md`. Nothing here is built, and mos65xx is not changed by it.
+Status: **built on branch `mos65xx-cpu`, not merged** (2026-12-28; the decisions are in §6). A
+standalone task outside the phases of `PLAN.md`. mos65xx is not changed by it. The switch is in the
+commits `133a06e` (the copy) and `29612d7` (the port, with the new save-state versions). Remaining: the
+switchable `peek` of decision 5, which comes with the disassembler listing work, and the removal of
+`tests/m6502/` once mos65xx's CI runs the same data sets.
 
 ## 1. Problem
 
@@ -145,14 +148,41 @@ disassemble from the RAM view as well as the CPU's. The machine's `peek` becomes
 
 ## 7. Tests
 
-- Before anything changes: record a baseline (frame and state hashes from the boot test and the soak
-  run, the full test results) on the old CPU.
+- Before anything changes: a baseline on the old CPU, recorded in §7.1.
 - After: the same commands, and the same hashes except for the differences in §3 (each named).
 - New tests: a state saved at every cycle of a stretch loads and continues identically on the new
   CPU (`tests/unit/test_state.c` already does this); a state with the old CPU section version is
   refused; ANE with and without a held cycle, and LXA, give $EE-based results, with the old machine's normal ANE result shown beside it; the SO
   order gives the same V flag as the old call; the drive still loads a program.
 - Xcode: the app's suite, and a launch that opens a program.
+
+### 7.1 Baseline, old CPU
+
+Taken 2026-12-28 on branch `mos65xx-cpu` at `e793de4`, Apple M4 Pro, macOS 27.3, with the author's own
+ROMs, release build. Nothing was changed before it.
+
+| Run | Result |
+|---|---|
+| `scripts/test-core.sh macos-release` (ROMs given by `C64_ROM_DIR`) | 18 of 18 passed, 71 s |
+| `xcodebuild … test`, with `TEST_RUNNER_EMU_C64_TEST_ROMS` set | 189 tests, 0 failures, none skipped |
+| `c64_soak ROMS --seconds 60 --seed 1` (PAL) | no differences |
+| `c64_soak ROMS --ntsc --seconds 60 --seed 2` | no differences |
+| `c64_soak ROMS --drive --seconds 60 --seed 3` | no differences |
+
+Pictures and sound, to be compared after the port (`c64_frame ROMS …`; the program is the
+KickAssembler template's `main.prg`, 57 bytes, which cycles the border and clicks the SID; it is
+not in the repository: SHA-256 starts `a277ce22d7994b65`):
+
+| Run | Picture hash | Sound (`--wav`, SHA-256 prefix, bytes) |
+|---|---|---|
+| PAL, BASIC, `--cycles 3000000` | `bfe9e6f58eac1cc9` | |
+| NTSC, BASIC, `--cycles 3000000` | `eade0ecf2add61c9` | |
+| PAL, `main.prg`, `--cycles 8000000` | `a643350addadaf26` | `bf21954f9fd29919`, 779,542 |
+| NTSC, `main.prg`, `--cycles 8000000` | `d5efab1f367556f1` | `de5721ffe5b7c29e`, 750,976 |
+
+The soak runs compare two machines with each other, so they show that the machine is deterministic,
+not what it computes: the pictures and sound are what a change of CPU would show in. A state hash
+across builds was not taken, since no tool prints one.
 
 ## 8. Order
 

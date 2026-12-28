@@ -72,12 +72,13 @@ the machine copies the port's pins into the PLA's lines after every CPU tick.
 
 ## The 6502 library
 
-The CPU is not part of `C64Core`. `Packages/M6502` is a separate library (CMake target `m6502`, SwiftPM
-product `M6502`) that depends on nothing but ISO C: its bus is a read function, a write function and
-an optional side-effect-free peek, and its pins are plain levels. `C64Core` depends on it, never the
+The CPU is not part of `C64Core`. `Packages/M6502` is a copy of the separate library
+[mos65xx](https://github.com/qsrahman/mos65xx) (CMake target `m6502`, SwiftPM product `M6502`), kept up to date by
+`scripts/sync-mos65xx.sh` and never edited here. It depends on nothing but ISO C: its bus is a read
+function, a write function and an optional side-effect-free peek, and its pins are plain levels. `C64Core` depends on it, never the
 reverse; the `core_boundary` test checks both directions. The C64-specific parts stay in the core:
 
-- `hardware/port6510` turns a `C64Bus` into the `M6502Bus` the CPU needs, adding the 6510's I/O port at
+- `hardware/port6510` turns a `C64Bus` into the `m6502_bus_t` the CPU needs, adding the 6510's I/O port at
   `$0000` and `$0001`.
 - The machine combines the IRQ and NMI sources (CIA 1 and the VIC-II, CIA 2 and RESTORE), drives RDY
   from the VIC-II's BA and reads the CPU's state for the cycle hook.
@@ -92,7 +93,7 @@ pull follows CIA 2's port A (bits 3, 4 and 5 through inverters) and is refreshed
 the drive's follows its VIA 1. Nothing answers for the drive: a device is present only when
 its own code pulls DATA.
 
-`peripherals/drive1541` is the drive as a separate computer: a second `M6502` at 1 MHz with 2 KiB of
+`peripherals/drive1541` is the drive as a separate computer: a second `m6502_t` at 1 MHz with 2 KiB of
 RAM, 16 KiB of the user's ROM and two VIAs (`io/via`). The machine runs it from the master clock with
 an accumulator, so on PAL it gets one or two cycles of some master cycles and on NTSC none in some:
 exactly 1,000,000 a second either way. The wiring (inverted inputs, the ATNA gate that pulls DATA

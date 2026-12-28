@@ -43,7 +43,7 @@ static const struct {
     uint16_t oldest; /* 0 means only `version` */
 } known[SECTION_COUNT] = {
     [SECTION_PROFILE] = { FOURCC('P', 'R', 'O', 'F'), 1, true, true, 0 },
-    [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 2, true, true, 1 },
+    [SECTION_CPU] = { FOURCC('C', 'P', 'U', ' '), 3, true, true, 0 },
     [SECTION_PORT] = { FOURCC('P', 'O', 'R', 'T'), C64_PORT_STATE_VERSION, true, true, 0 },
     [SECTION_RAM] = { FOURCC('R', 'A', 'M', ' '), 1, true, true, 0 },
     [SECTION_COLOR] = { FOURCC('C', 'R', 'A', 'M'), 1, true, true, 0 },
@@ -52,7 +52,7 @@ static const struct {
     [SECTION_CIA2] = { FOURCC('C', 'I', 'A', '2'), C64_CIA_STATE_VERSION, true, true, 1 },
     [SECTION_SID] = { FOURCC('S', 'I', 'D', ' '), C64_SID_STATE_VERSION, true, true, 1 },
     [SECTION_THUMBNAIL] = { FOURCC('T', 'H', 'M', 'B'), 1, false, false, 0 },
-    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 4, true, false, 1 },
+    [SECTION_DRIVE] = { FOURCC('D', 'R', 'V', 'E'), 5, true, false, 0 },
 };
 
 _Static_assert(C64_STATE_FORMAT_VERSION == 1, "the container below is format version 1");
@@ -86,43 +86,47 @@ static void end_section(C64StateWriter* writer, SectionStart start) {
     }
 }
 
-static void put_cpu(const M6502Snapshot* s, C64StateWriter* writer) {
-    c64_state_put_u16(writer, s->registers.pc);
-    c64_state_put_u8(writer, s->registers.a);
-    c64_state_put_u8(writer, s->registers.x);
-    c64_state_put_u8(writer, s->registers.y);
-    c64_state_put_u8(writer, s->registers.sp);
-    c64_state_put_u8(writer, s->registers.p);
+/* The CPU's snapshot, field by field in the library's order. The fields are the library's own
+ * sequencing, so they are saved and restored whole and the library checks them on the way in. */
+static void put_cpu(const m6502_snapshot_t* s, C64StateWriter* writer) {
+    c64_state_put_u16(writer, s->regs.pc);
+    c64_state_put_u8(writer, s->regs.a);
+    c64_state_put_u8(writer, s->regs.x);
+    c64_state_put_u8(writer, s->regs.y);
+    c64_state_put_u8(writer, s->regs.sp);
+    c64_state_put_u8(writer, s->regs.p);
     c64_state_put_u64(writer, s->cycles);
-    c64_state_put_u8(writer, s->sequence);
+    c64_state_put_u16(writer, s->work_addr);
+    c64_state_put_u16(writer, s->unindexed_addr);
     c64_state_put_u8(writer, s->opcode);
     c64_state_put_u8(writer, s->step);
-    c64_state_put_u8(writer, s->access_step);
-    c64_state_put_bool(writer, s->accessing);
-    c64_state_put_u16(writer, s->address);
-    c64_state_put_u16(writer, s->base);
-    c64_state_put_u8(writer, s->pointer);
-    c64_state_put_u8(writer, s->data);
+    c64_state_put_u8(writer, s->carried_data);
     c64_state_put_bool(writer, s->jammed);
-    c64_state_put_bool(writer, s->held);
-    c64_state_put_bool(writer, s->irq_line);
-    c64_state_put_bool(writer, s->nmi_line);
+    c64_state_put_bool(writer, s->index_fixed);
+    c64_state_put_bool(writer, s->store_unmasked);
     c64_state_put_bool(writer, s->rdy_held);
-    c64_state_put_bool(writer, s->nmi_line_before);
-    c64_state_put_bool(writer, s->nmi_pending);
-    c64_state_put_bool(writer, s->prev_nmi_pending);
-    c64_state_put_bool(writer, s->irq_ready);
-    c64_state_put_bool(writer, s->prev_irq_ready);
-    c64_state_put_bool(writer, s->nmi_ready);
+    c64_state_put_bool(writer, s->so_edge_pending);
+    c64_state_put_bool(writer, s->so_edge_blocked);
+    c64_state_put_bool(writer, s->interrupt_entry);
+    c64_state_put_bool(writer, s->irq_last_poll);
+    c64_state_put_bool(writer, s->irq_prev_poll);
+    c64_state_put_bool(writer, s->nmi_last_poll);
+    c64_state_put_bool(writer, s->nmi_prev_poll);
+    c64_state_put_bool(writer, s->reset_pending);
+    c64_state_put_bool(writer, s->irq);
+    c64_state_put_bool(writer, s->nmi);
+    c64_state_put_bool(writer, s->nmi_latched);
+    c64_state_put_bool(writer, s->rdy);
+    c64_state_put_bool(writer, s->so);
 }
 
 static void put_drive(const C64Machine* m, C64StateWriter* writer) {
     const C64Drive1541* drive = &m->drive;
-    M6502Snapshot cpu;
+    m6502_snapshot_t cpu;
 
     c64_state_put_bytes(writer, m->drive_fingerprint, sizeof m->drive_fingerprint);
     c64_state_put_u32(writer, m->drive_phase);
-    m6502_get_snapshot(drive->cpu, &cpu);
+    (void)m6502_get_snapshot(&drive->cpu, &cpu);
     put_cpu(&cpu, writer);
     c64_state_put_bytes(writer, drive->ram, sizeof drive->ram);
     c64_via_save_state(&drive->via[0], writer);
@@ -138,18 +142,16 @@ static void put_drive(const C64Machine* m, C64StateWriter* writer) {
     if (drive->disk != NULL) {
         c64_drive_disk_save_state(drive->disk, writer);
     }
-    /* Added in version 3 of the section. */
     c64_via_save_delays(&drive->via[0], writer);
     c64_via_save_delays(&drive->via[1], writer);
     c64_state_put_u8(writer, m->computer_lines_before);
-    /* Added in version 4. */
     c64_state_put_u8(writer, drive->data_bus);
 }
 
 /* Writes the whole state, or only measures it if the writer has no buffer. */
 static void write_state(const C64Machine* m, const void* thumbnail, size_t thumbnail_length,
                         C64StateWriter* writer) {
-    M6502Snapshot cpu;
+    m6502_snapshot_t cpu;
     SectionStart start;
     uint32_t count = 0;
 
@@ -168,7 +170,7 @@ static void write_state(const C64Machine* m, const void* thumbnail, size_t thumb
     end_section(writer, start);
 
     start = begin_section(writer, SECTION_CPU);
-    m6502_get_snapshot(m->cpu, &cpu);
+    (void)m6502_get_snapshot(&m->cpu, &cpu);
     put_cpu(&cpu, writer);
     end_section(writer, start);
 
@@ -425,36 +427,36 @@ C64Result c64_state_inspect(const void* bytes, size_t length, C64StateInfo* out,
 
 /* ---- loading ---- */
 
-/* version is that of the section holding the CPU: CPU or DRVE. */
-static void get_cpu(C64StateReader* reader, M6502Snapshot* s, uint16_t version) {
-    s->registers.pc = c64_state_get_u16(reader);
-    s->registers.a = c64_state_get_u8(reader);
-    s->registers.x = c64_state_get_u8(reader);
-    s->registers.y = c64_state_get_u8(reader);
-    s->registers.sp = c64_state_get_u8(reader);
-    s->registers.p = c64_state_get_u8(reader);
+static void get_cpu(C64StateReader* reader, m6502_snapshot_t* s) {
+    s->regs.pc = c64_state_get_u16(reader);
+    s->regs.a = c64_state_get_u8(reader);
+    s->regs.x = c64_state_get_u8(reader);
+    s->regs.y = c64_state_get_u8(reader);
+    s->regs.sp = c64_state_get_u8(reader);
+    s->regs.p = c64_state_get_u8(reader);
     s->cycles = c64_state_get_u64(reader);
-    s->sequence = c64_state_get_u8(reader);
+    s->work_addr = c64_state_get_u16(reader);
+    s->unindexed_addr = c64_state_get_u16(reader);
     s->opcode = c64_state_get_u8(reader);
     s->step = c64_state_get_u8(reader);
-    s->access_step = c64_state_get_u8(reader);
-    s->accessing = c64_state_get_bool(reader);
-    s->address = c64_state_get_u16(reader);
-    s->base = c64_state_get_u16(reader);
-    s->pointer = c64_state_get_u8(reader);
-    s->data = c64_state_get_u8(reader);
+    s->carried_data = c64_state_get_u8(reader);
     s->jammed = c64_state_get_bool(reader);
-    s->held = c64_state_get_bool(reader);
-    s->irq_line = c64_state_get_bool(reader);
-    s->nmi_line = c64_state_get_bool(reader);
+    s->index_fixed = c64_state_get_bool(reader);
+    s->store_unmasked = c64_state_get_bool(reader);
     s->rdy_held = c64_state_get_bool(reader);
-    s->nmi_line_before = c64_state_get_bool(reader);
-    s->nmi_pending = c64_state_get_bool(reader);
-    s->prev_nmi_pending = c64_state_get_bool(reader);
-    s->irq_ready = c64_state_get_bool(reader);
-    s->prev_irq_ready = c64_state_get_bool(reader);
-    /* Version 1 did not poll NMI apart from latching it. */
-    s->nmi_ready = version >= 2 ? c64_state_get_bool(reader) : s->nmi_pending;
+    s->so_edge_pending = c64_state_get_bool(reader);
+    s->so_edge_blocked = c64_state_get_bool(reader);
+    s->interrupt_entry = c64_state_get_bool(reader);
+    s->irq_last_poll = c64_state_get_bool(reader);
+    s->irq_prev_poll = c64_state_get_bool(reader);
+    s->nmi_last_poll = c64_state_get_bool(reader);
+    s->nmi_prev_poll = c64_state_get_bool(reader);
+    s->reset_pending = c64_state_get_bool(reader);
+    s->irq = c64_state_get_bool(reader);
+    s->nmi = c64_state_get_bool(reader);
+    s->nmi_latched = c64_state_get_bool(reader);
+    s->rdy = c64_state_get_bool(reader);
+    s->so = c64_state_get_bool(reader);
 }
 
 static C64Result damaged(C64Error* error, const char* part) {
@@ -466,15 +468,14 @@ static C64Result damaged(C64Error* error, const char* part) {
 /* The drive's state, read into this and applied only when everything else has been checked. */
 typedef struct DriveState {
     uint32_t phase;
-    M6502Snapshot cpu;
+    m6502_snapshot_t cpu;
     C64Byte ram[C64_DRIVE1541_RAM_SIZE];
     C64Via via[2];
-    C64Byte data_bus; /* from version 4 */
+    C64Byte data_bus;
     unsigned half_track, phase_offset, position, countdown;
     bool sync;
     unsigned sensor_hold_cycles;
     bool sensor_hold_value;
-    bool has_lines_before; /* from version 3 of the section */
     uint8_t lines_before;
     C64DriveDisk* disk; /* owned until applied */
 } DriveState;
@@ -495,7 +496,7 @@ static C64Result get_drive(const C64Machine* machine, const Parsed* parsed, Driv
     }
     memset(out, 0, sizeof *out);
     out->phase = c64_state_get_u32(&reader);
-    get_cpu(&reader, &out->cpu, parsed->section[SECTION_DRIVE].version);
+    get_cpu(&reader, &out->cpu);
     c64_state_get_bytes(&reader, out->ram, sizeof out->ram);
     for (unsigned i = 0; i < 2; i++) {
         out->via[i] = machine->drive.via[i];
@@ -516,14 +517,11 @@ static C64Result get_drive(const C64Machine* machine, const Parsed* parsed, Driv
             return damaged(error, "disk");
         }
     }
-    if (parsed->section[SECTION_DRIVE].version >= 3) {
-        c64_via_load_delays(&out->via[0], &reader);
-        c64_via_load_delays(&out->via[1], &reader);
-        out->has_lines_before = true;
-        out->lines_before = c64_state_get_u8_max(&reader, C64_IEC_ATN | C64_IEC_CLK | C64_IEC_DATA);
-    }
-    out->data_bus = parsed->section[SECTION_DRIVE].version >= 4 ? c64_state_get_u8(&reader) : 0;
-    if (!c64_state_reader_done(&reader) || !m6502_snapshot_is_valid(&out->cpu) ||
+    c64_via_load_delays(&out->via[0], &reader);
+    c64_via_load_delays(&out->via[1], &reader);
+    out->lines_before = c64_state_get_u8_max(&reader, C64_IEC_ATN | C64_IEC_CLK | C64_IEC_DATA);
+    out->data_bus = c64_state_get_u8(&reader);
+    if (!c64_state_reader_done(&reader) || m6502_check_snapshot(&out->cpu) != M6502_OK ||
         out->phase >= MAX_CLOCK_HZ || out->half_track > C64_DRIVE1541_MAX_HALF_TRACK ||
         out->position >= C64_GCR_MAX_TRACK_BYTES || out->countdown == 0 ||
         out->countdown > c64_gcr_cycles_per_byte(0) ||
@@ -542,7 +540,7 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     C64StateInfo info;
     C64Result result;
     C64StateReader reader;
-    M6502Snapshot cpu = { 0 };
+    m6502_snapshot_t cpu = { 0 };
     C64VicII vic;
     C64Cia cia[2];
     C64Sid sid;
@@ -581,8 +579,8 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     /* 2. Everything into temporaries. The chips load into copies of the live ones, so what is not
      * state (the model, the host's settings) keeps its value. */
     reader = section_reader(&parsed, SECTION_CPU);
-    get_cpu(&reader, &cpu, parsed.section[SECTION_CPU].version);
-    if (!c64_state_reader_done(&reader) || !m6502_snapshot_is_valid(&cpu)) {
+    get_cpu(&reader, &cpu);
+    if (!c64_state_reader_done(&reader) || m6502_check_snapshot(&cpu) != M6502_OK) {
         return damaged(error, "CPU");
     }
     if (parsed.section[SECTION_PORT].length != (parsed.section[SECTION_PORT].version > 1 ? 4 : 3) ||
@@ -623,7 +621,7 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     }
 
     /* 3. Commit. Nothing below can fail. */
-    (void)m6502_set_snapshot(machine->cpu, &cpu);
+    (void)m6502_set_snapshot(&machine->cpu, &cpu);
     reader = section_reader(&parsed, SECTION_PORT);
     c64_port_load_state(machine->port, &reader, parsed.section[SECTION_PORT].version);
     reader = section_reader(&parsed, SECTION_RAM);
@@ -639,7 +637,7 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     if (machine->drive_attached) {
         C64Drive1541* const target = &machine->drive;
 
-        (void)m6502_set_snapshot(target->cpu, &drive.cpu);
+        (void)m6502_set_snapshot(&target->cpu, &drive.cpu);
         memcpy(target->ram, drive.ram, sizeof target->ram);
         target->via[0] = drive.via[0];
         target->via[1] = drive.via[1];
@@ -660,9 +658,8 @@ C64Result c64_machine_load_state(C64Machine* machine, const void* bytes, size_t 
     machine->powered = true;
     machine_update_banking(machine);
     machine_sync_iec(machine);
-    machine->computer_lines_before = machine->drive_attached && drive.has_lines_before
-                                         ? drive.lines_before
-                                         : machine->iec.pulled[C64_IEC_COMPUTER];
+    machine->computer_lines_before =
+        machine->drive_attached ? drive.lines_before : machine->iec.pulled[C64_IEC_COMPUTER];
     c64_iec_pull(&machine->iec, C64_IEC_DRIVE,
                  machine->drive_attached
                      ? c64_drive_pulled_lines(&machine->drive, c64_iec_lines(&machine->iec))

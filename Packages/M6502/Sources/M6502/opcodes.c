@@ -1,141 +1,285 @@
-#include "opcodes.h"
+#include <m6502.h>
 
-#include <stdio.h>
+/*
+ * One row per opcode byte: opcode, operation, addressing mode, length, minimum and maximum
+ * cycles. DOC is documented, UND undocumented, UNS undocumented and silicon-sensitive.
+ * BRK has length 1 although execution also skips a padding byte. A JAM never completes; its
+ * single cycle is the opcode fetch at which an instruction step returns.
+ */
+#define ENTRY(code, op, mode, len, min, max, undocumented, unstable) \
+    [code] = { code, M6502_OP_##op, M6502_ADDRESSING_##mode, len, min, max, undocumented, unstable }
+#define DOC(code, op, mode, len, min, max) ENTRY(code, op, mode, len, min, max, false, false)
+#define UND(code, op, mode, len, min, max) ENTRY(code, op, mode, len, min, max, true, false)
+#define UNS(code, op, mode, len, min, max) ENTRY(code, op, mode, len, min, max, true, true)
 
-#define O(mnemonic, mode) { M6502_OP_##mnemonic, M6502_MODE_##mode }
-
-/* clang-format off */
-static const M6502Opcode table[256] = {
-    /* 00 */ O(BRK,IMP), O(ORA,IZX), O(JAM,IMP), O(SLO,IZX), O(NOP,ZP),  O(ORA,ZP),  O(ASL,ZP),  O(SLO,ZP),
-    /* 08 */ O(PHP,IMP), O(ORA,IMM), O(ASL,ACC), O(ANC,IMM), O(NOP,ABS), O(ORA,ABS), O(ASL,ABS), O(SLO,ABS),
-    /* 10 */ O(BPL,REL), O(ORA,IZY), O(JAM,IMP), O(SLO,IZY), O(NOP,ZPX), O(ORA,ZPX), O(ASL,ZPX), O(SLO,ZPX),
-    /* 18 */ O(CLC,IMP), O(ORA,ABY), O(NOP,IMP), O(SLO,ABY), O(NOP,ABX), O(ORA,ABX), O(ASL,ABX), O(SLO,ABX),
-    /* 20 */ O(JSR,ABS), O(AND,IZX), O(JAM,IMP), O(RLA,IZX), O(BIT,ZP),  O(AND,ZP),  O(ROL,ZP),  O(RLA,ZP),
-    /* 28 */ O(PLP,IMP), O(AND,IMM), O(ROL,ACC), O(ANC,IMM), O(BIT,ABS), O(AND,ABS), O(ROL,ABS), O(RLA,ABS),
-    /* 30 */ O(BMI,REL), O(AND,IZY), O(JAM,IMP), O(RLA,IZY), O(NOP,ZPX), O(AND,ZPX), O(ROL,ZPX), O(RLA,ZPX),
-    /* 38 */ O(SEC,IMP), O(AND,ABY), O(NOP,IMP), O(RLA,ABY), O(NOP,ABX), O(AND,ABX), O(ROL,ABX), O(RLA,ABX),
-    /* 40 */ O(RTI,IMP), O(EOR,IZX), O(JAM,IMP), O(SRE,IZX), O(NOP,ZP),  O(EOR,ZP),  O(LSR,ZP),  O(SRE,ZP),
-    /* 48 */ O(PHA,IMP), O(EOR,IMM), O(LSR,ACC), O(ALR,IMM), O(JMP,ABS), O(EOR,ABS), O(LSR,ABS), O(SRE,ABS),
-    /* 50 */ O(BVC,REL), O(EOR,IZY), O(JAM,IMP), O(SRE,IZY), O(NOP,ZPX), O(EOR,ZPX), O(LSR,ZPX), O(SRE,ZPX),
-    /* 58 */ O(CLI,IMP), O(EOR,ABY), O(NOP,IMP), O(SRE,ABY), O(NOP,ABX), O(EOR,ABX), O(LSR,ABX), O(SRE,ABX),
-    /* 60 */ O(RTS,IMP), O(ADC,IZX), O(JAM,IMP), O(RRA,IZX), O(NOP,ZP),  O(ADC,ZP),  O(ROR,ZP),  O(RRA,ZP),
-    /* 68 */ O(PLA,IMP), O(ADC,IMM), O(ROR,ACC), O(ARR,IMM), O(JMP,IND), O(ADC,ABS), O(ROR,ABS), O(RRA,ABS),
-    /* 70 */ O(BVS,REL), O(ADC,IZY), O(JAM,IMP), O(RRA,IZY), O(NOP,ZPX), O(ADC,ZPX), O(ROR,ZPX), O(RRA,ZPX),
-    /* 78 */ O(SEI,IMP), O(ADC,ABY), O(NOP,IMP), O(RRA,ABY), O(NOP,ABX), O(ADC,ABX), O(ROR,ABX), O(RRA,ABX),
-    /* 80 */ O(NOP,IMM), O(STA,IZX), O(NOP,IMM), O(SAX,IZX), O(STY,ZP),  O(STA,ZP),  O(STX,ZP),  O(SAX,ZP),
-    /* 88 */ O(DEY,IMP), O(NOP,IMM), O(TXA,IMP), O(ANE,IMM), O(STY,ABS), O(STA,ABS), O(STX,ABS), O(SAX,ABS),
-    /* 90 */ O(BCC,REL), O(STA,IZY), O(JAM,IMP), O(SHA,IZY), O(STY,ZPX), O(STA,ZPX), O(STX,ZPY), O(SAX,ZPY),
-    /* 98 */ O(TYA,IMP), O(STA,ABY), O(TXS,IMP), O(TAS,ABY), O(SHY,ABX), O(STA,ABX), O(SHX,ABY), O(SHA,ABY),
-    /* A0 */ O(LDY,IMM), O(LDA,IZX), O(LDX,IMM), O(LAX,IZX), O(LDY,ZP),  O(LDA,ZP),  O(LDX,ZP),  O(LAX,ZP),
-    /* A8 */ O(TAY,IMP), O(LDA,IMM), O(TAX,IMP), O(LXA,IMM), O(LDY,ABS), O(LDA,ABS), O(LDX,ABS), O(LAX,ABS),
-    /* B0 */ O(BCS,REL), O(LDA,IZY), O(JAM,IMP), O(LAX,IZY), O(LDY,ZPX), O(LDA,ZPX), O(LDX,ZPY), O(LAX,ZPY),
-    /* B8 */ O(CLV,IMP), O(LDA,ABY), O(TSX,IMP), O(LAS,ABY), O(LDY,ABX), O(LDA,ABX), O(LDX,ABY), O(LAX,ABY),
-    /* C0 */ O(CPY,IMM), O(CMP,IZX), O(NOP,IMM), O(DCP,IZX), O(CPY,ZP),  O(CMP,ZP),  O(DEC,ZP),  O(DCP,ZP),
-    /* C8 */ O(INY,IMP), O(CMP,IMM), O(DEX,IMP), O(SBX,IMM), O(CPY,ABS), O(CMP,ABS), O(DEC,ABS), O(DCP,ABS),
-    /* D0 */ O(BNE,REL), O(CMP,IZY), O(JAM,IMP), O(DCP,IZY), O(NOP,ZPX), O(CMP,ZPX), O(DEC,ZPX), O(DCP,ZPX),
-    /* D8 */ O(CLD,IMP), O(CMP,ABY), O(NOP,IMP), O(DCP,ABY), O(NOP,ABX), O(CMP,ABX), O(DEC,ABX), O(DCP,ABX),
-    /* E0 */ O(CPX,IMM), O(SBC,IZX), O(NOP,IMM), O(ISC,IZX), O(CPX,ZP),  O(SBC,ZP),  O(INC,ZP),  O(ISC,ZP),
-    /* E8 */ O(INX,IMP), O(SBC,IMM), O(NOP,IMP), O(SBC,IMM), O(CPX,ABS), O(SBC,ABS), O(INC,ABS), O(ISC,ABS),
-    /* F0 */ O(BEQ,REL), O(SBC,IZY), O(JAM,IMP), O(ISC,IZY), O(NOP,ZPX), O(SBC,ZPX), O(INC,ZPX), O(ISC,ZPX),
-    /* F8 */ O(SED,IMP), O(SBC,ABY), O(NOP,IMP), O(ISC,ABY), O(NOP,ABX), O(SBC,ABX), O(INC,ABX), O(ISC,ABX),
+/* One row per line. */
+// clang-format off
+static const m6502_opcode_info_t opcodes[256] = {
+    DOC(0x00, BRK, IMPLIED, 1, 7, 7),
+    DOC(0x01, ORA, INDEXED_INDIRECT, 2, 6, 6),
+    UND(0x02, KIL, IMPLIED, 1, 1, 1),
+    UND(0x03, SLO, INDEXED_INDIRECT, 2, 8, 8),
+    UND(0x04, NOP, ZERO_PAGE, 2, 3, 3),
+    DOC(0x05, ORA, ZERO_PAGE, 2, 3, 3),
+    DOC(0x06, ASL, ZERO_PAGE, 2, 5, 5),
+    UND(0x07, SLO, ZERO_PAGE, 2, 5, 5),
+    DOC(0x08, PHP, IMPLIED, 1, 3, 3),
+    DOC(0x09, ORA, IMMEDIATE, 2, 2, 2),
+    DOC(0x0A, ASL, ACCUMULATOR, 1, 2, 2),
+    UND(0x0B, ANC, IMMEDIATE, 2, 2, 2),
+    UND(0x0C, NOP, ABSOLUTE, 3, 4, 4),
+    DOC(0x0D, ORA, ABSOLUTE, 3, 4, 4),
+    DOC(0x0E, ASL, ABSOLUTE, 3, 6, 6),
+    UND(0x0F, SLO, ABSOLUTE, 3, 6, 6),
+    DOC(0x10, BPL, RELATIVE, 2, 2, 4),
+    DOC(0x11, ORA, INDIRECT_INDEXED, 2, 5, 6),
+    UND(0x12, KIL, IMPLIED, 1, 1, 1),
+    UND(0x13, SLO, INDIRECT_INDEXED, 2, 8, 8),
+    UND(0x14, NOP, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x15, ORA, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x16, ASL, ZERO_PAGE_X, 2, 6, 6),
+    UND(0x17, SLO, ZERO_PAGE_X, 2, 6, 6),
+    DOC(0x18, CLC, IMPLIED, 1, 2, 2),
+    DOC(0x19, ORA, ABSOLUTE_Y, 3, 4, 5),
+    UND(0x1A, NOP, IMPLIED, 1, 2, 2),
+    UND(0x1B, SLO, ABSOLUTE_Y, 3, 7, 7),
+    UND(0x1C, NOP, ABSOLUTE_X, 3, 4, 5),
+    DOC(0x1D, ORA, ABSOLUTE_X, 3, 4, 5),
+    DOC(0x1E, ASL, ABSOLUTE_X, 3, 7, 7),
+    UND(0x1F, SLO, ABSOLUTE_X, 3, 7, 7),
+    DOC(0x20, JSR, ABSOLUTE, 3, 6, 6),
+    DOC(0x21, AND, INDEXED_INDIRECT, 2, 6, 6),
+    UND(0x22, KIL, IMPLIED, 1, 1, 1),
+    UND(0x23, RLA, INDEXED_INDIRECT, 2, 8, 8),
+    DOC(0x24, BIT, ZERO_PAGE, 2, 3, 3),
+    DOC(0x25, AND, ZERO_PAGE, 2, 3, 3),
+    DOC(0x26, ROL, ZERO_PAGE, 2, 5, 5),
+    UND(0x27, RLA, ZERO_PAGE, 2, 5, 5),
+    DOC(0x28, PLP, IMPLIED, 1, 4, 4),
+    DOC(0x29, AND, IMMEDIATE, 2, 2, 2),
+    DOC(0x2A, ROL, ACCUMULATOR, 1, 2, 2),
+    UND(0x2B, ANC, IMMEDIATE, 2, 2, 2),
+    DOC(0x2C, BIT, ABSOLUTE, 3, 4, 4),
+    DOC(0x2D, AND, ABSOLUTE, 3, 4, 4),
+    DOC(0x2E, ROL, ABSOLUTE, 3, 6, 6),
+    UND(0x2F, RLA, ABSOLUTE, 3, 6, 6),
+    DOC(0x30, BMI, RELATIVE, 2, 2, 4),
+    DOC(0x31, AND, INDIRECT_INDEXED, 2, 5, 6),
+    UND(0x32, KIL, IMPLIED, 1, 1, 1),
+    UND(0x33, RLA, INDIRECT_INDEXED, 2, 8, 8),
+    UND(0x34, NOP, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x35, AND, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x36, ROL, ZERO_PAGE_X, 2, 6, 6),
+    UND(0x37, RLA, ZERO_PAGE_X, 2, 6, 6),
+    DOC(0x38, SEC, IMPLIED, 1, 2, 2),
+    DOC(0x39, AND, ABSOLUTE_Y, 3, 4, 5),
+    UND(0x3A, NOP, IMPLIED, 1, 2, 2),
+    UND(0x3B, RLA, ABSOLUTE_Y, 3, 7, 7),
+    UND(0x3C, NOP, ABSOLUTE_X, 3, 4, 5),
+    DOC(0x3D, AND, ABSOLUTE_X, 3, 4, 5),
+    DOC(0x3E, ROL, ABSOLUTE_X, 3, 7, 7),
+    UND(0x3F, RLA, ABSOLUTE_X, 3, 7, 7),
+    DOC(0x40, RTI, IMPLIED, 1, 6, 6),
+    DOC(0x41, EOR, INDEXED_INDIRECT, 2, 6, 6),
+    UND(0x42, KIL, IMPLIED, 1, 1, 1),
+    UND(0x43, SRE, INDEXED_INDIRECT, 2, 8, 8),
+    UND(0x44, NOP, ZERO_PAGE, 2, 3, 3),
+    DOC(0x45, EOR, ZERO_PAGE, 2, 3, 3),
+    DOC(0x46, LSR, ZERO_PAGE, 2, 5, 5),
+    UND(0x47, SRE, ZERO_PAGE, 2, 5, 5),
+    DOC(0x48, PHA, IMPLIED, 1, 3, 3),
+    DOC(0x49, EOR, IMMEDIATE, 2, 2, 2),
+    DOC(0x4A, LSR, ACCUMULATOR, 1, 2, 2),
+    UND(0x4B, ALR, IMMEDIATE, 2, 2, 2),
+    DOC(0x4C, JMP, ABSOLUTE, 3, 3, 3),
+    DOC(0x4D, EOR, ABSOLUTE, 3, 4, 4),
+    DOC(0x4E, LSR, ABSOLUTE, 3, 6, 6),
+    UND(0x4F, SRE, ABSOLUTE, 3, 6, 6),
+    DOC(0x50, BVC, RELATIVE, 2, 2, 4),
+    DOC(0x51, EOR, INDIRECT_INDEXED, 2, 5, 6),
+    UND(0x52, KIL, IMPLIED, 1, 1, 1),
+    UND(0x53, SRE, INDIRECT_INDEXED, 2, 8, 8),
+    UND(0x54, NOP, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x55, EOR, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x56, LSR, ZERO_PAGE_X, 2, 6, 6),
+    UND(0x57, SRE, ZERO_PAGE_X, 2, 6, 6),
+    DOC(0x58, CLI, IMPLIED, 1, 2, 2),
+    DOC(0x59, EOR, ABSOLUTE_Y, 3, 4, 5),
+    UND(0x5A, NOP, IMPLIED, 1, 2, 2),
+    UND(0x5B, SRE, ABSOLUTE_Y, 3, 7, 7),
+    UND(0x5C, NOP, ABSOLUTE_X, 3, 4, 5),
+    DOC(0x5D, EOR, ABSOLUTE_X, 3, 4, 5),
+    DOC(0x5E, LSR, ABSOLUTE_X, 3, 7, 7),
+    UND(0x5F, SRE, ABSOLUTE_X, 3, 7, 7),
+    DOC(0x60, RTS, IMPLIED, 1, 6, 6),
+    DOC(0x61, ADC, INDEXED_INDIRECT, 2, 6, 6),
+    UND(0x62, KIL, IMPLIED, 1, 1, 1),
+    UND(0x63, RRA, INDEXED_INDIRECT, 2, 8, 8),
+    UND(0x64, NOP, ZERO_PAGE, 2, 3, 3),
+    DOC(0x65, ADC, ZERO_PAGE, 2, 3, 3),
+    DOC(0x66, ROR, ZERO_PAGE, 2, 5, 5),
+    UND(0x67, RRA, ZERO_PAGE, 2, 5, 5),
+    DOC(0x68, PLA, IMPLIED, 1, 4, 4),
+    DOC(0x69, ADC, IMMEDIATE, 2, 2, 2),
+    DOC(0x6A, ROR, ACCUMULATOR, 1, 2, 2),
+    UND(0x6B, ARR, IMMEDIATE, 2, 2, 2),
+    DOC(0x6C, JMP, INDIRECT, 3, 5, 5),
+    DOC(0x6D, ADC, ABSOLUTE, 3, 4, 4),
+    DOC(0x6E, ROR, ABSOLUTE, 3, 6, 6),
+    UND(0x6F, RRA, ABSOLUTE, 3, 6, 6),
+    DOC(0x70, BVS, RELATIVE, 2, 2, 4),
+    DOC(0x71, ADC, INDIRECT_INDEXED, 2, 5, 6),
+    UND(0x72, KIL, IMPLIED, 1, 1, 1),
+    UND(0x73, RRA, INDIRECT_INDEXED, 2, 8, 8),
+    UND(0x74, NOP, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x75, ADC, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x76, ROR, ZERO_PAGE_X, 2, 6, 6),
+    UND(0x77, RRA, ZERO_PAGE_X, 2, 6, 6),
+    DOC(0x78, SEI, IMPLIED, 1, 2, 2),
+    DOC(0x79, ADC, ABSOLUTE_Y, 3, 4, 5),
+    UND(0x7A, NOP, IMPLIED, 1, 2, 2),
+    UND(0x7B, RRA, ABSOLUTE_Y, 3, 7, 7),
+    UND(0x7C, NOP, ABSOLUTE_X, 3, 4, 5),
+    DOC(0x7D, ADC, ABSOLUTE_X, 3, 4, 5),
+    DOC(0x7E, ROR, ABSOLUTE_X, 3, 7, 7),
+    UND(0x7F, RRA, ABSOLUTE_X, 3, 7, 7),
+    UND(0x80, NOP, IMMEDIATE, 2, 2, 2),
+    DOC(0x81, STA, INDEXED_INDIRECT, 2, 6, 6),
+    UND(0x82, NOP, IMMEDIATE, 2, 2, 2),
+    UND(0x83, SAX, INDEXED_INDIRECT, 2, 6, 6),
+    DOC(0x84, STY, ZERO_PAGE, 2, 3, 3),
+    DOC(0x85, STA, ZERO_PAGE, 2, 3, 3),
+    DOC(0x86, STX, ZERO_PAGE, 2, 3, 3),
+    UND(0x87, SAX, ZERO_PAGE, 2, 3, 3),
+    DOC(0x88, DEY, IMPLIED, 1, 2, 2),
+    UND(0x89, NOP, IMMEDIATE, 2, 2, 2),
+    DOC(0x8A, TXA, IMPLIED, 1, 2, 2),
+    UNS(0x8B, XAA, IMMEDIATE, 2, 2, 2),
+    DOC(0x8C, STY, ABSOLUTE, 3, 4, 4),
+    DOC(0x8D, STA, ABSOLUTE, 3, 4, 4),
+    DOC(0x8E, STX, ABSOLUTE, 3, 4, 4),
+    UND(0x8F, SAX, ABSOLUTE, 3, 4, 4),
+    DOC(0x90, BCC, RELATIVE, 2, 2, 4),
+    DOC(0x91, STA, INDIRECT_INDEXED, 2, 6, 6),
+    UND(0x92, KIL, IMPLIED, 1, 1, 1),
+    UNS(0x93, AHX, INDIRECT_INDEXED, 2, 6, 6),
+    DOC(0x94, STY, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x95, STA, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0x96, STX, ZERO_PAGE_Y, 2, 4, 4),
+    UND(0x97, SAX, ZERO_PAGE_Y, 2, 4, 4),
+    DOC(0x98, TYA, IMPLIED, 1, 2, 2),
+    DOC(0x99, STA, ABSOLUTE_Y, 3, 5, 5),
+    DOC(0x9A, TXS, IMPLIED, 1, 2, 2),
+    UNS(0x9B, TAS, ABSOLUTE_Y, 3, 5, 5),
+    UNS(0x9C, SHY, ABSOLUTE_X, 3, 5, 5),
+    DOC(0x9D, STA, ABSOLUTE_X, 3, 5, 5),
+    UNS(0x9E, SHX, ABSOLUTE_Y, 3, 5, 5),
+    UNS(0x9F, AHX, ABSOLUTE_Y, 3, 5, 5),
+    DOC(0xA0, LDY, IMMEDIATE, 2, 2, 2),
+    DOC(0xA1, LDA, INDEXED_INDIRECT, 2, 6, 6),
+    DOC(0xA2, LDX, IMMEDIATE, 2, 2, 2),
+    UND(0xA3, LAX, INDEXED_INDIRECT, 2, 6, 6),
+    DOC(0xA4, LDY, ZERO_PAGE, 2, 3, 3),
+    DOC(0xA5, LDA, ZERO_PAGE, 2, 3, 3),
+    DOC(0xA6, LDX, ZERO_PAGE, 2, 3, 3),
+    UND(0xA7, LAX, ZERO_PAGE, 2, 3, 3),
+    DOC(0xA8, TAY, IMPLIED, 1, 2, 2),
+    DOC(0xA9, LDA, IMMEDIATE, 2, 2, 2),
+    DOC(0xAA, TAX, IMPLIED, 1, 2, 2),
+    UNS(0xAB, LXA, IMMEDIATE, 2, 2, 2),
+    DOC(0xAC, LDY, ABSOLUTE, 3, 4, 4),
+    DOC(0xAD, LDA, ABSOLUTE, 3, 4, 4),
+    DOC(0xAE, LDX, ABSOLUTE, 3, 4, 4),
+    UND(0xAF, LAX, ABSOLUTE, 3, 4, 4),
+    DOC(0xB0, BCS, RELATIVE, 2, 2, 4),
+    DOC(0xB1, LDA, INDIRECT_INDEXED, 2, 5, 6),
+    UND(0xB2, KIL, IMPLIED, 1, 1, 1),
+    UND(0xB3, LAX, INDIRECT_INDEXED, 2, 5, 6),
+    DOC(0xB4, LDY, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0xB5, LDA, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0xB6, LDX, ZERO_PAGE_Y, 2, 4, 4),
+    UND(0xB7, LAX, ZERO_PAGE_Y, 2, 4, 4),
+    DOC(0xB8, CLV, IMPLIED, 1, 2, 2),
+    DOC(0xB9, LDA, ABSOLUTE_Y, 3, 4, 5),
+    DOC(0xBA, TSX, IMPLIED, 1, 2, 2),
+    UNS(0xBB, LAS, ABSOLUTE_Y, 3, 4, 5),
+    DOC(0xBC, LDY, ABSOLUTE_X, 3, 4, 5),
+    DOC(0xBD, LDA, ABSOLUTE_X, 3, 4, 5),
+    DOC(0xBE, LDX, ABSOLUTE_Y, 3, 4, 5),
+    UND(0xBF, LAX, ABSOLUTE_Y, 3, 4, 5),
+    DOC(0xC0, CPY, IMMEDIATE, 2, 2, 2),
+    DOC(0xC1, CMP, INDEXED_INDIRECT, 2, 6, 6),
+    UND(0xC2, NOP, IMMEDIATE, 2, 2, 2),
+    UND(0xC3, DCP, INDEXED_INDIRECT, 2, 8, 8),
+    DOC(0xC4, CPY, ZERO_PAGE, 2, 3, 3),
+    DOC(0xC5, CMP, ZERO_PAGE, 2, 3, 3),
+    DOC(0xC6, DEC, ZERO_PAGE, 2, 5, 5),
+    UND(0xC7, DCP, ZERO_PAGE, 2, 5, 5),
+    DOC(0xC8, INY, IMPLIED, 1, 2, 2),
+    DOC(0xC9, CMP, IMMEDIATE, 2, 2, 2),
+    DOC(0xCA, DEX, IMPLIED, 1, 2, 2),
+    UND(0xCB, AXS, IMMEDIATE, 2, 2, 2),
+    DOC(0xCC, CPY, ABSOLUTE, 3, 4, 4),
+    DOC(0xCD, CMP, ABSOLUTE, 3, 4, 4),
+    DOC(0xCE, DEC, ABSOLUTE, 3, 6, 6),
+    UND(0xCF, DCP, ABSOLUTE, 3, 6, 6),
+    DOC(0xD0, BNE, RELATIVE, 2, 2, 4),
+    DOC(0xD1, CMP, INDIRECT_INDEXED, 2, 5, 6),
+    UND(0xD2, KIL, IMPLIED, 1, 1, 1),
+    UND(0xD3, DCP, INDIRECT_INDEXED, 2, 8, 8),
+    UND(0xD4, NOP, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0xD5, CMP, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0xD6, DEC, ZERO_PAGE_X, 2, 6, 6),
+    UND(0xD7, DCP, ZERO_PAGE_X, 2, 6, 6),
+    DOC(0xD8, CLD, IMPLIED, 1, 2, 2),
+    DOC(0xD9, CMP, ABSOLUTE_Y, 3, 4, 5),
+    UND(0xDA, NOP, IMPLIED, 1, 2, 2),
+    UND(0xDB, DCP, ABSOLUTE_Y, 3, 7, 7),
+    UND(0xDC, NOP, ABSOLUTE_X, 3, 4, 5),
+    DOC(0xDD, CMP, ABSOLUTE_X, 3, 4, 5),
+    DOC(0xDE, DEC, ABSOLUTE_X, 3, 7, 7),
+    UND(0xDF, DCP, ABSOLUTE_X, 3, 7, 7),
+    DOC(0xE0, CPX, IMMEDIATE, 2, 2, 2),
+    DOC(0xE1, SBC, INDEXED_INDIRECT, 2, 6, 6),
+    UND(0xE2, NOP, IMMEDIATE, 2, 2, 2),
+    UND(0xE3, ISC, INDEXED_INDIRECT, 2, 8, 8),
+    DOC(0xE4, CPX, ZERO_PAGE, 2, 3, 3),
+    DOC(0xE5, SBC, ZERO_PAGE, 2, 3, 3),
+    DOC(0xE6, INC, ZERO_PAGE, 2, 5, 5),
+    UND(0xE7, ISC, ZERO_PAGE, 2, 5, 5),
+    DOC(0xE8, INX, IMPLIED, 1, 2, 2),
+    DOC(0xE9, SBC, IMMEDIATE, 2, 2, 2),
+    DOC(0xEA, NOP, IMPLIED, 1, 2, 2),
+    UND(0xEB, USBC, IMMEDIATE, 2, 2, 2),
+    DOC(0xEC, CPX, ABSOLUTE, 3, 4, 4),
+    DOC(0xED, SBC, ABSOLUTE, 3, 4, 4),
+    DOC(0xEE, INC, ABSOLUTE, 3, 6, 6),
+    UND(0xEF, ISC, ABSOLUTE, 3, 6, 6),
+    DOC(0xF0, BEQ, RELATIVE, 2, 2, 4),
+    DOC(0xF1, SBC, INDIRECT_INDEXED, 2, 5, 6),
+    UND(0xF2, KIL, IMPLIED, 1, 1, 1),
+    UND(0xF3, ISC, INDIRECT_INDEXED, 2, 8, 8),
+    UND(0xF4, NOP, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0xF5, SBC, ZERO_PAGE_X, 2, 4, 4),
+    DOC(0xF6, INC, ZERO_PAGE_X, 2, 6, 6),
+    UND(0xF7, ISC, ZERO_PAGE_X, 2, 6, 6),
+    DOC(0xF8, SED, IMPLIED, 1, 2, 2),
+    DOC(0xF9, SBC, ABSOLUTE_Y, 3, 4, 5),
+    UND(0xFA, NOP, IMPLIED, 1, 2, 2),
+    UND(0xFB, ISC, ABSOLUTE_Y, 3, 7, 7),
+    UND(0xFC, NOP, ABSOLUTE_X, 3, 4, 5),
+    DOC(0xFD, SBC, ABSOLUTE_X, 3, 4, 5),
+    DOC(0xFE, INC, ABSOLUTE_X, 3, 7, 7),
+    UND(0xFF, ISC, ABSOLUTE_X, 3, 7, 7),
 };
+// clang-format on
 
-static const char names[M6502_OP_COUNT][4] = {
-    "ADC", "AND", "ASL", "BCC", "BCS", "BEQ", "BIT", "BMI", "BNE", "BPL", "BRK", "BVC", "BVS",
-    "CLC", "CLD", "CLI", "CLV", "CMP", "CPX", "CPY", "DEC", "DEX", "DEY", "EOR", "INC", "INX",
-    "INY", "JMP", "JSR", "LDA", "LDX", "LDY", "LSR", "NOP", "ORA", "PHA", "PHP", "PLA", "PLP",
-    "ROL", "ROR", "RTI", "RTS", "SBC", "SEC", "SED", "SEI", "STA", "STX", "STY", "TAX", "TAY",
-    "TSX", "TXA", "TXS", "TYA",
-    "SLO", "RLA", "SRE", "RRA", "SAX", "LAX", "DCP", "ISC", "ANC", "ALR", "ARR", "SBX", "LAS",
-    "ANE", "LXA", "SHA", "SHX", "SHY", "TAS", "JAM",
-};
-/* clang-format on */
-
-M6502Opcode m6502_opcode(uint8_t value) {
-    return table[value];
-}
-
-bool m6502_opcode_is_official(uint8_t value) {
-    const M6502Mnemonic mnemonic = table[value].mnemonic;
-
-    if (mnemonic == M6502_OP_NOP) {
-        return value == 0xEA;
-    }
-    return mnemonic < M6502_OP_SLO && value != 0xEB; /* $EB duplicates SBC #imm */
-}
-
-bool m6502_opcode_is_unstable(uint8_t value) {
-    const M6502Mnemonic mnemonic = table[value].mnemonic;
-
-    return mnemonic >= M6502_OP_ANE && mnemonic <= M6502_OP_TAS;
-}
-
-unsigned m6502_opcode_length(uint8_t value) {
-    switch (table[value].mode) {
-        case M6502_MODE_IMP:
-        case M6502_MODE_ACC:
-            return 1;
-        case M6502_MODE_ABS:
-        case M6502_MODE_ABX:
-        case M6502_MODE_ABY:
-        case M6502_MODE_IND:
-            return 3;
-        default:
-            return 2;
-    }
-}
-
-unsigned m6502_disassemble(const uint8_t bytes[3], uint16_t pc, char* out, size_t size) {
-    const M6502Opcode opcode = table[bytes[0]];
-    const char* prefix = m6502_opcode_is_official(bytes[0]) ? "" : "*";
-    const char* name = names[opcode.mnemonic];
-    const unsigned zp = bytes[1];
-    const unsigned word = (unsigned)bytes[1] | ((unsigned)bytes[2] << 8);
-    char operand[16] = "";
-
-    switch (opcode.mode) {
-        case M6502_MODE_IMP:
-            break;
-        case M6502_MODE_ACC:
-            (void)snprintf(operand, sizeof operand, " A");
-            break;
-        case M6502_MODE_IMM:
-            (void)snprintf(operand, sizeof operand, " #$%02X", zp);
-            break;
-        case M6502_MODE_ZP:
-            (void)snprintf(operand, sizeof operand, " $%02X", zp);
-            break;
-        case M6502_MODE_ZPX:
-            (void)snprintf(operand, sizeof operand, " $%02X,X", zp);
-            break;
-        case M6502_MODE_ZPY:
-            (void)snprintf(operand, sizeof operand, " $%02X,Y", zp);
-            break;
-        case M6502_MODE_ABS:
-            (void)snprintf(operand, sizeof operand, " $%04X", word);
-            break;
-        case M6502_MODE_ABX:
-            (void)snprintf(operand, sizeof operand, " $%04X,X", word);
-            break;
-        case M6502_MODE_ABY:
-            (void)snprintf(operand, sizeof operand, " $%04X,Y", word);
-            break;
-        case M6502_MODE_IND:
-            (void)snprintf(operand, sizeof operand, " ($%04X)", word);
-            break;
-        case M6502_MODE_IZX:
-            (void)snprintf(operand, sizeof operand, " ($%02X,X)", zp);
-            break;
-        case M6502_MODE_IZY:
-            (void)snprintf(operand, sizeof operand, " ($%02X),Y", zp);
-            break;
-        case M6502_MODE_REL: {
-            /* The offset is signed and relative to the following instruction. */
-            const unsigned target = (unsigned)pc + 2u + zp - (zp >= 0x80 ? 0x100u : 0u);
-            (void)snprintf(operand, sizeof operand, " $%04X", target & 0xFFFFu);
-            break;
-        }
-    }
-    (void)snprintf(out, size, "%s%s%s", prefix, name, operand);
-    return m6502_opcode_length(bytes[0]);
+/*
+ * Returns read-only metadata for the given opcode byte.
+ * @param opcode The opcode byte for which to retrieve metadata.
+ * @return A pointer to the read-only metadata for the given opcode.
+ * @note The returned pointer is valid for the lifetime of the program and should not be modified.
+ */
+const m6502_opcode_info_t* m6502_get_opcode_info(uint8_t opcode) {
+    return &opcodes[opcode];
 }

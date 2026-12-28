@@ -442,10 +442,8 @@ int main(int argc, char** argv) {
             if (nothing) {
                 /* just the machine as it boots */
             } else if (start != NULL) {
-                M6502State cpu;
-                m6502_get_state(machine->cpu, &cpu);
-                cpu.pc = (uint16_t)strtoul(start, NULL, 16);
-                m6502_set_state(machine->cpu, &cpu);
+                /* Runs the instruction under way to its end first, then jumps. */
+                (void)c64_machine_jump(machine, (C64Word)strtoul(start, NULL, 16), &error);
             } else {
                 type_run(machine);
             }

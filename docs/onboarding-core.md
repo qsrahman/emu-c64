@@ -55,8 +55,9 @@ All paths are under `Packages/C64Core/Sources/C64Core/`.
 | `media/` | Media parsers (PRG, P00, D64, T64) | `d64.c` |
 | `core/` | Bus interface, errors, version | `bus.h` |
 
-The 6502 itself, with its opcode table and disassembler, is the separate library `Packages/M6502`
-(start with `Sources/M6502/include/m6502.h`).
+The 6502 itself, with its opcode table and disassembler, is the separate library mos65xx, copied into
+`Packages/M6502` (start with `Sources/M6502/include/m6502.h`; never edit the copy, run
+`scripts/sync-mos65xx.sh`).
 
 Each header opens with a comment saying what its module models and what it leaves out. Read those
 before the `.c` files.
@@ -99,7 +100,7 @@ The order is deliberate. Changing it moves interrupt and DMA timing and breaks t
 
 **CPU.** A cycle-stepped state machine: `m6502_tick` performs one bus access, including the dummy
 reads and writes of real hardware. Interrupt and reset sequences are modeled the same way. All
-opcodes are implemented except that JAM simply stops the CPU. See [cpu-6510.md](cpu-6510.md).
+opcodes are implemented, the unstable ones with one fixed constant, and JAM stops the CPU. See [cpu-6510.md](cpu-6510.md).
 
 **VIC-II.** A table built at init says what happens in each cycle of a raster line (63 for PAL, 65
 for NTSC). Each tick follows the table: counters, bad lines, sprite DMA, then pixels. Color lookup
@@ -146,7 +147,7 @@ effects. Poke goes through the processor port, so at `$D000` it may write a chip
 C64StateReader*)` in `cia.c`, `sid.c`, `vicii.c`, `port6510.c` and `memory.c`. The load functions
 write into a *copy* of the live chip and range-check every field with the `c64_state_get_*_max`
 readers; the machine commits all copies at once only after every section passed. The CPU state comes
-from `m6502_get_snapshot` / `m6502_set_snapshot`. **When you add a field to a chip, add it to its
+from `m6502_get_snapshot` / `m6502_set_snapshot`, checked with `m6502_check_snapshot` before anything is applied. **When you add a field to a chip, add it to its
 save and load functions**, and bump that section's version in `state.c` if the layout changes;
 `tests/unit/test_state.c` fails if a field that matters is missed, because it compares a loaded
 machine with one that kept running. Format and rules: [save-states.md](save-states.md).

@@ -12,20 +12,24 @@
 
 static uint8_t image[65536];
 
-static uint8_t bus_read(void* context, uint16_t address) {
+static uint8_t bus_read(void* context, uint16_t address, m6502_access_kind_t kind) {
+    (void)kind;
     (void)context;
     return image[address];
 }
 
-static void bus_write(void* context, uint16_t address, uint8_t value) {
+static void bus_write(void* context, uint16_t address, uint8_t value, m6502_access_kind_t kind) {
+    (void)kind;
     (void)context;
     image[address] = value;
 }
 
 int main(int argc, char** argv) {
-    M6502State state = { .pc = START, .sp = 0xFF };
-    const M6502Bus bus = { bus_read, bus_write, NULL, NULL };
-    M6502* cpu;
+    m6502_registers_t state = { .pc = START, .sp = 0xFF };
+    const m6502_bus_t bus = { .read = bus_read, .write = bus_write };
+    m6502_t cpu;
+    m6502_step_result_t step;
+    uint64_t cycles;
     FILE* file;
     size_t length;
     int status = EXIT_FAILURE;
@@ -41,26 +45,24 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
 
-    cpu = m6502_create(&bus);
-    if (cpu == NULL) {
-        (void)fprintf(stderr, "could not create the CPU\n");
+    if (m6502_init(&cpu, &bus, NULL) != M6502_OK || m6502_reset(&cpu) != M6502_OK ||
+        m6502_step_instruction(&cpu, &step) != M6502_OK) { /* the reset */
+        (void)fprintf(stderr, "could not start the CPU\n");
         return EXIT_FAILURE;
     }
-    (void)m6502_step(cpu); /* reset */
-    m6502_set_state(cpu, &state);
+    (void)m6502_set_registers(&cpu, &state);
 
     for (unsigned long i = 0; i < INSTRUCTION_LIMIT; i++) {
         const uint16_t before = state.pc;
-        (void)m6502_step(cpu);
-        m6502_get_state(cpu, &state);
+        (void)m6502_step_instruction(&cpu, &step);
+        (void)m6502_get_registers(&cpu, &state);
         if (state.pc == before) {
             status = state.pc == SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
             break;
         }
     }
+    (void)m6502_get_cycle_count(&cpu, &cycles);
     (void)printf("%s at $%04X after %llu cycles\n", status == EXIT_SUCCESS ? "passed" : "FAILED",
-                 (unsigned)state.pc, (unsigned long long)m6502_cycles(cpu));
-
-    m6502_destroy(cpu);
+                 (unsigned)state.pc, (unsigned long long)cycles);
     return status;
 }

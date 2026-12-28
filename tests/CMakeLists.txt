@@ -26,7 +26,11 @@ c64_target_defaults(c64_core_tests)
 
 add_test(NAME c64_core_tests COMMAND c64_core_tests)
 
-# The CPU alone: this executable links the m6502 library and Unity, and no C64 code.
+# The CPU alone: this executable links the m6502 library and Unity, and no C64 code. These tests
+# were written for the CPU emu-c64 used before mos65xx (docs/proposal-mos65xx-cpu.md) and call its
+# API, so they are not built. They are kept until mos65xx's CI runs the same data sets, and are
+# then removed (decision 3). mos65xx's own tests cover the library.
+if(FALSE)
 add_executable(m6502_tests
     m6502/test_main.c
     m6502/harness.c
@@ -39,6 +43,7 @@ add_executable(m6502_tests
 target_link_libraries(m6502_tests PRIVATE m6502 c64_unity)
 c64_target_defaults(m6502_tests)
 add_test(NAME m6502_tests COMMAND m6502_tests)
+endif()
 add_test(NAME core_boundary
     COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_core_boundary.cmake)

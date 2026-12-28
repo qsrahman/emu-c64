@@ -5,10 +5,33 @@
 #include "core/error.h"
 #include "machine/machine.h"
 #include "machine/machine_internal.h"
-#include "opcodes.h"
 
 /* Longer than any instruction, even with the VIC-II taking the bus at every chance. */
 #define STEP_LIMIT 1000u
+
+_Static_assert(sizeof((C64Instruction){ 0 }.text) >= M6502_DISASSEMBLY_SIZE,
+               "the library's longest instruction text fits the public buffer");
+
+static bool cpu_jammed(const C64Machine* m) {
+    bool jammed;
+
+    (void)m6502_is_jammed(&m->cpu, &jammed);
+    return jammed;
+}
+
+/* The library takes new registers only between two instructions and cannot drop one half done, so
+ * a jump first runs the instruction under way to its end. False if the CPU is jammed, which never
+ * gets there. */
+static bool run_to_boundary(C64Machine* m) {
+    for (unsigned i = 0; i < STEP_LIMIT && !m->cpu_boundary; i++) {
+        if (cpu_jammed(m)) {
+            return false;
+        }
+        machine_run_cycle(m, m->cycles);
+        m->cycles++;
+    }
+    return m->cpu_boundary;
+}
 #define OPCODE_JSR 0x20u
 #define OPCODE_RTI 0x40u
 #define OPCODE_RTS 0x60u
@@ -97,8 +120,10 @@ static void copy_sid(const C64Sid* sid, C64SidDebug* out) {
 }
 
 void c64_machine_get_debug_state(const C64Machine* machine, C64DebugState* out) {
-    M6502State cpu;
+    m6502_registers_t cpu;
+    m6502_trace_t trace;
     C64Byte output;
+    bool jammed;
 
     if (machine == NULL || out == NULL) {
         return;
@@ -106,18 +131,20 @@ void c64_machine_get_debug_state(const C64Machine* machine, C64DebugState* out) 
     memset(out, 0, sizeof *out);
     out->cycles = machine->cycles;
 
-    m6502_get_state(machine->cpu, &cpu);
+    (void)m6502_get_registers(&machine->cpu, &cpu);
+    (void)m6502_get_trace(&machine->cpu, &machine->cpu_cycle, &trace);
+    (void)m6502_is_jammed(&machine->cpu, &jammed);
     out->cpu = (C64CpuDebug){
         .pc = cpu.pc,
         .instruction_address =
-            m6502_at_boundary(machine->cpu) ? cpu.pc : machine->instruction_address,
+            machine->cpu_boundary ? cpu.pc : machine->instruction_address,
         .a = cpu.a,
         .x = cpu.x,
         .y = cpu.y,
         .sp = cpu.sp,
         .p = cpu.p,
-        .instruction_cycle = (C64Byte)m6502_instruction_cycle(machine->cpu),
-        .jammed = m6502_is_jammed(machine->cpu),
+        .instruction_cycle = (C64Byte)trace.step,
+        .jammed = jammed,
         .port_direction = c64_machine_peek(machine, 0),
         .port_data = c64_machine_peek(machine, 1),
     };
@@ -181,9 +208,10 @@ void c64_machine_disassemble(const C64Machine* machine, C64Word address, C64Inst
         memset(instruction, 0, sizeof *instruction);
         instruction->address = address;
         c64_machine_read_memory(machine, C64_VIEW_CPU, address, instruction->bytes, 3);
-        instruction->official = m6502_opcode_is_official(instruction->bytes[0]);
-        instruction->length = (C64Byte)m6502_disassemble(
-            instruction->bytes, address, instruction->text, sizeof instruction->text);
+        instruction->official = !m6502_get_opcode_info(instruction->bytes[0])->undocumented;
+        /* Reads through the CPU's peek, which is the CPU view. */
+        (void)m6502_disassemble(&machine->cpu, address, instruction->text, sizeof instruction->text,
+                                &instruction->length);
         address = (C64Word)(address + instruction->length);
     }
 }
@@ -233,7 +261,7 @@ bool c64_machine_set_breakpoint_condition(C64Machine* machine, C64Word address,
     return true;
 }
 
-static bool condition_holds(const C64Machine* m, C64Word address, const M6502State* cpu) {
+static bool condition_holds(const C64Machine* m, C64Word address, const m6502_registers_t* cpu) {
     const unsigned i = condition_of(m, address);
     unsigned value = 0;
 
@@ -379,7 +407,7 @@ static void check_events(C64Machine* m, unsigned line_before) {
 
 /* Whether the instruction just run was the return that leaves the routine a step out began in: an
  * RTS or RTI, at least as far down the stack as then. */
-static bool stepped_out(C64Machine* m, const M6502State* cpu) {
+static bool stepped_out(C64Machine* m, const m6502_registers_t* cpu) {
     const unsigned popped = (C64Byte)(cpu->sp - m->last_sp);
     const bool left = m->last_sp >= m->out_sp && ((m->last_opcode == OPCODE_RTS && popped == 2) ||
                                                   (m->last_opcode == OPCODE_RTI && popped == 3));
@@ -391,10 +419,10 @@ static bool stepped_out(C64Machine* m, const M6502State* cpu) {
 
 /* Why to stop at the boundary the CPU has just reached. */
 static C64Stop stop_at_boundary(C64Machine* m) {
-    M6502State cpu;
+    m6502_registers_t cpu;
     C64Stop stop = C64_STOP_NONE;
 
-    m6502_get_state(m->cpu, &cpu);
+    (void)m6502_get_registers(&m->cpu, &cpu);
     const bool left = m->stepping_out && stepped_out(m, &cpu);
     if (m->watch_pending) {
         stop = C64_STOP_WATCHPOINT;
@@ -431,7 +459,7 @@ static C64Stop debug_cycle(C64Machine* m, bool* between) {
         check_events(m, line);
     }
     /* Only on arriving: a CPU held at a boundary, or resuming from one, does not stop. */
-    const bool now = m6502_at_boundary(m->cpu);
+    const bool now = m->cpu_boundary;
     const bool arrived = now && !*between;
     *between = now;
     return arrived ? stop_at_boundary(m) : C64_STOP_NONE;
@@ -450,7 +478,7 @@ C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* st
     if (!machine->powered) {
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
     }
-    bool between = m6502_at_boundary(machine->cpu);
+    bool between = machine->cpu_boundary;
     for (uint64_t i = 0; i < count && *stop == C64_STOP_NONE; i++) {
         *stop = debug_cycle(machine, &between);
     }
@@ -466,7 +494,7 @@ C64Result c64_machine_run_frame(C64Machine* machine, C64Stop* stop, C64Error* er
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
     }
     const uint64_t frame = machine->frames_finished;
-    bool between = m6502_at_boundary(machine->cpu);
+    bool between = machine->cpu_boundary;
     while (machine->frames_finished == frame && *stop == C64_STOP_NONE) {
         *stop = debug_cycle(machine, &between);
     }
@@ -482,12 +510,12 @@ C64Result c64_machine_step(C64Machine* machine, C64Error* error) {
     }
     machine->watch_pending = false; /* stepping is already looking */
     machine->event_pending = C64_STOP_NONE;
-    bool between = m6502_at_boundary(machine->cpu);
+    bool between = machine->cpu_boundary;
     for (unsigned i = 0; i < STEP_LIMIT; i++) {
         machine_run_cycle(machine, machine->cycles);
         machine->cycles++;
-        const bool now = m6502_at_boundary(machine->cpu);
-        if ((now && !between) || m6502_is_jammed(machine->cpu)) {
+        const bool now = machine->cpu_boundary;
+        if ((now && !between) || cpu_jammed(machine)) {
             break;
         }
         between = now;
@@ -496,7 +524,7 @@ C64Result c64_machine_step(C64Machine* machine, C64Error* error) {
 }
 
 C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error) {
-    M6502State cpu;
+    m6502_registers_t cpu;
 
     if (machine == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
@@ -504,9 +532,13 @@ C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error
     if (!machine->powered) {
         return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
     }
-    m6502_get_state(machine->cpu, &cpu);
+    if (!run_to_boundary(machine)) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE,
+                             "the CPU is jammed: only a reset gets it going");
+    }
+    (void)m6502_get_registers(&machine->cpu, &cpu);
     cpu.pc = address;
-    m6502_set_state(machine->cpu, &cpu);
+    (void)m6502_set_registers(&machine->cpu, &cpu);
     machine->stepping_over = false; /* a step over was waiting for a return that will not come */
     machine->stepping_out = false;
     return C64_RESULT_OK;
@@ -514,50 +546,53 @@ C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error
 
 C64Result c64_machine_set_registers(C64Machine* machine, C64Byte a, C64Byte x, C64Byte y,
                                     C64Byte sp, C64Byte p, C64Error* error) {
-    M6502State cpu;
+    m6502_registers_t cpu;
 
     if (machine == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
     }
-    if (!machine->powered || !m6502_at_boundary(machine->cpu)) {
-        return c64_error_set(error, C64_RESULT_INVALID_STATE,
-                             "registers can change only between two instructions: step first");
+    if (!machine->powered) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
     }
-    m6502_get_state(machine->cpu, &cpu);
+    if (!run_to_boundary(machine)) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE,
+                             "the CPU is jammed: only a reset gets it going");
+    }
+    (void)m6502_get_registers(&machine->cpu, &cpu);
     cpu.a = a;
     cpu.x = x;
     cpu.y = y;
     cpu.sp = sp;
     /* U reads as set and B is not a register bit. */
-    cpu.p = (uint8_t)((p | M6502_FLAG_U) & ~M6502_FLAG_B);
-    m6502_set_state(machine->cpu, &cpu);
+    cpu.p = p; /* the library sets U and clears B */
+    (void)m6502_set_registers(&machine->cpu, &cpu);
     return C64_RESULT_OK;
 }
 
 bool c64_machine_begin_step_out(C64Machine* machine) {
-    M6502State cpu;
+    m6502_registers_t cpu;
 
     if (machine == NULL || !machine->powered) {
         return false;
     }
-    m6502_get_state(machine->cpu, &cpu);
+    (void)m6502_get_registers(&machine->cpu, &cpu);
     machine->stepping_over = false;
     machine->stepping_out = true;
     machine->out_sp = cpu.sp;
     machine->last_sp = cpu.sp;
     /* Part way through an instruction, what it is shows only at the next boundary. */
     machine->last_opcode = c64_machine_peek(
-        machine, m6502_at_boundary(machine->cpu) ? cpu.pc : machine->instruction_address);
+        machine, machine->cpu_boundary ? cpu.pc : machine->instruction_address);
     return true;
 }
 
 bool c64_machine_begin_step_over(C64Machine* machine) {
-    M6502State cpu;
+    m6502_registers_t cpu;
 
-    if (machine == NULL || !machine->powered || !m6502_at_boundary(machine->cpu)) {
+    if (machine == NULL || !machine->powered || !machine->cpu_boundary) {
         return false;
     }
-    m6502_get_state(machine->cpu, &cpu);
+    (void)m6502_get_registers(&machine->cpu, &cpu);
     if (c64_machine_peek(machine, cpu.pc) != OPCODE_JSR) {
         return false;
     }

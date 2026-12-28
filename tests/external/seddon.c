@@ -18,20 +18,25 @@
 
 static uint8_t memory[65536];
 
-static uint8_t bus_read(void* context, uint16_t address) {
+static uint8_t bus_read(void* context, uint16_t address, m6502_access_kind_t kind) {
+    (void)kind;
     (void)context;
     return memory[address];
 }
 
-static void bus_write(void* context, uint16_t address, uint8_t value) {
+static void bus_write(void* context, uint16_t address, uint8_t value, m6502_access_kind_t kind) {
+    (void)kind;
     (void)context;
     memory[address] = value;
 }
 
 int main(int argc, char** argv) {
-    const M6502Bus bus = { bus_read, bus_write, NULL, NULL };
-    M6502State state = { 0 };
-    M6502* cpu;
+    const m6502_bus_t bus = { .read = bus_read, .write = bus_write };
+    m6502_registers_t state = { 0 };
+    m6502_t cpu;
+    m6502_step_result_t step;
+    uint64_t cycles = 0;
+    bool jammed = false;
     FILE* file;
     size_t length;
     unsigned begun = 0;
@@ -52,14 +57,13 @@ int main(int argc, char** argv) {
     memory[0xFFFC] = LOAD_ADDRESS & 0xFFu; /* reset goes straight to the image */
     memory[0xFFFD] = LOAD_ADDRESS >> 8;
 
-    cpu = m6502_create(&bus);
-    if (cpu == NULL) {
-        (void)fprintf(stderr, "could not create the CPU\n");
+    if (m6502_init(&cpu, &bus, NULL) != M6502_OK || m6502_reset(&cpu) != M6502_OK ||
+        m6502_step_instruction(&cpu, &step) != M6502_OK) { /* the reset */
+        (void)fprintf(stderr, "could not start the CPU\n");
         return EXIT_FAILURE;
     }
-    (void)m6502_step(cpu); /* reset */
-    while (!finished && m6502_cycles(cpu) < CYCLE_LIMIT) {
-        m6502_get_state(cpu, &state);
+    while (!finished && cycles < CYCLE_LIMIT) {
+        (void)m6502_get_registers(&cpu, &state);
         switch (state.pc) {
             case TEST_BEGIN:
                 ++begun;
@@ -81,8 +85,10 @@ int main(int argc, char** argv) {
             default:
                 break;
         }
-        (void)m6502_step(cpu);
-        if (m6502_is_jammed(cpu)) {
+        (void)m6502_step_instruction(&cpu, &step);
+        (void)m6502_get_cycle_count(&cpu, &cycles);
+        (void)m6502_is_jammed(&cpu, &jammed);
+        if (jammed) {
             break;
         }
     }
@@ -90,7 +96,6 @@ int main(int argc, char** argv) {
     const bool ok = finished && failed == 0 && passed > 0 && passed == begun;
     (void)printf("%s: %u tests, %u passed, %u failed, %s at $%04X after %llu cycles\n",
                  ok ? "passed" : "FAILED", begun, passed, failed, finished ? "finished" : "stopped",
-                 (unsigned)state.pc, (unsigned long long)m6502_cycles(cpu));
-    m6502_destroy(cpu);
+                 (unsigned)state.pc, (unsigned long long)cycles);
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

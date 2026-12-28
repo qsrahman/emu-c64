@@ -5,10 +5,14 @@ This list is kept in step with [third_party/README.md](../third_party/README.md)
 
 ## Shipped in the app
 
-Nothing. The app is Swift code, the first-party C core (`Packages/C64Core`), the first-party 6502
-library (`Packages/M6502`), and Apple's system frameworks (SwiftUI, AppKit, Metal, MetalKit,
+Nothing. The app is Swift code, the first-party C core (`Packages/C64Core`), the 6502 library
+(`Packages/M6502`), and Apple's system frameworks (SwiftUI, AppKit, Metal, MetalKit,
 AVFoundation, GameController, CryptoKit), which are used from the operating system and not
 redistributed.
+
+`Packages/M6502` is a copy of [mos65xx](https://github.com/qsrahman/mos65xx), the same author's
+library, under the MIT license (`Packages/M6502/LICENSE`). The commit that was copied is in
+`Packages/M6502/MOS65XX_COMMIT`; `scripts/sync-mos65xx.sh` makes the copy.
 
 The app contains no Commodore ROM, no game and no disk image. The user supplies the BASIC, KERNAL,
 character and (from Phase 9) 1541 ROMs, which the app only reads in place ([roms.md](roms.md)).

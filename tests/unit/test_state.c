@@ -518,9 +518,9 @@ static void test_impossible_contents_are_refused(void) {
         size_t offset;
         uint8_t value;
     } cases[] = {
-        { "CPU ", 17, 99 },   /* a step the CPU never reaches */
+        { "CPU ", 20, 99 },   /* a step the CPU never reaches */
         { "CPU ", 6, 0x00 },  /* a status register without the unused bit */
-        { "CPU ", 15, 7 },    /* a sequence that does not exist */
+        { "CPU ", 22, 7 },    /* a flag that is neither 0 nor 1 */
         { "CRAM", 5, 0x80 },  /* color RAM is four bits */
         { "VIC ", 5, 0xFF },  /* a raster line far past the last */
         { "VIC ", 76, 2 },    /* a flag that is neither 0 nor 1 */
@@ -648,13 +648,13 @@ static void test_mutated_states_are_refused_or_run_safely(void) {
     rig_destroy(&rig);
 }
 
-/* Version 1 of the CPU section ended one byte earlier, of the CIA sections seventeen, and of the VIC-II
- * section 26. A state saved then must still load. */
+/* Version 1 of the CIA sections ended seventeen bytes earlier, and of the VIC-II section 26. A state
+ * saved then must still load. (The CPU section is not here: it changed with the CPU library, and
+ * older versions of it are refused.) */
 static void test_version_1_chip_sections_still_load(void) {
     enum {
         HEADER = 24,
         SECTION = 16,
-        CPU_ADDED = 1,
         CIA_ADDED = 17,
         VIC_ADDED = 26,
         SID_ADDED = 27 + 27 /* versions 2 and 3 */
@@ -680,10 +680,9 @@ static void test_version_1_chip_sections_still_load(void) {
         kept = payload;
         memcpy(old + old_length, good + at, SECTION + payload);
         const bool cia = memcmp(good + at, "CIA", 3) == 0;
-        const bool processor = memcmp(good + at, "CPU ", 4) == 0;
         const bool sound = memcmp(good + at, "SID ", 4) == 0;
-        if (cia || processor || sound || memcmp(good + at, "VIC ", 4) == 0) {
-            kept -= cia ? CIA_ADDED : processor ? CPU_ADDED : sound ? SID_ADDED : VIC_ADDED;
+        if (cia || sound || memcmp(good + at, "VIC ", 4) == 0) {
+            kept -= cia ? CIA_ADDED : sound ? SID_ADDED : VIC_ADDED;
             old[old_length + 4] = 1; /* version */
             memcpy(old + old_length + 8, &kept, 4);
             fix_section_crc(old, old_length + SECTION + kept, old_length);
@@ -699,11 +698,39 @@ static void test_version_1_chip_sections_still_load(void) {
         header_crc = c64_crc32(old, 20);
         memcpy(old + 20, &header_crc, 4);
     }
-    TEST_ASSERT_EQUAL_UINT(length - CPU_ADDED - 2 * CIA_ADDED - VIC_ADDED - SID_ADDED, old_length);
+    TEST_ASSERT_EQUAL_UINT(length - 2 * CIA_ADDED - VIC_ADDED - SID_ADDED, old_length);
     TEST_ASSERT_EQUAL_INT_MESSAGE(
         C64_RESULT_OK, c64_machine_load_state(rig.machine, old, old_length, &error), error.message);
     free(good);
     free(old);
+    rig_destroy(&rig);
+}
+
+/* The CPU section of an emu-c64 that had its own CPU library is version 2 or older; the layout is
+ * not the same, and no state of it exists to convert, so it is refused whole. */
+static void test_a_cpu_section_of_an_older_version_is_refused(void) {
+    Rig rig;
+    size_t length;
+    size_t check_length;
+    uint8_t* good;
+    uint8_t* old;
+    uint8_t* after;
+
+    rig_create(&rig, C64_VIDEO_PAL, C64_SID_6581, 0);
+    power_on(&rig);
+    run(&rig, 30000);
+    good = save(&rig, &length, NULL, 0);
+    old = malloc(length);
+    TEST_ASSERT_NOT_NULL(old);
+    memcpy(old, good, length);
+    old[find_section(old, length, "CPU ") + 4] = 2; /* its version */
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
+                          c64_machine_load_state(rig.machine, old, length, &error));
+    after = save(&rig, &check_length, NULL, 0);
+    TEST_ASSERT_EQUAL_MEMORY(good, after, length); /* the machine is as it was */
+    free(good);
+    free(old);
+    free(after);
     rig_destroy(&rig);
 }
 
@@ -777,5 +804,6 @@ void run_state_tests(void) {
     RUN_TEST(test_impossible_contents_are_refused);
     RUN_TEST(test_mutated_states_are_refused_or_run_safely);
     RUN_TEST(test_version_1_chip_sections_still_load);
+    RUN_TEST(test_a_cpu_section_of_an_older_version_is_refused);
     RUN_TEST(test_an_unknown_optional_section_is_skipped_and_a_required_one_refused);
 }
