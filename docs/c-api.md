@@ -150,6 +150,6 @@ The CPU (`m6502.h`), processor port, RAM, PLA, VIC-II, CIA, SID, `audio/ring.h`,
 its tests. Their rules:
 
 - Each `create` returns an object the caller frees with the matching `destroy`; NULL is allowed.
-- The CPU (`m6502.h`, the standalone library) copies the `M6502Bus` it is given; the port copies the `C64Bus` it is given. Both borrow their context, which must outlive them.
+- The CPU (`m6502.h`, the standalone library) copies the `m6502_bus_t` it is given; the port copies the `C64Bus` it is given. Both borrow their context, which must outlive them.
 - None is thread-safe. The machine gives them a single owner.
 - Ticking and memory access cannot fail and never allocate.

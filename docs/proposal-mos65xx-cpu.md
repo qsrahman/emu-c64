@@ -1,7 +1,10 @@
 # Proposal: use mos65xx as the CPU, and follow its API
 
-Status: **decided, not built** (2026-12-28; the decisions are in §6). A standalone task outside the
-phases of `PLAN.md`. Nothing here is built, and mos65xx is not changed by it.
+Status: **built on branch `mos65xx-cpu`, not merged** (2026-12-28; the decisions are in §6). A
+standalone task outside the phases of `PLAN.md`. mos65xx is not changed by it. The switch is in the
+commits `133a06e` (the copy) and `29612d7` (the port, with the new save-state versions). Remaining: the
+switchable `peek` of decision 5, which comes with the disassembler listing work, and the removal of
+`tests/m6502/` once mos65xx's CI runs the same data sets.
 
 ## 1. Problem
 
