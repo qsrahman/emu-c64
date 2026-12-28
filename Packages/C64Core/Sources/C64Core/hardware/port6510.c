@@ -83,13 +83,15 @@ void c64_port_write(C64Port* port, C64Word address, C64Byte value, C64BusSource 
     }
 }
 
-/* The signatures are fixed by M6502Bus, so context cannot be const. */
+/* The signatures are fixed by m6502_bus_t, so context cannot be const. */
 // cppcheck-suppress constParameterCallback
-static uint8_t cpu_read(void* context, uint16_t address) {
+static uint8_t cpu_read(void* context, uint16_t address, m6502_access_kind_t kind) {
+    (void)kind;
     return c64_port_read(context, address, C64_BUS_CPU);
 }
 
-static void cpu_write(void* context, uint16_t address, uint8_t value) {
+static void cpu_write(void* context, uint16_t address, uint8_t value, m6502_access_kind_t kind) {
+    (void)kind;
     c64_port_write(context, address, value, C64_BUS_CPU);
 }
 
@@ -98,8 +100,8 @@ static uint8_t cpu_peek(void* context, uint16_t address) {
     return c64_port_read(context, address, C64_BUS_DEBUG);
 }
 
-M6502Bus c64_port_bus(C64Port* port) {
-    const M6502Bus bus = { cpu_read, cpu_write, cpu_peek, port };
+m6502_bus_t c64_port_bus(C64Port* port) {
+    const m6502_bus_t bus = { .context = port, .read = cpu_read, .write = cpu_write, .peek = cpu_peek };
     return bus;
 }
 

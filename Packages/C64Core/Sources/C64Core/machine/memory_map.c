@@ -214,10 +214,10 @@ C64Byte machine_vic_read(void* context, C64Word address) {
 // cppcheck-suppress constParameterPointer
 C64Byte machine_vic_cpu_bus(void* context) {
     const C64Machine* m = context;
-    M6502State state;
+    m6502_registers_t registers;
 
-    m6502_get_state(m->cpu, &state);
-    return c64_machine_peek(m, state.pc);
+    (void)m6502_get_registers(&m->cpu, &registers);
+    return c64_machine_peek(m, registers.pc);
 }
 
 // cppcheck-suppress constParameterPointer

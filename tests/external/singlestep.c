@@ -6,10 +6,11 @@
 
 #include "cJSON.h"
 #include "m6502.h"
-#include "opcodes.h"
 
 #define FILE_LIMIT (16u * 1024u * 1024u)
 #define MAX_CYCLES 16
+#define FLAG_B 0x10u
+#define FLAG_U 0x20u
 
 typedef struct Machine {
     uint8_t memory[65536];
@@ -30,15 +31,17 @@ static void record(Machine* m, uint16_t address, uint8_t value, bool write) {
     m->count++;
 }
 
-static uint8_t bus_read(void* context, uint16_t address) {
+static uint8_t bus_read(void* context, uint16_t address, m6502_access_kind_t kind) {
     Machine* m = context;
+    (void)kind;
     const uint8_t value = m->memory[address];
     record(m, address, value, false);
     return value;
 }
 
-static void bus_write(void* context, uint16_t address, uint8_t value) {
+static void bus_write(void* context, uint16_t address, uint8_t value, m6502_access_kind_t kind) {
     Machine* m = context;
+    (void)kind;
     m->memory[address] = value;
     record(m, address, value, true);
 }
@@ -54,13 +57,16 @@ static unsigned element(const cJSON* array, int index) {
 }
 
 /* Returns true if the CPU matches the case. */
-static bool run_case(Machine* m, M6502* cpu, const cJSON* test) {
+static bool run_case(Machine* m, m6502_t* cpu, const m6502_bus_t* bus, const cJSON* test) {
     const cJSON* initial = cJSON_GetObjectItemCaseSensitive(test, "initial");
     const cJSON* final = cJSON_GetObjectItemCaseSensitive(test, "final");
     const cJSON* cycles = cJSON_GetObjectItemCaseSensitive(test, "cycles");
     const cJSON* entry;
     const cJSON* cycle;
-    M6502State state;
+    m6502_registers_t state;
+    m6502_step_result_t step;
+    m6502_tick_result_t tick;
+    bool jammed;
     unsigned i = 0;
     bool ok;
 
@@ -73,19 +79,24 @@ static bool run_case(Machine* m, M6502* cpu, const cJSON* test) {
     state.x = (uint8_t)number(initial, "x");
     state.y = (uint8_t)number(initial, "y");
     state.p = (uint8_t)number(initial, "p");
-    m6502_set_state(cpu, &state);
-    m->count = 0;
-    (void)m6502_step(cpu);
-    /* A step ends where the CPU jams; the case goes on with the locked reads. */
-    while (m6502_is_jammed(cpu) && m->count < (unsigned)cJSON_GetArraySize(cycles)) {
-        m6502_tick(cpu);
+    /* Registers can be set only between instructions, and not on a jammed CPU: start afresh. */
+    if (m6502_init(cpu, bus, NULL) != M6502_OK || m6502_set_registers(cpu, &state) != M6502_OK) {
+        return false;
     }
-    m6502_get_state(cpu, &state);
+    m->count = 0;
+    (void)m6502_step_instruction(cpu, &step);
+    /* A step ends where the CPU jams; the case goes on with the locked reads. */
+    (void)m6502_is_jammed(cpu, &jammed);
+    for (unsigned guard = 0;
+         jammed && guard < MAX_CYCLES && m->count < (unsigned)cJSON_GetArraySize(cycles); guard++) {
+        (void)m6502_tick(cpu, NULL, &tick);
+    }
+    (void)m6502_get_registers(cpu, &state);
 
     ok = state.pc == number(final, "pc") && state.sp == number(final, "s") &&
          state.a == number(final, "a") && state.x == number(final, "x") &&
          state.y == number(final, "y") &&
-         state.p == ((number(final, "p") | M6502_FLAG_U) & ~M6502_FLAG_B) &&
+         state.p == ((number(final, "p") | FLAG_U) & ~FLAG_B) &&
          m->count == (unsigned)cJSON_GetArraySize(cycles) && m->count <= MAX_CYCLES;
     cJSON_ArrayForEach(cycle, cycles) {
         const cJSON* kind = cJSON_GetArrayItem(cycle, 2);
@@ -118,8 +129,8 @@ static char* read_file(const char* path) {
 
 int main(int argc, char** argv) {
     static Machine machine;
-    const M6502Bus bus = { bus_read, bus_write, NULL, &machine };
-    M6502* cpu;
+    const m6502_bus_t bus = { .context = &machine, .read = bus_read, .write = bus_write };
+    m6502_t cpu;
     unsigned long cases = 0;
     unsigned long failures = 0;
     unsigned opcodes = 0;
@@ -127,11 +138,6 @@ int main(int argc, char** argv) {
 
     if (argc != 2) {
         (void)fprintf(stderr, "usage: c64_singlestep DIRECTORY\n");
-        return EXIT_FAILURE;
-    }
-    cpu = m6502_create(&bus);
-    if (cpu == NULL) {
-        (void)fprintf(stderr, "could not create the CPU\n");
         return EXIT_FAILURE;
     }
 
@@ -151,7 +157,7 @@ int main(int argc, char** argv) {
             if (test == NULL) {
                 break; /* the truncated tail */
             }
-            if (!run_case(&machine, cpu, test)) {
+            if (!run_case(&machine, &cpu, &bus, test)) {
                 const cJSON* name = cJSON_GetObjectItemCaseSensitive(test, "name");
                 if (bad++ == 0) {
                     (void)printf("$%02X FAILED, first on \"%s\"\n", value,
@@ -174,6 +180,5 @@ int main(int argc, char** argv) {
 
     (void)printf("%u opcodes, %lu cases, %lu failed, %u without data\n", opcodes, cases, failures,
                  missing);
-    m6502_destroy(cpu);
     return failures == 0 && missing == 0 && cases > 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

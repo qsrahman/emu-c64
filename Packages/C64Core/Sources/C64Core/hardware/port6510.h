@@ -9,7 +9,7 @@
 /* The 6510's on-chip I/O port, as a layer between a CPU and the rest of the bus: $0000 (data
  * direction, 1 is output) and $0001 (data) are answered here, so their reads never reach the
  * downstream bus. A CPU write to them does, as on the chip, where the data lines are then not
- * driven: the bus decides what gets stored. Every other access passes through. An M6502 with this
+ * driven: the bus decides what gets stored. Every other access passes through. An m6502_t with this
  * in front of its bus is a 6510. */
 typedef struct C64Port C64Port;
 
@@ -27,7 +27,7 @@ void c64_port_write(C64Port* port, C64Word address, C64Byte value, C64BusSource 
 
 /* The bus to give the CPU: its reads and writes are C64_BUS_CPU accesses, its peek a C64_BUS_DEBUG
  * read. Valid while port lives. */
-M6502Bus c64_port_bus(C64Port* port);
+m6502_bus_t c64_port_bus(C64Port* port);
 
 /* The version c64_port_save_state writes; the load takes this or an older one. */
 #define C64_PORT_STATE_VERSION 2

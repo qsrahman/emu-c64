@@ -23,7 +23,9 @@
 
 struct C64Machine {
     C64MachineModel model;
-    M6502* cpu;
+    m6502_t cpu;
+    m6502_cycle_info_t cpu_cycle; /* what the last tick did on the bus */
+    bool cpu_boundary;            /* the next cycle starts an instruction (also while RDY holds it) */
     C64Port* port;
     C64Ram* ram;
     C64VicII vic;

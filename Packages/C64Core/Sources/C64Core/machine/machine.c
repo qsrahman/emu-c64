@@ -12,10 +12,12 @@
  * the cassette sense line with no key pressed. */
 #define PORT_INPUT_LEVELS 0x17u
 
-/* What ANE mixes into A on the C64, as the VICE project found it: bit 0 drops when the VIC-II
- * stopped the CPU just before the operand. */
-#define ANE_MAGIC 0xEFu
-#define ANE_HELD_MAGIC 0xEEu
+/* The CPU is mos65xx. A cycle the VIC-II holds makes no bus access (BA, not the CPU, owns the bus
+ * then), and the one unstable-opcode constant is the library's default. */
+static const m6502_config_t cpu_config = {
+    .unstable_magic = M6502_DEFAULT_UNSTABLE_MAGIC,
+    .quiet_held_reads = true,
+};
 
 _Static_assert(C64_VIC_FRAME_WIDTH == C64_FRAME_MAX_WIDTH, "the public frame width is the chip's");
 
@@ -94,10 +96,17 @@ void c64_machine_set_palette(C64Machine* machine, C64Palette palette) {
     }
 }
 
+/* A CPU in its power-on state, in front of the port. */
+static bool cpu_init(C64Machine* m) {
+    const m6502_bus_t bus = c64_port_bus(m->port);
+
+    m->cpu_boundary = false;
+    return m6502_init(&m->cpu, &bus, &cpu_config) == M6502_OK;
+}
+
 C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64Error* error) {
     C64Machine* m;
     C64Bus system;
-    M6502Bus cpu_bus;
 
     if (out == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine pointer");
@@ -130,21 +139,8 @@ C64Result c64_machine_create(const C64MachineModel* model, C64Machine** out, C64
     m->ram = c64_ram_create(error);
     system = (C64Bus){ machine_bus_read, machine_bus_write, m };
     m->port = m->ram != NULL ? c64_port_create(&system, error) : NULL;
-    if (m->port != NULL) {
-        cpu_bus = c64_port_bus(m->port);
-        m->cpu = m6502_create(&cpu_bus);
-        if (m->cpu == NULL) {
-            (void)c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not allocate the CPU");
-        } else {
-            m6502_set_ane_magic(m->cpu, ANE_MAGIC, ANE_HELD_MAGIC);
-        }
-    }
-    if (m->cpu != NULL && !c64_drive_init(&m->drive)) {
-        (void)c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not allocate the drive's CPU");
-        m6502_destroy(m->cpu);
-        m->cpu = NULL;
-    }
-    if (m->cpu == NULL) {
+    if (m->port == NULL || !c64_drive_init(&m->drive) || !cpu_init(m)) {
+        (void)c64_error_set(error, C64_RESULT_OUT_OF_MEMORY, "could not set up the machine");
         c64_machine_destroy(m);
         return C64_RESULT_OUT_OF_MEMORY;
     }
@@ -156,7 +152,6 @@ void c64_machine_destroy(C64Machine* machine) {
     if (machine == NULL) {
         return;
     }
-    m6502_destroy(machine->cpu);
     c64_drive_shutdown(&machine->drive);
     c64_port_destroy(machine->port);
     c64_ram_destroy(machine->ram);
@@ -286,14 +281,14 @@ void c64_machine_commit_disk(C64Machine* machine) {
 }
 
 void c64_machine_get_drive_status(const C64Machine* machine, C64DriveStatus* out) {
-    M6502State cpu;
+    m6502_registers_t cpu;
 
     if (machine == NULL || out == NULL) {
         return;
     }
     *out = (C64DriveStatus){ 0 };
     if (machine->drive_attached) {
-        m6502_get_state(machine->drive.cpu, &cpu);
+        (void)m6502_get_registers(&machine->drive.cpu, &cpu);
         out->attached = true;
         out->led = c64_drive_led(&machine->drive);
         out->motor = c64_drive_motor(&machine->drive);
@@ -304,7 +299,7 @@ void c64_machine_get_drive_status(const C64Machine* machine, C64DriveStatus* out
             out->modified = machine->drive.disk->modified;
         }
         out->pc = cpu.pc;
-        out->cycles = m6502_cycles(machine->drive.cpu);
+        (void)m6502_get_cycle_count(&machine->drive.cpu, &out->cycles);
     }
 }
 
@@ -317,8 +312,6 @@ static void fill_ram(C64Ram* ram) {
 }
 
 C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
-    static const M6502State cold = { 0 };
-
     if (machine == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
     }
@@ -343,7 +336,7 @@ C64Result c64_machine_power_on(C64Machine* machine, C64Error* error) {
     memset(machine->pot, 0xFF, sizeof machine->pot);
     memset(machine->mouse_counter, 0, sizeof machine->mouse_counter);
     machine->restore = false;
-    m6502_set_state(machine->cpu, &cold);
+    (void)cpu_init(machine); /* cannot fail: the same call succeeded in create */
     c64_port_set_inputs(machine->port, PORT_INPUT_LEVELS);
     machine->powered = true;
     c64_machine_reset(machine);
@@ -361,7 +354,8 @@ void c64_machine_reset(C64Machine* machine) {
     if (machine == NULL || !machine->powered) {
         return;
     }
-    m6502_reset(machine->cpu);
+    (void)m6502_reset(&machine->cpu);
+    machine->cpu_boundary = false;
     c64_port_reset(machine->port);
     machine_update_banking(machine);
     c64_vicii_reset(&machine->vic);
@@ -379,14 +373,14 @@ void c64_machine_reset(C64Machine* machine) {
 }
 
 static void report_cycle(C64Machine* m, C64Cycle cycle) {
-    M6502State state;
+    m6502_trace_t cpu;
 
-    m6502_get_state(m->cpu, &state);
+    (void)m6502_get_trace(&m->cpu, &m->cpu_cycle, &cpu);
     m->trace.cycle = cycle;
     m->trace.raster_line = (C64Word)m->vic.line;
     m->trace.raster_cycle = (C64Byte)m->vic.cycle;
-    m->trace.cpu_cycle = (C64Byte)m6502_instruction_cycle(m->cpu);
-    m->trace.pc = state.pc;
+    m->trace.cpu_cycle = (C64Byte)cpu.step;
+    m->trace.pc = cpu.regs.pc;
     m->trace.ba = m->vic.ba;
     m->trace.irq = m->cia[0].irq || c64_vicii_irq(&m->vic);
     m->trace.nmi = m->cia[1].irq || m->restore;
@@ -419,11 +413,25 @@ static void run_drive(C64Machine* m) {
     m->computer_lines_before = m->iec.pulled[C64_IEC_COMPUTER];
 }
 
+/* One CPU cycle, and whether the next one starts an instruction. The library has no such query, but
+ * it says what each cycle was: one that completes anything leaves the CPU at a boundary, a JAM does
+ * not, and a fetch RDY holds is repeated, so it leaves the boundary as it was. */
+static void tick_cpu(C64Machine* m) {
+    m6502_tick_result_t result;
+
+    (void)m6502_tick(&m->cpu, &m->cpu_cycle, &result);
+    if (result == M6502_TICK_PROGRESS) {
+        m->cpu_boundary = m->cpu_boundary && m->cpu_cycle.held && m->cpu_cycle.sync;
+    } else {
+        m->cpu_boundary = result != M6502_TICK_JAMMED;
+    }
+}
+
 void machine_run_cycle(C64Machine* machine, C64Cycle cycle) {
-    if (m6502_at_boundary(machine->cpu)) {
-        M6502State state;
-        m6502_get_state(machine->cpu, &state);
-        machine->instruction_address = state.pc;
+    if (machine->cpu_boundary) {
+        m6502_registers_t registers;
+        (void)m6502_get_registers(&machine->cpu, &registers);
+        machine->instruction_address = registers.pc;
     }
     /* The VIC-II has the first half of the cycle and decides whether the CPU gets the second. */
     c64_vicii_tick(&machine->vic);
@@ -433,11 +441,11 @@ void machine_run_cycle(C64Machine* machine, C64Cycle cycle) {
         run_drive(machine);
     }
     /* The IRQ and NMI lines are wired-OR; BA from the VIC-II is what holds RDY. */
-    m6502_set_irq(machine->cpu, machine->cia[0].irq || c64_vicii_irq(&machine->vic));
-    m6502_set_nmi(machine->cpu, machine->cia[1].irq || machine->restore);
-    m6502_set_rdy_hold(machine->cpu, machine->vic.ba);
+    (void)m6502_set_irq_line(&machine->cpu, machine->cia[0].irq || c64_vicii_irq(&machine->vic));
+    (void)m6502_set_nmi_line(&machine->cpu, machine->cia[1].irq || machine->restore);
+    (void)m6502_set_rdy_line(&machine->cpu, !machine->vic.ba);
     machine->trace.access = C64_BUS_NONE;
-    m6502_tick(machine->cpu);
+    tick_cpu(machine);
     if (machine->hook != NULL || machine->capture != 0) {
         report_cycle(machine, cycle);
     }
@@ -506,15 +514,17 @@ void c64_machine_move_mouse(C64Machine* machine, unsigned port, int dx, int dy) 
 }
 
 void c64_machine_get_snapshot(const C64Machine* machine, C64MachineSnapshot* out) {
-    M6502State cpu;
+    m6502_registers_t cpu;
+    bool jammed;
 
     if (machine == NULL || out == NULL) {
         return;
     }
-    m6502_get_state(machine->cpu, &cpu);
+    (void)m6502_get_registers(&machine->cpu, &cpu);
+    (void)m6502_is_jammed(&machine->cpu, &jammed);
     *out = (C64MachineSnapshot){
         .powered = machine->powered,
-        .jammed = m6502_is_jammed(machine->cpu),
+        .jammed = jammed,
         .clock_hz = profiles[machine->model.video_standard].clock_hz,
         .cycles = machine->cycles,
         .pc = cpu.pc,

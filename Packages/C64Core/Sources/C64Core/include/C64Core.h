@@ -626,7 +626,9 @@ typedef struct C64Instruction {
     C64Byte length; /* 1 to 3 */
     C64Byte bytes[3];
     bool official; /* a documented opcode */
-    char text[20]; /* "LDA $1234,X"; undocumented mnemonics start with '*' */
+    /* "LDA $1234,X"; undocumented mnemonics start with '*', and some end with a note such as
+     * " ; unstable" */
+    char text[24];
 } C64Instruction;
 
 /* Decodes count instructions, one after another, from address on in the CPU's view. */
@@ -717,9 +719,10 @@ C64Result c64_machine_run_debug(C64Machine* machine, uint64_t count, C64Stop* st
  * interrupt sequence, with any cycles the VIC-II holds the CPU for. A jammed CPU runs one cycle. */
 C64Result c64_machine_step(C64Machine* machine, C64Error* error);
 
-/* Makes the CPU fetch its next instruction from address, giving up whatever it was in the middle
- * of. Nothing is pushed: the registers and the stack stay as they were, so a program that returns
- * with RTS returns to wherever the stack says. */
+/* Makes the CPU fetch its next instruction from address. One in the middle of running is first
+ * run to its end (a few cycles pass), as the CPU cannot drop it half done. Nothing is pushed: the
+ * registers and the stack stay as they were, so a program that returns with RTS returns to
+ * wherever the stack says. C64_RESULT_INVALID_STATE if the machine is off or the CPU is jammed. */
 C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error);
 
 /* Sets A, X, Y, SP and the flags. Only between two instructions, as after c64_machine_step:

@@ -285,47 +285,41 @@ static unsigned counter(void) {
 
 /* A state of a machine with a drive holds the drive's CPU and RAM and the disk with what the head
  * has written to it, and carries on the same: a run from the state gives what the original run did. */
-static uint32_t get32(const uint8_t* at) {
-    return (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
-}
+/* Marks a section of a saved state as an older version, as the states of the CPU library emu-c64
+ * used before mos65xx were. The version is not under the section's checksum. */
+static void set_section_version(uint8_t* bytes, size_t length, const char id[4], uint8_t version) {
+    for (size_t at = 24; at + 16 <= length;) {
+        uint32_t payload = 0;
 
-static void put32(uint8_t* at, uint32_t value) {
-    for (unsigned i = 0; i < 4; i++) {
-        at[i] = (uint8_t)(value >> (8 * i));
-    }
-}
-
-/* Rewrites a saved state with the drive's section as version 1, which lacked the last byte of its
- * CPU and the eight bytes versions 3 and 4 put at its end. Returns the new length. */
-static size_t make_drive_version_1(uint8_t* bytes, size_t length) {
-    size_t cpu_length = 0;
-
-    for (size_t at = 24; at < length; at += 16 + get32(bytes + at + 8)) {
-        uint32_t payload = get32(bytes + at + 8);
-
-        if (memcmp(bytes + at, "CPU ", 4) == 0) {
-            cpu_length = payload;
-        } else if (memcmp(bytes + at, "DRVE", 4) == 0) {
-            const size_t end = at + 16 + payload;
-            const size_t late = 8;
-
-            memmove(bytes + end - late, bytes + end, length - end);
-            length -= late;
-            payload -= (uint32_t)late;
-            /* The drive's CPU follows the ROM fingerprint and the clock phase. */
-            const size_t gone = at + 16 + 32 + 4 + cpu_length - 1;
-
-            memmove(bytes + gone, bytes + gone + 1, length - gone - 1);
-            bytes[at + 4] = 1; /* version */
-            put32(bytes + at + 8, payload - 1);
-            put32(bytes + at + 12, c64_crc32(bytes + at + 16, payload - 1));
-            put32(bytes + 16, (uint32_t)(length - 1));
-            put32(bytes + 20, c64_crc32(bytes, 20));
-            return length - 1;
+        for (unsigned i = 0; i < 4; i++) {
+            payload |= (uint32_t)bytes[at + 8 + i] << (8 * i);
         }
+        if (memcmp(bytes + at, id, 4) == 0) {
+            bytes[at + 4] = version;
+            return;
+        }
+        at += 16 + payload;
     }
-    TEST_FAIL_MESSAGE("no drive section");
-    return 0;
+    TEST_FAIL_MESSAGE("no such section");
+}
+
+static void test_a_drive_state_of_an_older_version_is_refused(void) {
+    static const uint8_t code[] = { 0x4C, 0x00, 0xC0 };
+    static uint8_t old[sizeof state];
+    size_t written;
+
+    start(C64_VIDEO_PAL, code, sizeof code, true);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK,
+        c64_machine_save_state(machine, NULL, 0, state, sizeof state, &written, &error),
+        error.message);
+    memcpy(old, state, written);
+    set_section_version(old, written, "DRVE", 4); /* the last version of the old CPU's layout */
+    TEST_ASSERT_EQUAL_INT(C64_RESULT_UNSUPPORTED_FORMAT,
+                          c64_machine_load_state(machine, old, written, &error));
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        C64_RESULT_OK, c64_machine_load_state(machine, state, written, &error), error.message);
+    stop();
 }
 
 static void test_a_state_carries_the_drive_and_its_disk(void) {
@@ -350,12 +344,6 @@ static void test_a_state_carries_the_drive_and_its_disk(void) {
         c64_machine_save_state(machine, NULL, 0, state, sizeof state, &written, &error),
         error.message);
     TEST_ASSERT_EQUAL_UINT(c64_machine_state_size(machine, 0), written);
-    static uint8_t old[sizeof state];
-    memcpy(old, state, written);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(
-        C64_RESULT_OK,
-        c64_machine_load_state(machine, old, make_drive_version_1(old, written), &error),
-        error.message);
     run(20000);
     expected = counter();
     TEST_ASSERT_TRUE(expected > 5000 / 11);
@@ -462,6 +450,7 @@ void run_drive_tests(void) {
     RUN_TEST(test_a_drive_answers_atn_by_itself_until_it_acknowledges);
     RUN_TEST(test_soft_reset_restarts_the_drive_without_clearing_its_ram);
     RUN_TEST(test_a_state_carries_the_drive_and_its_disk);
+    RUN_TEST(test_a_drive_state_of_an_older_version_is_refused);
     RUN_TEST(test_a_state_without_a_drive_detaches_the_drive_that_is_there);
     RUN_TEST(test_a_state_with_a_drive_needs_the_drive_rom_and_the_same_one);
     RUN_TEST(test_a_damaged_drive_state_is_refused_and_changes_nothing);

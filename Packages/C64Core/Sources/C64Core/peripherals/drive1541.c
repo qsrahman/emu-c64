@@ -75,6 +75,17 @@ C64Byte c64_drive_peek(const C64Drive1541* drive, C64Word address) {
     }
 }
 
+static C64Byte drive_read_for_cpu(void* context, uint16_t address, m6502_access_kind_t kind) {
+    (void)kind;
+    return drive_read(context, address);
+}
+
+static void drive_write_for_cpu(void* context, uint16_t address, uint8_t value,
+                                m6502_access_kind_t kind) {
+    (void)kind;
+    drive_write(context, address, value);
+}
+
 // cppcheck-suppress constParameterCallback
 static C64Byte drive_peek_for_cpu(void* context, uint16_t address) {
     return c64_drive_peek(context, address);
@@ -82,19 +93,24 @@ static C64Byte drive_peek_for_cpu(void* context, uint16_t address) {
 
 /* ---- the drive ---- */
 
-bool c64_drive_init(C64Drive1541* drive) {
-    const M6502Bus bus = { drive_read, drive_write, drive_peek_for_cpu, drive };
+/* A CPU in its power-on state. The library's defaults suit the drive: no VIC-II holds its RDY. */
+static bool init_cpu(C64Drive1541* drive) {
+    const m6502_bus_t bus = { .context = drive,
+                              .read = drive_read_for_cpu,
+                              .write = drive_write_for_cpu,
+                              .peek = drive_peek_for_cpu };
 
+    return m6502_init(&drive->cpu, &bus, NULL) == M6502_OK;
+}
+
+bool c64_drive_init(C64Drive1541* drive) {
     memset(drive, 0, sizeof *drive);
-    drive->cpu = m6502_create(&bus);
-    return drive->cpu != NULL;
+    return init_cpu(drive);
 }
 
 void c64_drive_shutdown(C64Drive1541* drive) {
     free(drive->disk);
     drive->disk = NULL;
-    m6502_destroy(drive->cpu);
-    drive->cpu = NULL;
 }
 
 void c64_drive_power_on(C64Drive1541* drive) {
@@ -107,8 +123,6 @@ void c64_drive_power_on(C64Drive1541* drive) {
 }
 
 void c64_drive_reset(C64Drive1541* drive) {
-    static const M6502State cold = { 0 };
-
     /* Pin levels at reset: every line idle, which for CA1 (ATN, inverted) is low. */
     for (unsigned i = 0; i < 2; i++) {
         C64Via* via = &drive->via[i];
@@ -121,8 +135,8 @@ void c64_drive_reset(C64Drive1541* drive) {
     drive->via[0].in_b = (C64Byte)(VIA1_OUTPUTS_FLOAT); /* nothing on the bus, device 8 */
     drive->countdown = 1;
     drive->sync = false;
-    m6502_set_state(drive->cpu, &cold);
-    m6502_reset(drive->cpu);
+    (void)init_cpu(drive); /* cannot fail: the same call succeeded in c64_drive_init */
+    (void)m6502_reset(&drive->cpu);
 }
 
 /* ---- the mechanics under VIA 2 ---- */
@@ -286,14 +300,15 @@ void c64_drive_tick(C64Drive1541* drive, uint8_t bus_lines) {
                   ((bus_lines & C64_IEC_CLK) ? VIA1_CLK_IN : 0) | (atn ? VIA1_ATN_IN : 0));
     c64_via_set_ca1(bus_via, atn);
     const bool so_falls = run_mechanics(drive);
+    m6502_tick_result_t result;
 
     c64_via_tick(bus_via);
     c64_via_tick(disk_via);
-    m6502_set_irq(drive->cpu, c64_via_irq(bus_via) || c64_via_irq(disk_via));
-    m6502_tick(drive->cpu);
-    if (so_falls) {
-        m6502_set_overflow(drive->cpu);
-    }
+    (void)m6502_set_irq_line(&drive->cpu, c64_via_irq(bus_via) || c64_via_irq(disk_via));
+    /* SO is read at the start of the cycle it falls in, so the line is asserted for this tick only. */
+    (void)m6502_set_so_line(&drive->cpu, so_falls);
+    (void)m6502_tick(&drive->cpu, NULL, &result);
+    (void)m6502_set_so_line(&drive->cpu, false);
 }
 
 uint8_t c64_drive_pulled_lines(const C64Drive1541* drive, uint8_t bus_lines) {
