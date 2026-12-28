@@ -13,6 +13,10 @@ struct DebuggerView: View {
     @State private var watchReads = false
     @State private var watchWrites = true
     @State private var showingLabels = false
+    @State private var codeCount = String(DebugRequest.instructions)
+    @State private var savingListing = false
+    @State private var listingFrom = ""
+    @State private var listingTo = ""
 
     private var emulator: EmulatorController { debugger.emulator }
 
@@ -122,6 +126,47 @@ struct DebuggerView: View {
                     codeAddress = ""
                     Task { await debugger.show { $0.codeAddress = nil } }
                 }
+                Spacer()
+                Button("Save Listing…") {
+                    listingFrom = snapshot.code.first.map { String(hex($0.address).dropFirst()) } ?? ""
+                    listingTo = snapshot.code.last.map { String(hex($0.address).dropFirst()) } ?? ""
+                    savingListing = true
+                }
+                .popover(isPresented: $savingListing) { listingSheet }
+            }
+            HStack {
+                Picker("Source", selection: codeSource) {
+                    Text("As the CPU sees it").tag(false)
+                    Text("RAM only").tag(true)
+                }
+                .labelsHidden()
+                .fixedSize()
+                .help("The RAM under the ROMs and I/O, or what the CPU reads")
+                TextField("Lines", text: $codeCount)
+                    .frame(width: 50)
+                    .help(
+                        "Instructions listed, \(DebugRequest.listingLeast) to \(DebugRequest.listingMost); press Return. Following the PC always lists \(DebugRequest.instructions)"
+                    )
+                    .onSubmit {
+                        let count = min(
+                            max(Int(codeCount) ?? DebugRequest.instructions, DebugRequest.listingLeast),
+                            DebugRequest.listingMost)
+                        codeCount = String(count)
+                        Task { await debugger.show { $0.codeCount = count } }
+                    }
+                Spacer()
+                Button {
+                    if let last = snapshot.code.last {
+                        let next = UInt16(truncatingIfNeeded: Int(last.address) + last.bytes.count)
+                        codeAddress = String(hex(next).dropFirst())
+                        Task { await debugger.show { $0.codeAddress = next } }
+                    }
+                } label: {
+                    Image(systemName: "chevron.forward")
+                }
+                .help("List the instructions after the last one shown")
+                .accessibilityLabel("Next page")
+                .disabled(snapshot.code.isEmpty)
             }
             List(snapshot.code) { instruction in
                 line(instruction, isCurrent: instruction.address == snapshot.instructionAddress)
@@ -129,6 +174,33 @@ struct DebuggerView: View {
             breakpoints
         }
         .padding(8)
+    }
+
+    private var codeSource: Binding<Bool> {
+        Binding(
+            get: { debugger.request.codeRamView },
+            set: { ram in Task { await debugger.show { $0.codeRamView = ram } } })
+    }
+
+    /// The range to save, with the listing's own start and end as defaults.
+    private var listingSheet: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("From", text: $listingFrom).frame(width: 70)
+                TextField("To", text: $listingTo).frame(width: 70)
+            }
+            Button("Save…") {
+                guard let first = DebuggerModel.number(listingFrom),
+                    let last = DebuggerModel.number(listingTo), first <= last
+                else { return }
+                savingListing = false
+                saveListing(from: first, to: last)
+            }
+            .disabled(
+                DebuggerModel.number(listingFrom) == nil || DebuggerModel.number(listingTo) == nil
+                    || (DebuggerModel.number(listingFrom) ?? 0) > (DebuggerModel.number(listingTo) ?? 0))
+        }
+        .padding(12)
     }
 
     private func line(_ instruction: DebugSnapshot.Instruction, isCurrent: Bool) -> some View {
@@ -346,6 +418,16 @@ struct DebuggerView: View {
 }
 
 extension DebuggerView {
+    private func saveListing(from first: UInt16, to last: UInt16) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Emu C64 listing.txt"
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let url = panel.url {
+            let ram = debugger.request.codeRamView
+            Task { await debugger.saveListing(from: first, to: last, ramView: ram, url: url) }
+        }
+    }
+
     private func saveTrace() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Emu C64 trace.txt"

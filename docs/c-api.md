@@ -132,7 +132,7 @@ any thumbnail bytes, and moves the files; the core touches none. A failed load c
 ## Debugger
 
 Owner-only, like the rest of the machine. `c64_machine_get_debug_state`, `_read_memory` and
-`_disassemble` return copies and have no side effects; `_write_memory` in the CPU's view is a CPU
+`_disassemble` (which takes a `C64MemoryView`: the CPU's, or the RAM under the ROMs) return copies and have no side effects; `_write_memory` in the CPU's view is a CPU
 write. `_set_breakpoint` marks addresses, `_set_watchpoint` marks them for reads or writes (`_get_watch_hit`
 says what stopped), `_run_debug` is `_run_cycles` that returns early for either, `_run_frame` runs to
 the end of a video frame,

@@ -9,10 +9,23 @@ struct DebugRequest: Equatable, Sendable {
     /// The RAM under the ROMs and I/O, rather than what the CPU sees.
     var ramView = false
     var trace = false
+    /// How many instructions the listing shows once it is moved off the program counter, and
+    /// whether it reads the RAM under the ROMs. Following the PC always lists `instructions`.
+    var codeCount = DebugRequest.instructions
+    var codeRamView = false
+
+    /// What a listing is made from.
+    struct Listing: Equatable, Sendable {
+        let address: UInt16
+        let count: Int
+        let ramView: Bool
+    }
 
     /// Bytes shown at a time, and instructions and cycles listed.
     static let memoryBytes = 256
     static let instructions = 40
+    static let listingLeast = 10
+    static let listingMost = 500
     static let traceCycles = 256
     /// All the machine keeps, for saving to a file.
     static let recordedCycles = 4096
@@ -303,20 +316,18 @@ extension Machine {
         return bytes
     }
 
-    func debugSnapshot(_ request: DebugRequest) -> DebugSnapshot {
-        var state = C64DebugState()
-        c64_machine_get_debug_state(handle, &state)
-        var snapshot = DebugSnapshot(
-            pc: state.cpu.pc, instructionAddress: state.cpu.instruction_address, a: state.cpu.a, x: state.cpu.x, y: state.cpu.y, sp: state.cpu.sp,
-            p: state.cpu.p, cycles: state.cycles)
-
-        var instructions = [C64Instruction](
-            repeating: C64Instruction(), count: DebugRequest.instructions)
+    /// The instructions from an address on, in the CPU's view or the RAM's.
+    func disassemble(_ listing: DebugRequest.Listing) -> [DebugSnapshot.Instruction] {
+        var instructions = [C64Instruction](repeating: C64Instruction(), count: listing.count)
         instructions.withUnsafeMutableBufferPointer {
             c64_machine_disassemble(
-                handle, request.codeAddress ?? state.cpu.instruction_address, $0.baseAddress, $0.count)
+                handle, listing.ramView ? C64_VIEW_RAM : C64_VIEW_CPU, listing.address,
+                $0.baseAddress, $0.count)
         }
-        snapshot.code = instructions.map { instruction in
+        // The listing ends at $FFFF: what the C side lists after the wrap is not a continuation,
+        // and would repeat addresses, which identify the lines.
+        let end = instructions.indices.first { $0 > 0 && instructions[$0].address <= instructions[$0 - 1].address }
+        return instructions.prefix(end ?? instructions.count).map { instruction in
             let bytes = withUnsafeBytes(of: instruction.bytes) {
                 Array($0.prefix(Int(instruction.length)))
             }
@@ -324,6 +335,28 @@ extension Machine {
                 String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
             }
             return .init(address: instruction.address, bytes: bytes, text: text)
+        }
+    }
+
+    func debugSnapshot(_ request: DebugRequest) -> DebugSnapshot {
+        var state = C64DebugState()
+        c64_machine_get_debug_state(handle, &state)
+        var snapshot = DebugSnapshot(
+            pc: state.cpu.pc, instructionAddress: state.cpu.instruction_address, a: state.cpu.a, x: state.cpu.x, y: state.cpu.y, sp: state.cpu.sp,
+            p: state.cpu.p, cycles: state.cycles)
+
+        let wanted = DebugRequest.Listing(
+            address: request.codeAddress ?? state.cpu.instruction_address,
+            count: request.codeAddress == nil
+                ? DebugRequest.instructions
+                : min(max(request.codeCount, DebugRequest.listingLeast), DebugRequest.listingMost),
+            ramView: request.codeRamView)
+        // A long listing is made when it is asked for, not ten times a second; the live one is.
+        if wanted.count > DebugRequest.instructions, let kept = keptListing, kept.request == wanted {
+            snapshot.code = kept.lines
+        } else {
+            snapshot.code = disassemble(wanted)
+            keptListing = wanted.count > DebugRequest.instructions ? (wanted, snapshot.code) : nil
         }
 
         snapshot.memoryAddress = request.memoryAddress

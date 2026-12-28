@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- **Debugger listing control.** The Code pane has a line count (10 to 500), a source picker (as the
+  CPU sees it, or the RAM under the ROMs), a next-page button and **Save Listing…**, which writes an
+  address range as text. `c64_machine_disassemble` takes a `C64MemoryView`.
+
 ## 0.7.19
 
 The CPU is now [mos65xx](https://github.com/qsrahman/mos65xx).

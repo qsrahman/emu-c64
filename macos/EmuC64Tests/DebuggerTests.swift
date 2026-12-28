@@ -284,4 +284,123 @@ final class DebuggerTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(DebuggerModel.number(" $c000 "), 0xC000)
         XCTAssertNil(DebuggerModel.number("12345"))
     }
+
+    // MARK: - Listing control
+
+    private func poke(_ bytes: [UInt8], at address: UInt16, in model: AppModel) async throws {
+        for (offset, byte) in bytes.enumerated() {
+            try await model.emulator.writeMemory(byte, at: address + UInt16(offset), ramView: true)
+        }
+    }
+
+    /// $C000: LDA #$00 / STA $D020 / JMP $C000.
+    private let program: [UInt8] = [0xA9, 0x00, 0x8D, 0x20, 0xD0, 0x4C, 0x00, 0xC0]
+
+    func testTheListingHasACountAndCarriesOnInTheNextPage() async throws {
+        let model = try await makeRunningModel()
+        let debugger = model.debugger
+        let emulator = model.emulator
+        await model.togglePause()
+        try await poke(program, at: 0xC000, in: model)
+        await debugger.open()
+        await debugger.show {
+            $0.codeAddress = 0xC000
+            $0.codeCount = 10
+        }
+        try await wait { emulator.debug?.code.count == 10 }
+        let first = try XCTUnwrap(emulator.debug?.code)
+        XCTAssertEqual(first.map(\.text).prefix(3), ["LDA #$00", "STA $D020", "JMP $C000"])
+
+        // The next page starts after the last line shown.
+        let last = try XCTUnwrap(first.last)
+        let next = UInt16(Int(last.address) + last.bytes.count)
+        await debugger.show { $0.codeAddress = next }
+        try await wait { emulator.debug?.code.first?.address == next }
+        XCTAssertEqual(emulator.debug?.code.count, 10)
+
+        // A count is kept within bounds, and following the PC always lists the usual 40.
+        await debugger.show { $0.codeCount = 5000 }
+        try await wait { emulator.debug?.code.count == DebugRequest.listingMost }
+        await debugger.show { $0.codeAddress = nil }
+        try await wait { emulator.debug?.code.count == DebugRequest.instructions }
+    }
+
+    func testTheListingCanReadTheRAMUnderTheROMs() async throws {
+        let model = try await makeRunningModel()
+        let debugger = model.debugger
+        let emulator = model.emulator
+        await model.togglePause()
+        try await poke([0xA2, 0x07, 0xEA], at: 0xE000, in: model)
+        await debugger.open()
+        await debugger.show {
+            $0.codeAddress = 0xE000
+            $0.codeRamView = true
+        }
+        try await wait { emulator.debug?.code.first?.text == "LDX #$07" }
+        XCTAssertEqual(emulator.debug?.code.dropFirst().first?.text, "NOP")
+        await debugger.show { $0.codeRamView = false }
+        try await wait { emulator.debug?.code.first?.text != "LDX #$07" }
+    }
+
+    func testSaveListingWritesTheRangeWithAndWithoutLabels() async throws {
+        let model = try await makeRunningModel()
+        let debugger = model.debugger
+        await model.togglePause()
+        try await poke(program, at: 0xC000, in: model)
+
+        let file = temporary.appending(path: "listing.txt")
+        await debugger.saveListing(from: 0xC000, to: 0xC005, ramView: true, url: file)
+        XCTAssertEqual(
+            try String(contentsOf: file, encoding: .utf8),
+            """
+            C000  A9 00     LDA #$00
+            C002  8D 20 D0  STA $D020
+            C005  4C 00 C0  JMP $C000
+
+            """)
+
+        let labels = temporary.appending(path: "labels.txt")
+        try Data("start = $c000\nborder = $d020\n".utf8).write(to: labels)
+        debugger.loadLabels(from: labels)
+        await debugger.saveListing(from: 0xC000, to: 0xC002, ramView: true, url: file)
+        XCTAssertEqual(
+            try String(contentsOf: file, encoding: .utf8),
+            """
+            start:
+            C000  A9 00     LDA #$00
+            C002  8D 20 D0  STA border
+
+            """)
+    }
+
+    func testSaveListingTakesARangeWiderThanOneChunkAndStopsAtTheEndOfMemory() async throws {
+        let model = try await makeRunningModel()
+        let debugger = model.debugger
+        await model.togglePause()
+
+        let wide = try await debugger.listing(from: 0x0800, to: 0x0FFF, ramView: true)
+            .split(separator: "\n")
+        XCTAssertGreaterThan(wide.count, DebugRequest.listingMost)
+        let addresses = wide.compactMap { UInt16($0.prefix(4), radix: 16) }
+        XCTAssertEqual(addresses.count, wide.count)
+        XCTAssertEqual(addresses, addresses.sorted())
+        XCTAssertLessThanOrEqual(try XCTUnwrap(addresses.last), 0x0FFF)
+
+        // To the last address: no wrap back to $0000.
+        let end = try await debugger.listing(from: 0xFF00, to: 0xFFFF, ramView: false)
+            .split(separator: "\n")
+        let ends = end.compactMap { UInt16($0.prefix(4), radix: 16) }
+        XCTAssertEqual(ends, ends.sorted())
+        XCTAssertEqual(ends.first, 0xFF00)
+    }
+
+    func testSaveListingToAnUnwritableFileSaysSo() async throws {
+        let model = try await makeRunningModel()
+        await model.togglePause()
+        await model.debugger.saveListing(
+            from: 0xC000, to: 0xC010, ramView: true,
+            url: temporary.appending(path: "no such folder").appending(path: "x.txt"))
+        XCTAssertNotNil(model.debugger.message)
+        XCTAssertFalse(model.debugger.message?.hasPrefix("Saved") ?? true)
+    }
 }

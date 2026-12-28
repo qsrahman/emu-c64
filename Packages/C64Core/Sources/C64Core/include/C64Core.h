@@ -631,9 +631,10 @@ typedef struct C64Instruction {
     char text[24];
 } C64Instruction;
 
-/* Decodes count instructions, one after another, from address on in the CPU's view. */
-void c64_machine_disassemble(const C64Machine* machine, C64Word address, C64Instruction* out,
-                             size_t count);
+/* Decodes count instructions, one after another, from address on in the view: what the CPU sees,
+ * or the RAM under the ROMs and I/O. */
+void c64_machine_disassemble(const C64Machine* machine, C64MemoryView view, C64Word address,
+                             C64Instruction* out, size_t count);
 
 /* A breakpoint stops c64_machine_run_debug when the CPU arrives at the address between two
  * instructions, before running what is there. An interrupt that is due at that moment is taken

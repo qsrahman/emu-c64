@@ -197,20 +197,52 @@ void c64_machine_write_memory(C64Machine* machine, C64MemoryView view, C64Word a
     }
 }
 
-void c64_machine_disassemble(const C64Machine* machine, C64Word address, C64Instruction* out,
-                             size_t count) {
+/* A CPU whose bus is only the RAM, for listing the code under the ROMs: the library disassembles
+ * through the bus's peek, and the machine's own CPU peeks at what the CPU sees. */
+static uint8_t ram_peek(void* context, uint16_t address) {
+    return c64_ram_read(context, address);
+}
+
+static uint8_t no_read(void* context, uint16_t address, m6502_access_kind_t kind) {
+    (void)context;
+    (void)address;
+    (void)kind;
+    return 0;
+}
+
+static void no_write(void* context, uint16_t address, uint8_t value, m6502_access_kind_t kind) {
+    (void)context;
+    (void)address;
+    (void)value;
+    (void)kind;
+}
+
+void c64_machine_disassemble(const C64Machine* machine, C64MemoryView view, C64Word address,
+                             C64Instruction* out, size_t count) {
+    m6502_t ram_cpu;
+    const m6502_t* cpu;
+
     if (machine == NULL || out == NULL) {
         return;
+    }
+    cpu = &machine->cpu;
+    if (view == C64_VIEW_RAM) {
+        const m6502_bus_t bus = { .context = machine->ram,
+                                  .read = no_read,
+                                  .write = no_write,
+                                  .peek = ram_peek };
+
+        (void)m6502_init(&ram_cpu, &bus, NULL);
+        cpu = &ram_cpu;
     }
     for (size_t i = 0; i < count; i++) {
         C64Instruction* instruction = &out[i];
 
         memset(instruction, 0, sizeof *instruction);
         instruction->address = address;
-        c64_machine_read_memory(machine, C64_VIEW_CPU, address, instruction->bytes, 3);
+        c64_machine_read_memory(machine, view, address, instruction->bytes, 3);
         instruction->official = !m6502_get_opcode_info(instruction->bytes[0])->undocumented;
-        /* Reads through the CPU's peek, which is the CPU view. */
-        (void)m6502_disassemble(&machine->cpu, address, instruction->text, sizeof instruction->text,
+        (void)m6502_disassemble(cpu, address, instruction->text, sizeof instruction->text,
                                 &instruction->length);
         address = (C64Word)(address + instruction->length);
     }

@@ -95,6 +95,9 @@ final class Machine {
     /// Held so that it outlives the C machine that writes into it.
     private let frames: FrameExchange
     private var audio: AudioBuffer?
+    /// A long listing, kept while the same one is asked for: it is made once per navigation, not
+    /// with every status (see `Debugger.swift`).
+    var keptListing: (request: DebugRequest.Listing, lines: [DebugSnapshot.Instruction])?
 
     init(model: MachineModel, frames: FrameExchange) throws {
         self.frames = frames

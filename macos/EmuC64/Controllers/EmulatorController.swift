@@ -204,6 +204,13 @@ final class EmulatorController {
         return sink.data ?? Data()
     }
 
+    /// The instructions of a listing, made by the worker.
+    func disassemble(_ listing: DebugRequest.Listing) async throws -> [DebugSnapshot.Instruction] {
+        let sink = ListingSink()
+        try await worker.send(.disassemble(listing, sink))
+        return sink.instructions
+    }
+
     func shutdown() {
         worker.shutdown()
     }

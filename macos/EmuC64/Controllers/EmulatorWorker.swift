@@ -37,6 +37,17 @@ struct MachineStatus: Equatable, Sendable {
     }
 }
 
+/// Where the worker leaves the instructions it listed, for whoever asked.
+final class ListingSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [DebugSnapshot.Instruction] = []
+
+    var instructions: [DebugSnapshot.Instruction] {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
 /// Where the worker leaves the bytes of a state it saved, for whoever asked.
 final class StateSink: @unchecked Sendable {
     private let lock = NSLock()
@@ -101,6 +112,8 @@ enum MachineCommand: Sendable {
     case writeMemory(UInt8, at: UInt16, ramView: Bool)
     /// Puts all 64 KiB of a view in the sink.
     case readMemory(ramView: Bool, StateSink)
+    /// Puts the instructions of a listing in the sink.
+    case disassemble(DebugRequest.Listing, ListingSink)
 }
 
 enum ProgramError: LocalizedError {
@@ -348,6 +361,9 @@ final class EmulatorWorker: @unchecked Sendable {
         case .readMemory(let ramView, let sink):
             guard let machine else { throw ProgramError.machineOff }
             sink.data = Data(machine.read(at: 0, count: 0x10000, ramView: ramView))
+        case .disassemble(let listing, let sink):
+            guard let machine else { throw ProgramError.machineOff }
+            sink.instructions = machine.disassemble(listing)
         case .setPaused(let value):
             machine?.cancelStepOver()
             stoppedByDebugger = false

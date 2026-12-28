@@ -17,7 +17,8 @@ Every address field takes hexadecimal, with or without a `$`: `D020` and `$D020`
  Continue/Pause  Step  Step Over  Step Out  Step Cycle  Frame  Soft Reset      Bus overlay  Load Labels…
  PC $E5CD  A $00  X $00  Y $00  SP $F6  NV-BDIZC 00100100                    cycle 1234567
  ┌ Code ──────────────────────────┐ ┌ Memory | Chips | Trace ─────────────────────────┐
- │ Address [____] [Follow PC]     │ │                                                  │
+ │ Address [__] [Follow PC] [Save…]│ │                                                  │
+ │ [CPU view ▾] Lines [40]      ▶ │ │                                                  │
  │ ○ $E5CD  A5 C6  LDA $C6   ⤷ ⏭ │ │                                                  │
  │ ...                            │ │                                                  │
  │ Breakpoint [____] [Add] [Clear]│ │                                                  │
@@ -52,6 +53,23 @@ frame completes, so single steps do not redraw it.
 - **Follow the CPU:** the listing follows PC. Press **Follow PC** to return to it.
 - **Look elsewhere:** type an address in the Address field and press Return. The listing stays there
   until you press Follow PC. Any address works, such as a KERNAL routine.
+- **Lines:** type a count from 10 to 500 in the Lines field and press Return. It applies when the
+  listing is moved off the PC; following the PC always lists 40. A long listing is made once, not
+  refreshed with every status.
+- **Next page:** the ▶ button lists the instructions after the last one shown.
+- **Source:** "As the CPU sees it" lists what the CPU reads, so a ROM shows as the ROM. "RAM only"
+  lists the RAM under the ROMs and I/O, for code that runs from RAM beneath a ROM.
+- **Save Listing…:** asks for a first and a last address (the listing's own are filled in), then a
+  file. It writes one line per instruction, from the first address to the one that starts at or
+  before the last, in the source chosen:
+
+  ```text
+  C000  A9 00     LDA #$00
+  C002  8D 20 D0  STA border
+  ```
+
+  With labels loaded, a label line goes above an instruction and operands carry the names, as on
+  screen. A range may be the whole 64 KiB; it ends at `$FFFF` and does not wrap.
 - **Follow a jump:** a `JMP`, `JSR` or branch line has a small arrow button. It lists the code at the
   target.
 - **Run to here:** the ⏭ button on a line runs until the CPU reaches that line, or until an earlier

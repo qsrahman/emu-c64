@@ -1,6 +1,6 @@
 # Proposal: a stronger disassembler in the debugger
 
-Status: **decided, not built** (2026-12-28). A standalone task outside the phases of `PLAN.md`, like the
+Status: **3.1 built** (2026-12-28); 3.2 not built. A standalone task outside the phases of `PLAN.md`, like the
 launch arguments. The answers in §5 are the recommended ones, taken as the decisions; change them
 before building if they are wrong.
 

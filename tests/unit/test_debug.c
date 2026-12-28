@@ -335,12 +335,31 @@ static void test_memory_code_and_state_are_copies(void) {
     TEST_ASSERT_TRUE(now.iec.atn);
     TEST_ASSERT_FALSE(now.iec.clock);
 
-    c64_machine_disassemble(machine, 0xE000, code, 3);
+    c64_machine_disassemble(machine, C64_VIEW_CPU, 0xE000, code, 3);
     TEST_ASSERT_EQUAL_STRING("LDA #$05", code[0].text);
     TEST_ASSERT_EQUAL_STRING("JSR $E010", code[1].text);
     TEST_ASSERT_EQUAL_HEX16(0xE005, code[2].address);
     TEST_ASSERT_EQUAL_UINT8(3, code[2].length);
     TEST_ASSERT_TRUE(code[2].official);
+    stop();
+}
+
+/* The RAM view lists the code under a ROM while the CPU view lists the ROM. */
+static void test_the_ram_view_lists_the_code_under_a_rom(void) {
+    C64Instruction code[2];
+
+    start();
+    c64_machine_write_memory(machine, C64_VIEW_RAM, 0xE000, 0xA2); /* LDX #$07 */
+    c64_machine_write_memory(machine, C64_VIEW_RAM, 0xE001, 0x07);
+    c64_machine_write_memory(machine, C64_VIEW_RAM, 0xE002, 0xEA); /* NOP */
+    c64_machine_disassemble(machine, C64_VIEW_RAM, 0xE000, code, 2);
+    TEST_ASSERT_EQUAL_STRING("LDX #$07", code[0].text);
+    TEST_ASSERT_EQUAL_HEX8(0xA2, code[0].bytes[0]);
+    TEST_ASSERT_EQUAL_STRING("NOP", code[1].text);
+    TEST_ASSERT_EQUAL_HEX16(0xE002, code[1].address);
+    c64_machine_disassemble(machine, C64_VIEW_CPU, 0xE000, code, 2);
+    TEST_ASSERT_EQUAL_STRING("LDA #$05", code[0].text); /* the ROM, as the CPU sees it */
+    c64_machine_disassemble(NULL, C64_VIEW_RAM, 0xE000, code, 2);
     stop();
 }
 
@@ -399,6 +418,7 @@ void run_debug_tests(void) {
     RUN_TEST(test_watchpoints_stop_after_the_instruction);
     RUN_TEST(test_run_frame_runs_to_the_end_of_a_frame);
     RUN_TEST(test_memory_code_and_state_are_copies);
+    RUN_TEST(test_the_ram_view_lists_the_code_under_a_rom);
     RUN_TEST(test_trace_keeps_the_latest_cycles);
     RUN_TEST(test_overlay_tints_published_frames);
 }

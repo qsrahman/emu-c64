@@ -78,6 +78,51 @@ final class DebuggerModel {
         }
     }
 
+    /// Writes the instructions from the first address to the last, one line each, to the file. The
+    /// last line is the one that starts at or before the last address.
+    func saveListing(from first: UInt16, to last: UInt16, ramView: Bool, url: URL) async {
+        await perform {
+            let text = try await listing(from: first, to: last, ramView: ramView)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            message = "Saved the listing to \(url.lastPathComponent)"
+        }
+    }
+
+    /// The text of a range, taken a chunk at a time so that no command to the machine runs long.
+    /// A label file loaded puts a label line above an instruction and names in its operand.
+    func listing(from first: UInt16, to last: UInt16, ramView: Bool) async throws -> String {
+        var lines: [String] = []
+        var next = Int(first)
+        var finished = false
+        while !finished && next <= Int(last) {
+            let chunk = try await emulator.disassemble(
+                .init(address: UInt16(next), count: DebugRequest.listingMost, ramView: ramView))
+            var previous = next - 1
+            for instruction in chunk {
+                let address = Int(instruction.address)
+                // Past the end of the range, or the listing has wrapped around from $FFFF.
+                if address > Int(last) || address <= previous {
+                    finished = true
+                    break
+                }
+                lines.append(contentsOf: listingLines(instruction))
+                previous = address
+                next = address + instruction.bytes.count
+            }
+            if chunk.isEmpty { break }
+        }
+        return lines.map { $0 + "\n" }.joined()
+    }
+
+    private func listingLines(_ instruction: DebugSnapshot.Instruction) -> [String] {
+        let bytes = instruction.bytes.map { String(hex($0).dropFirst()) }.joined(separator: " ")
+        let line =
+            String(hex(instruction.address).dropFirst()) + "  "
+            + bytes.padding(toLength: 8, withPad: " ", startingAt: 0) + "  "
+            + named(instruction.text)
+        return labels[instruction.address].map { ["\($0):", line] } ?? [line]
+    }
+
     func run(to address: UInt16) async {
         request.codeAddress = nil
         await watch()
