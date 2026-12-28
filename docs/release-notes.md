@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.7.19
 
 The CPU is now [mos65xx](https://github.com/qsrahman/mos65xx).
 
