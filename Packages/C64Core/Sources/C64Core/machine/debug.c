@@ -551,9 +551,12 @@ C64Result c64_machine_set_registers(C64Machine* machine, C64Byte a, C64Byte x, C
     if (machine == NULL) {
         return c64_error_set(error, C64_RESULT_INVALID_ARGUMENT, "no machine");
     }
-    if (!machine->powered || !machine->cpu_boundary) {
+    if (!machine->powered) {
+        return c64_error_set(error, C64_RESULT_INVALID_STATE, "the machine is off");
+    }
+    if (!run_to_boundary(machine)) {
         return c64_error_set(error, C64_RESULT_INVALID_STATE,
-                             "registers can change only between two instructions: step first");
+                             "the CPU is jammed: only a reset gets it going");
     }
     (void)m6502_get_registers(&machine->cpu, &cpu);
     cpu.a = a;

@@ -89,7 +89,7 @@ struct DebuggerView: View {
                     p: snapshot.p)
             }
             .disabled(!emulator.mode.paused)
-            .help("Change the registers while paused, between two instructions")
+            .help("Change the registers while paused; an instruction under way is finished first")
             .popover(
                 isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })
             ) {

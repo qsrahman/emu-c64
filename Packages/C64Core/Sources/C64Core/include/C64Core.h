@@ -725,8 +725,9 @@ C64Result c64_machine_step(C64Machine* machine, C64Error* error);
  * wherever the stack says. C64_RESULT_INVALID_STATE if the machine is off or the CPU is jammed. */
 C64Result c64_machine_jump(C64Machine* machine, C64Word address, C64Error* error);
 
-/* Sets A, X, Y, SP and the flags. Only between two instructions, as after c64_machine_step:
- * C64_RESULT_INVALID_STATE otherwise. The program counter is c64_machine_jump's. */
+/* Sets A, X, Y, SP and the flags. An instruction in the middle of running is first run to its end,
+ * as c64_machine_jump does. C64_RESULT_INVALID_STATE if the machine is off or the CPU is jammed.
+ * The program counter is c64_machine_jump's. */
 C64Result c64_machine_set_registers(C64Machine* machine, C64Byte a, C64Byte x, C64Byte y,
                                     C64Byte sp, C64Byte p, C64Error* error);
 

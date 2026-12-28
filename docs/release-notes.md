@@ -9,7 +9,7 @@ The CPU is now [mos65xx](https://github.com/qsrahman/mos65xx).
 - **Save states made by earlier versions cannot be loaded.** The CPU's saved state has a new layout.
 - ANE (`$8B`) uses `$EE`, as LXA did. The result differs from before only in bit 0 of A, and only when
   A bit 0 is 0 and X bit 0 and the operand's are 1.
-- The debugger's **Jump** and the PRG start run the instruction under way to its end first (a few
+- The debugger's **Jump**, **Set Registers** and the PRG start run the instruction under way to its end first (a few
   cycles), because the CPU cannot drop an instruction half done.
 - The disassembler's text for some undocumented opcodes changed: `KIL`, `XAA`, `AHX`, `AXS` and `USBC`
   replace `JAM`, `ANE`, `SHA`, `SBX` and `SBC`, and unstable ones carry a note such as ` ; unstable`.

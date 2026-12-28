@@ -11,7 +11,7 @@ times a second, and everything it does is a command to the worker.
 |---|---|
 | Control | Continue and pause; Step (⌘'), Step Over (⇧⌘'), Step Out (⌥⇧⌘'), Step Cycle (⌥⌘'), Advance Frame (⌃⌘'); soft reset |
 | Code | Disassembly from the instruction under way, or from an address typed in; breakpoints by address, with an optional condition; stops on IRQ, NMI or a raster line; on each line, run to here, and for a jump, call or branch, list where it goes |
-| Registers | PC, A, X, Y, SP and P can be changed while paused, between two instructions |
+| Registers | PC, A, X, Y, SP and P can be changed while paused; an instruction under way is run to its end first |
 | Watchpoints | Stop after an instruction that reads or writes an address, or any in a range such as `D400-D418`; the line under them says which instruction, what value |
 | Memory | 256 bytes as the CPU sees them or as the RAM alone; search; editing a row of bytes while paused |
 | Chips | Banking and the memory map, VIC-II, both CIAs, SID, and the serial bus lines the C64 drives |

@@ -140,7 +140,7 @@ the end of a video frame,
 address or after a
 `JSR`, and `_begin_step_out` after the current routine returns. `_set_breakpoint_condition` limits a
 breakpoint, `_set_event_breaks` adds stops on IRQ, NMI and a raster line, and `_set_registers` changes
-A, X, Y, SP and the flags between two instructions. `_set_debug_capture` turns on the 4096-cycle trace ring (`_read_trace`) and the bus overlay;
+A, X, Y, SP and the flags (an instruction under way is run to its end first). `_set_debug_capture` turns on the 4096-cycle trace ring (`_read_trace`) and the bus overlay;
 both are preallocated in the machine and cost nothing while off. None of this is in a save state. See
 [debugger.md](debugger.md).
 
