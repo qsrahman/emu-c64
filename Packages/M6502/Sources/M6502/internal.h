@@ -19,10 +19,8 @@
 #define P_V 0x40U
 #define P_N 0x80U
 
-/* The opcodes whose behavior depends on their encoding rather than on their table row. */
+/* BRK's opcode: an interrupt entry runs its sequence under that opcode. */
 #define OPCODE_BRK 0x00U
-#define OPCODE_CLI 0x58U
-#define OPCODE_SEI 0x78U
 
 /*
  * The two steps that every instruction has. cpu->step counts the cycles of the instruction already
@@ -88,9 +86,8 @@ enum {
     JAM_READ_FFFF_2 = 5   /* $FFFF, and again every cycle until reset */
 };
 
-/* The vectors: where the low byte of a handler's address is, and the high byte follows. */
+/* The NMI and IRQ vectors: where the low byte of a handler's address is; the high byte follows. */
 #define VECTOR_NMI UINT16_C(0xFFFA)
-#define VECTOR_RESET UINT16_C(0xFFFC)
 #define VECTOR_IRQ UINT16_C(0xFFFE)
 
 /* The operation of the instruction in progress. */

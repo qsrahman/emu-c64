@@ -47,6 +47,8 @@ m6502_error_t m6502_disassemble(const m6502_t* cpu, uint16_t address, char* out,
         "TSX", "TXA", "TXS", "TYA", "SLO", "RLA",  "SRE", "RRA", "SAX", "LAX", "DCP", "ISC", "ANC",
         "ALR", "ARR", "XAA", "AXS", "LXA", "USBC", "LAS", "AHX", "TAS", "SHX", "SHY", "KIL"
     };
+    _Static_assert(sizeof names / sizeof names[0] == (size_t)M6502_OP_KIL + 1U,
+                   "names must list every m6502_operation_t, in order");
     char operand[10] = "";
     char text[M6502_DISASSEMBLY_SIZE];
     const m6502_opcode_info_t* info;
